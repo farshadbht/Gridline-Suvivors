@@ -1772,6 +1772,144 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+  } else if (p.characterId === 'artillery_ace') {
+    // The Ordnance Ace: Orange flak vest, dome helmet, brass goggles & mortar rangefinder
+    drawBoots(ctx, r, stride);
+
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.fillStyle = '#EA580C';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
+    traceRoundRect(ctx, r * 0.18, -6.5, r * 0.95, 13, 3.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(r * 0.92, -4.5, 4, 9);
+    if (p.muzzleFlashTimer > 0) {
+      ctx.fillStyle = '#FEF08A';
+      ctx.strokeStyle = '#FB923C';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(r * 1.32, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Flak body
+    ctx.fillStyle = '#FB923C';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Earmuffs
+    ctx.fillStyle = '#F97316';
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -r * 0.92, -6, 6, 10, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, r * 0.92 - 6, -6, 6, 10, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Helmet & brass goggles
+    ctx.fillStyle = '#475569';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, -2, r * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const gx = Math.cos(p.aimAngle) * 2.2;
+    const gy = Math.sin(p.aimAngle) * 1.8;
+    ctx.fillStyle = '#FACC15';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(gx - 5, gy - 2, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(gx + 5, gy - 2, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.arc(gx - 5, gy - 2, 2.2, 0, Math.PI * 2);
+    ctx.arc(gx + 5, gy - 2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.characterId === 'cyber_commando') {
+    // The Cyber Vanguard: Indigo armor, violet pauldrons, cyan visor & shoulder antenna
+    drawBoots(ctx, r, stride);
+
+    // Subtle energy pulse emitter forward
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.fillStyle = '#312E81';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    traceRoundRect(ctx, r * 0.25, -5, r * 0.85, 10, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22D3EE';
+    ctx.fillRect(r * 0.88, -3, 4, 6);
+    ctx.restore();
+
+    // Indigo armor torso
+    ctx.fillStyle = '#312E81';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Violet shoulder pads
+    ctx.fillStyle = '#A855F7';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(-11, 1, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(11, 1, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Helmet + crest + neon cyan visor
+    ctx.fillStyle = '#1E1B4B';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, -2, r * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#C084FC';
+    ctx.lineWidth = 1.8;
+    traceRoundRect(ctx, -2.5, -12, 5, 7, 1.5);
+    ctx.fill();
+    ctx.stroke();
+
+    const gx = Math.cos(p.aimAngle) * 2.5;
+    const gy = Math.sin(p.aimAngle) * 2;
+    ctx.fillStyle = '#22D3EE';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, gx - 9, gy - 4.5, 18, 6, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Shoulder antenna tip
+    ctx.fillStyle = '#22D3EE';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(12, -10, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else {
     // The Logistics Chief: Clipboards, steaming coffee mug, and cargo vest
     drawBoots(ctx, r, stride);

@@ -1,15 +1,22 @@
 import {
+  BaseUpgradeId,
+  EVOLUTION_BY_PASSIVE,
+  EVOLUTION_BY_WEAPON,
   EVOLUTION_POOL,
   getEmpStats,
   getMissileStats,
   getMortarStats,
   getOrbStats,
   MAX_UPGRADE_RANK,
+  PassiveUpgradeId,
+  UPGRADE_BY_ID,
   UPGRADE_POOL,
+  WeaponUpgradeId,
 } from '../config/weapons';
 import {
   EvolutionsState,
   PlayerState,
+  UpgradeEvolutionHint,
   UpgradeId,
   UpgradeOption,
   UpgradeRanks,
@@ -25,6 +32,46 @@ export {
   UPGRADE_POOL,
 };
 
+function buildEvolutionHintForBase(
+  id: BaseUpgradeId,
+  ranks: UpgradeRanks,
+  evolutions: EvolutionsState
+): UpgradeEvolutionHint | undefined {
+  const weaponEvo = EVOLUTION_BY_WEAPON[id as WeaponUpgradeId];
+  if (weaponEvo && !evolutions[weaponEvo.id]) {
+    const partner = UPGRADE_BY_ID[weaponEvo.passiveKey];
+    const partnerOwned = ranks[weaponEvo.passiveKey] >= 1;
+    const weaponRank = ranks[weaponEvo.weaponKey];
+    return {
+      evolutionId: weaponEvo.id,
+      evolutionTitle: weaponEvo.title,
+      partnerId: weaponEvo.passiveKey,
+      partnerTitle: partner.title,
+      partnerOwned,
+      prerequisitesMet: weaponRank >= MAX_UPGRADE_RANK && partnerOwned,
+      completesPrerequisites: weaponRank === MAX_UPGRADE_RANK - 1 && partnerOwned,
+    };
+  }
+
+  const passiveEvo = EVOLUTION_BY_PASSIVE[id as PassiveUpgradeId];
+  if (passiveEvo && !evolutions[passiveEvo.id]) {
+    const partner = UPGRADE_BY_ID[passiveEvo.weaponKey];
+    const weaponRank = ranks[passiveEvo.weaponKey];
+    const passiveRank = ranks[passiveEvo.passiveKey];
+    return {
+      evolutionId: passiveEvo.id,
+      evolutionTitle: passiveEvo.title,
+      partnerId: passiveEvo.weaponKey,
+      partnerTitle: partner.title,
+      partnerOwned: weaponRank >= 1,
+      prerequisitesMet: weaponRank >= MAX_UPGRADE_RANK && passiveRank >= 1,
+      completesPrerequisites: passiveRank === 0 && weaponRank >= MAX_UPGRADE_RANK,
+    };
+  }
+
+  return undefined;
+}
+
 export function getReadyEvolutions(
   ranks: UpgradeRanks,
   evolutions: EvolutionsState
@@ -37,6 +84,7 @@ export function getReadyEvolutions(
       ranks[evo.weaponKey] >= MAX_UPGRADE_RANK &&
       ranks[evo.passiveKey] >= 1
     ) {
+      const passiveMeta = UPGRADE_BY_ID[evo.passiveKey];
       ready.push({
         id: evo.id,
         title: evo.title,
@@ -47,43 +95,92 @@ export function getReadyEvolutions(
         nextRank: MAX_UPGRADE_RANK + 1,
         maxRank: MAX_UPGRADE_RANK + 1,
         isEvolution: true,
+        evolutionHint: {
+          evolutionId: evo.id,
+          evolutionTitle: evo.title,
+          partnerId: evo.passiveKey,
+          partnerTitle: passiveMeta.title,
+          partnerOwned: true,
+          prerequisitesMet: true,
+          completesPrerequisites: false,
+        },
       });
     }
   }
   return ready;
 }
 
+function shuffleInPlace<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+function buildBaseOption(
+  id: BaseUpgradeId,
+  ranks: UpgradeRanks,
+  evolutions: EvolutionsState
+): UpgradeOption {
+  const meta = UPGRADE_BY_ID[id];
+  const current = ranks[id];
+  return {
+    id: meta.id,
+    title: meta.title,
+    effect: current === 0 ? meta.newEffect : meta.rankEffect,
+    category: meta.category,
+    accentColor: meta.accentColor,
+    currentRank: current,
+    nextRank: current + 1,
+    maxRank: MAX_UPGRADE_RANK,
+    evolutionHint: buildEvolutionHintForBase(id, ranks, evolutions),
+  };
+}
+
+function makeSupplyDropOption(): UpgradeOption {
+  return {
+    id: 'supply_drop',
+    title: 'Emergency Ration',
+    effect: 'All gear maxed! Restores 35% Max HP.',
+    category: 'Supply',
+    accentColor: '#10B981',
+    currentRank: 0,
+    nextRank: 1,
+    maxRank: 1,
+  };
+}
+
 export function pickUpgradeOptions(
   ranks: UpgradeRanks,
   evolutions: EvolutionsState,
-  count = 3
+  count = 3,
+  banished?: ReadonlySet<BaseUpgradeId>,
+  preferExcludeIds?: ReadonlySet<UpgradeId>
 ): UpgradeOption[] {
   const readyEvos = getReadyEvolutions(ranks, evolutions);
-  const available: UpgradeOption[] = [];
+  const fresh: UpgradeOption[] = [];
+  const fallback: UpgradeOption[] = [];
 
   for (let i = 0; i < UPGRADE_POOL.length; i++) {
     const meta = UPGRADE_POOL[i];
+    if (banished?.has(meta.id)) continue;
     const current = ranks[meta.id];
     if (current < MAX_UPGRADE_RANK) {
-      available.push({
-        id: meta.id,
-        title: meta.title,
-        effect: current === 0 ? meta.newEffect : meta.rankEffect,
-        category: meta.category,
-        accentColor: meta.accentColor,
-        currentRank: current,
-        nextRank: current + 1,
-        maxRank: MAX_UPGRADE_RANK,
-      });
+      const opt = buildBaseOption(meta.id, ranks, evolutions);
+      if (preferExcludeIds?.has(meta.id)) {
+        fallback.push(opt);
+      } else {
+        fresh.push(opt);
+      }
     }
   }
 
-  for (let i = available.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const tmp = available[i];
-    available[i] = available[j];
-    available[j] = tmp;
-  }
+  shuffleInPlace(fresh);
+  shuffleInPlace(fallback);
+  const available = [...fresh, ...fallback];
 
   // Prioritize ready golden evolution cards at the front
   const combined: UpgradeOption[] = [];
@@ -98,18 +195,55 @@ export function pickUpgradeOptions(
     return combined;
   }
 
-  return [
-    {
-      id: 'supply_drop',
-      title: 'Emergency Ration',
-      effect: 'All gear maxed! Restores 35% Max HP.',
-      category: 'Supply',
-      accentColor: '#10B981',
-      currentRank: 0,
-      nextRank: 1,
-      maxRank: 1,
-    },
-  ];
+  return [makeSupplyDropOption()];
+}
+
+export function replaceBanishedUpgradeOption(
+  ranks: UpgradeRanks,
+  evolutions: EvolutionsState,
+  banished: ReadonlySet<BaseUpgradeId>,
+  currentChoices: UpgradeOption[],
+  banishedId: BaseUpgradeId
+): UpgradeOption[] {
+  const targetIdx = currentChoices.findIndex((c) => c.id === banishedId);
+  if (targetIdx === -1) return currentChoices;
+
+  const existingIds = new Set<UpgradeId>();
+  for (let i = 0; i < currentChoices.length; i++) {
+    if (i !== targetIdx) {
+      existingIds.add(currentChoices[i].id);
+    }
+  }
+
+  const readyEvos = getReadyEvolutions(ranks, evolutions).filter(
+    (evo) => !existingIds.has(evo.id)
+  );
+  const pool: UpgradeOption[] = [];
+  for (let i = 0; i < UPGRADE_POOL.length; i++) {
+    const meta = UPGRADE_POOL[i];
+    if (banished.has(meta.id) || existingIds.has(meta.id)) continue;
+    if (ranks[meta.id] < MAX_UPGRADE_RANK) {
+      pool.push(buildBaseOption(meta.id, ranks, evolutions));
+    }
+  }
+  shuffleInPlace(pool);
+
+  const replacement = readyEvos[0] ?? pool[0] ?? null;
+  const nextChoices: UpgradeOption[] = [];
+  for (let i = 0; i < currentChoices.length; i++) {
+    if (i === targetIdx) {
+      if (replacement) {
+        nextChoices.push(replacement);
+      }
+    } else {
+      nextChoices.push(currentChoices[i]);
+    }
+  }
+
+  if (nextChoices.length === 0) {
+    return [makeSupplyDropOption()];
+  }
+  return nextChoices;
 }
 
 export function applyUpgradeToPlayer(player: PlayerState, upgradeId: UpgradeId): void {

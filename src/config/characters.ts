@@ -20,12 +20,16 @@
  *    top-down sprite branch in `src/game/renderer.ts`.
  */
 
+import type { MilestoneId } from './milestones';
+
 export type CharacterId =
   | 'supreme_leader'
   | 'field_marshal'
   | 'nuclear_scientist'
   | 'admiral'
-  | 'logistics_chief';
+  | 'logistics_chief'
+  | 'artillery_ace'
+  | 'cyber_commando';
 
 export type StartingWeaponId =
   | 'homing_missiles'
@@ -59,6 +63,8 @@ export interface CharacterConfig {
   accentColor: string;
   /** Lifetime Tactical Medals required to unlock (0 = unlocked from start) */
   unlockMedals: number;
+  /** Optional milestone required in Unlocks before selecting this operative */
+  unlockMilestoneId?: MilestoneId;
   stats: CharacterStatsConfig;
 }
 
@@ -161,6 +167,48 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
       areaMultiplier: 1.0,
       xpMultiplier: 1.3,
       extraUpgradeChoices: 1,
+    },
+  },
+  artillery_ace: {
+    id: 'artillery_ace',
+    name: 'The Ordnance Ace',
+    weaponName: 'Tactical Mortar Shells',
+    startingWeapon: 'mortar_shells',
+    statSummary: '+20% Area · +15% Cooldown',
+    accentColor: '#FB923C',
+    unlockMedals: 0,
+    unlockMilestoneId: 'veteran_slayer',
+    stats: {
+      maxHp: 120,
+      speed: 186,
+      pickupRadius: 90,
+      armorMultiplier: 0.95,
+      cooldownMultiplier: 0.85,
+      projectileSpeedMultiplier: 1.05,
+      areaMultiplier: 1.2,
+      xpMultiplier: 1.0,
+      extraUpgradeChoices: 0,
+    },
+  },
+  cyber_commando: {
+    id: 'cyber_commando',
+    name: 'The Cyber Vanguard',
+    weaponName: 'EMP Shockwave Pulse',
+    startingWeapon: 'emp_pulse',
+    statSummary: '+15% Speed · +15% Armor · +15% CD',
+    accentColor: '#C084FC',
+    unlockMedals: 0,
+    unlockMilestoneId: 'iron_will',
+    stats: {
+      maxHp: 130,
+      speed: 212,
+      pickupRadius: 96,
+      armorMultiplier: 0.85,
+      cooldownMultiplier: 0.85,
+      projectileSpeedMultiplier: 1.1,
+      areaMultiplier: 1.1,
+      xpMultiplier: 1.05,
+      extraUpgradeChoices: 0,
     },
   },
 };

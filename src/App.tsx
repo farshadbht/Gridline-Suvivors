@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
+  Ban,
+  BookOpen,
   Check,
+  ListChecks,
   Lock,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Share2,
   Shield,
@@ -13,27 +17,43 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AchievementBanner } from './components/AchievementBanner';
+import { ArsenalCodexModal } from './components/ArsenalCodexModal';
 import { BattleRecordsModal } from './components/BattleRecordsModal';
 import { CharacterIcon } from './components/CharacterIcon';
 import { DevTestPanel } from './components/DevTestPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { CharacterThreatBadges, ThreatIcon } from './components/ThreatBadgeIcon';
+import { UnlocksModal } from './components/UnlocksModal';
 import { UpgradeIcon } from './components/UpgradeIcon';
 import { CHARACTER_LIST } from './config/characters';
+import { MILESTONE_BY_ID, MilestoneConfig, MilestoneId } from './config/milestones';
 import { GAME_MODES, GAME_MODE_LIST, GameModeId } from './config/modes';
 import { THEME_LIST, ThemeId } from './config/themes';
+import {
+  createDefaultThreatModifiers,
+  getActiveThreatModifiers,
+  getThreatMedalBonusPct,
+  THREAT_MODIFIERS,
+  ThreatModifierId,
+  ThreatModifiersState,
+} from './config/threats';
 import { soundEngine } from './game/audio';
 import { SurvivalEngine } from './game/engine';
 import {
-  ARMORY_MAX_RANK,
   ARMORY_UPGRADES,
   ArmoryUpgradeId,
   CHARACTER_MEDAL_MILESTONES,
+  CharacterThreatClears,
   getArmoryUpgradeCost,
   hasAffordableArmoryUpgrade,
   isCharacterUnlocked,
+  isThemeUnlocked,
+  loadCharacterThreatClears,
   loadMetaProgression,
   MetaProgression,
   purchaseArmoryUpgrade,
+  recordCharacterThreatClear,
   saveMetaProgression,
 } from './game/meta';
 import {
@@ -44,7 +64,19 @@ import {
   recordBattleRun,
   updateEndlessBestSec,
 } from './game/records';
-import { CharacterId, HudSnapshot, RunCompletePayload, UpgradeId } from './game/types';
+import {
+  applyMilestoneProgressDelta,
+  claimMilestoneReward,
+  getUnclaimedMilestoneCount,
+  loadUnlocksState,
+  UnlocksState,
+} from './game/unlocks';
+import {
+  CharacterId,
+  HudSnapshot,
+  RunCompletePayload,
+  UpgradeOption,
+} from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE',
@@ -65,6 +97,9 @@ const INITIAL_HUD: HudSnapshot = {
   highestWeaponLevel: 1,
   highestWeaponEvolved: false,
   upgradeChoices: [],
+  rerollsRemaining: 2,
+  banishesRemaining: 2,
+  threatModifiers: createDefaultThreatModifiers(),
   lastRunMedals: null,
   activeEvent: null,
 };
@@ -81,10 +116,21 @@ export default function App() {
   const engineRef = useRef<SurvivalEngine | null>(null);
 
   const [meta, setMeta] = useState<MetaProgression>(() => loadMetaProgression());
+  const [characterThreats, setCharacterThreats] = useState<CharacterThreatClears>(() =>
+    loadCharacterThreatClears()
+  );
   const [records, setRecords] = useState<BattleRecord[]>(() => loadBattleRecords());
   const [endlessBestSec, setEndlessBestSec] = useState<number>(() => loadEndlessBestSec());
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
+  const [arsenalOpen, setArsenalOpen] = useState(false);
+  const [unlocksOpen, setUnlocksOpen] = useState(false);
+  const [unlocks, setUnlocks] = useState<UnlocksState>(() => loadUnlocksState());
+  const unlocksRef = useRef<UnlocksState>(unlocks);
+  const [bannerQueue, setBannerQueue] = useState<MilestoneConfig[]>([]);
+  const [activeBanner, setActiveBanner] = useState<MilestoneConfig | null>(null);
+  const [bannerVisible, setBannerVisible] = useState(false);
+  const [banishMode, setBanishMode] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const devTapCountRef = useRef(0);
@@ -93,6 +139,9 @@ export default function App() {
   const [selectedTheme, setSelectedTheme] = useState<ThemeId>('desert');
   const [selectedCharacter, setSelectedCharacter] = useState<CharacterId>('supreme_leader');
   const [selectedMode, setSelectedMode] = useState<GameModeId>('blitz');
+  const [selectedThreats, setSelectedThreats] = useState<ThreatModifiersState>(() =>
+    createDefaultThreatModifiers()
+  );
   const [muted, setMuted] = useState(false);
   const [isPortrait, setIsPortrait] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
@@ -140,8 +189,29 @@ export default function App() {
         if (payload.modeId === 'endless') {
           setEndlessBestSec(updateEndlessBestSec(payload.timeSurvivedSec));
         }
+        if (payload.victory) {
+          setCharacterThreats((prev) =>
+            recordCharacterThreatClear(prev, payload.characterId, payload.threatModifiers)
+          );
+        }
       },
-      initialMeta.armoryRanks
+      initialMeta.armoryRanks,
+      (delta) => {
+        const prev = unlocksRef.current;
+        const { nextState, newlyUnlocked, changed } = applyMilestoneProgressDelta(
+          prev,
+          delta,
+          true
+        );
+        if (changed) {
+          unlocksRef.current = nextState;
+          setUnlocks(nextState);
+        }
+        if (newlyUnlocked.length > 0) {
+          soundEngine.playAchievementUnlock();
+          setBannerQueue((q) => [...q, ...newlyUnlocked]);
+        }
+      }
     );
     engineRef.current = engine;
     engine.startLoop();
@@ -152,6 +222,31 @@ export default function App() {
       engineRef.current = null;
     };
   }, []);
+
+  // Sequentially display queued live achievement banners
+  useEffect(() => {
+    if (activeBanner || bannerQueue.length === 0) return;
+    const [next, ...rest] = bannerQueue;
+    setBannerQueue(rest);
+    setActiveBanner(next);
+    setBannerVisible(false);
+
+    const showTimer = window.setTimeout(() => {
+      setBannerVisible(true);
+    }, 20);
+    const hideTimer = window.setTimeout(() => {
+      setBannerVisible(false);
+    }, 3400);
+    const clearTimer = window.setTimeout(() => {
+      setActiveBanner(null);
+    }, 3750);
+
+    return () => {
+      window.clearTimeout(showTimer);
+      window.clearTimeout(hideTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [activeBanner, bannerQueue]);
 
   // Prevent accidental pinch-to-zoom, pull-to-refresh, and long-press selection on mobile browsers
   useEffect(() => {
@@ -209,10 +304,22 @@ export default function App() {
     };
   }, []);
 
-  // Keyboard shortcuts 1/2/3/4 for level-up cards
+  // Reset banish mode whenever leaving Level-Up state
+  useEffect(() => {
+    if (hud.gameState !== 'LEVEL_UP') {
+      setBanishMode(false);
+    }
+  }, [hud.gameState]);
+
+  // Keyboard shortcuts 1/2/3/4 for level-up cards (disabled during banish targeting; Escape cancels banish)
   useEffect(() => {
     if (hud.gameState !== 'LEVEL_UP' || hud.upgradeChoices.length === 0) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && banishMode) {
+        setBanishMode(false);
+        return;
+      }
+      if (banishMode) return;
       if (e.key === '1' && hud.upgradeChoices[0]) {
         engineRef.current?.selectUpgrade(hud.upgradeChoices[0].id);
       } else if (e.key === '2' && hud.upgradeChoices[1]) {
@@ -225,26 +332,66 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hud.gameState, hud.upgradeChoices]);
+  }, [hud.gameState, hud.upgradeChoices, banishMode]);
 
-  const handleSelectTheme = useCallback((themeId: ThemeId) => {
-    setSelectedTheme(themeId);
-    engineRef.current?.setTheme(themeId);
-  }, []);
+  const handleSelectTheme = useCallback(
+    (themeId: ThemeId) => {
+      if (!isThemeUnlocked(themeId, unlocks.claimed)) return;
+      setSelectedTheme(themeId);
+      engineRef.current?.setTheme(themeId);
+    },
+    [unlocks.claimed]
+  );
 
   const handleSelectMode = useCallback((modeId: GameModeId) => {
     setSelectedMode(modeId);
     engineRef.current?.setMode(modeId);
   }, []);
 
+  const handleToggleThreat = useCallback((threatId: ThreatModifierId) => {
+    soundEngine.unlock();
+    setSelectedThreats((prev) => {
+      const next: ThreatModifiersState = {
+        ...prev,
+        [threatId]: !prev[threatId],
+      };
+      engineRef.current?.setThreatModifiers(next);
+      return next;
+    });
+  }, []);
+
   const handleSelectCharacter = useCallback(
     (charId: CharacterId) => {
-      if (!isCharacterUnlocked(charId, meta.totalMedalsEarned)) return;
+      if (!isCharacterUnlocked(charId, meta.totalMedalsEarned, unlocks.claimed)) return;
       setSelectedCharacter(charId);
       engineRef.current?.setCharacter(charId);
     },
-    [meta.totalMedalsEarned]
+    [meta.totalMedalsEarned, unlocks.claimed]
   );
+
+  const handleClaimMilestone = useCallback((milestoneId: MilestoneId) => {
+    soundEngine.unlock();
+    const res = claimMilestoneReward(unlocksRef.current, milestoneId);
+    if (!res) return;
+    unlocksRef.current = res.nextState;
+    setUnlocks(res.nextState);
+
+    const { reward } = res.milestone;
+    if (reward.type === 'medals') {
+      soundEngine.playPurchase();
+      setMeta((prev) => {
+        const next: MetaProgression = {
+          medals: prev.medals + reward.amount,
+          totalMedalsEarned: prev.totalMedalsEarned + reward.amount,
+          armoryRanks: prev.armoryRanks,
+        };
+        saveMetaProgression(next);
+        return next;
+      });
+    } else {
+      soundEngine.playEvolution();
+    }
+  }, []);
 
   const handleBuyArmoryUpgrade = useCallback((upgradeId: ArmoryUpgradeId) => {
     soundEngine.unlock();
@@ -260,12 +407,17 @@ export default function App() {
   const handleOpenArmoryFromSummary = useCallback(() => {
     engineRef.current?.returnToTitle();
     setRecordsOpen(false);
+    setArsenalOpen(false);
+    setUnlocksOpen(false);
     setArmoryOpen(true);
   }, []);
 
   const handleStart = useCallback(() => {
     setArmoryOpen(false);
     setRecordsOpen(false);
+    setArsenalOpen(false);
+    setUnlocksOpen(false);
+    setBanishMode(false);
     setShareFeedback('idle');
     engineRef.current?.startNewGame();
   }, []);
@@ -285,13 +437,37 @@ export default function App() {
     setMuted(next);
   }, []);
 
-  const handleSelectUpgrade = useCallback((id: UpgradeId) => {
-    engineRef.current?.selectUpgrade(id);
+  const handleRerollUpgrades = useCallback(() => {
+    soundEngine.unlock();
+    setBanishMode(false);
+    engineRef.current?.rerollUpgrades();
   }, []);
+
+  const handleToggleBanishMode = useCallback(() => {
+    soundEngine.unlock();
+    setBanishMode((prev) => !prev);
+  }, []);
+
+  const handleUpgradeCardClick = useCallback(
+    (opt: UpgradeOption) => {
+      if (banishMode) {
+        if (opt.category === 'Weapon' || opt.category === 'Passive') {
+          engineRef.current?.banishUpgrade(opt.id);
+          setBanishMode(false);
+        }
+        return;
+      }
+      engineRef.current?.selectUpgrade(opt.id);
+    },
+    [banishMode]
+  );
 
   const handleReturnToTitle = useCallback(() => {
     setArmoryOpen(false);
     setRecordsOpen(false);
+    setArsenalOpen(false);
+    setUnlocksOpen(false);
+    setBanishMode(false);
     setShareFeedback('idle');
     engineRef.current?.returnToTitle();
   }, []);
@@ -398,6 +574,7 @@ export default function App() {
   }, []);
 
   const canAffordAnyArmory = hasAffordableArmoryUpgrade(meta);
+  const unclaimedUnlocksCount = getUnclaimedMilestoneCount(unlocks);
 
   const hpPct = hud.maxHp > 0 ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 0;
   const xpPct = hud.xpToNext > 0 ? Math.max(0, Math.min(100, (hud.xp / hud.xpToNext) * 100)) : 0;
@@ -555,9 +732,14 @@ export default function App() {
       )}
 
       {/* Title Screen: Theme + Session Duration Switcher + Playable Characters */}
-      {hud.gameState === 'TITLE' && !armoryOpen && !recordsOpen && !isPortrait && (
+      {hud.gameState === 'TITLE' &&
+        !armoryOpen &&
+        !recordsOpen &&
+        !arsenalOpen &&
+        !unlocksOpen &&
+        !isPortrait && (
         <div className="absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-4 bg-slate-950/45">
-          <section className="w-full max-w-4xl max-h-[95dvh] overflow-y-auto rounded-2xl bg-slate-900/95 border-2 border-slate-800 p-2.5 sm:p-4 shadow-2xl">
+          <section className="w-full max-w-5xl max-h-[95dvh] overflow-y-auto rounded-2xl bg-slate-900/95 border-2 border-slate-800 p-2.5 sm:p-4 shadow-2xl">
             {/* Top Bar: Title + Medal Balance + Theme Switcher */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
               <div className="flex items-baseline gap-2.5">
@@ -583,25 +765,38 @@ export default function App() {
                 aria-label="Arena theme"
               >
                 {THEME_LIST.map((theme) => {
-                  const active = selectedTheme === theme.id;
+                  const unlocked = isThemeUnlocked(theme.id, unlocks.claimed);
+                  const active = unlocked && selectedTheme === theme.id;
+                  const reqTitle = theme.unlockMilestoneId
+                    ? MILESTONE_BY_ID[theme.unlockMilestoneId].title
+                    : undefined;
                   return (
                     <button
                       key={theme.id}
                       type="button"
                       role="radio"
                       aria-checked={active}
+                      aria-disabled={!unlocked}
+                      disabled={!unlocked}
+                      title={!unlocked && reqTitle ? `Unlock via "${reqTitle}" in Unlocks` : theme.name}
                       onClick={() => handleSelectTheme(theme.id)}
                       className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] sm:text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                        active
-                          ? 'bg-slate-800 text-slate-50 shadow-sm'
-                          : 'text-slate-400 hover:text-slate-200'
+                        !unlocked
+                          ? 'text-slate-500/80 cursor-not-allowed'
+                          : active
+                            ? 'bg-slate-800 text-slate-50 shadow-sm'
+                            : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      <span
-                        className="w-2.5 h-2.5 rounded-sm border border-slate-950 shrink-0"
-                        style={{ backgroundColor: theme.swatchPrimary }}
-                        aria-hidden="true"
-                      />
+                      {unlocked ? (
+                        <span
+                          className="w-2.5 h-2.5 rounded-sm border border-slate-950 shrink-0"
+                          style={{ backgroundColor: theme.swatchPrimary }}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Lock className="w-3 h-3 text-amber-400/80 shrink-0" aria-hidden="true" />
+                      )}
                       <span>{theme.name}</span>
                     </button>
                   );
@@ -647,15 +842,107 @@ export default function App() {
               </div>
             </div>
 
+            {/* Optional Threat Modifiers Panel */}
+            <div className="mt-2 rounded-xl bg-slate-950/75 border border-slate-800 px-2.5 py-2">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span
+                  className="text-[11px] sm:text-xs font-bold text-slate-200 tracking-wide"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  Threat Modifiers
+                </span>
+                <span
+                  className={`font-mono text-[11px] font-bold tabular-nums whitespace-nowrap ${
+                    getThreatMedalBonusPct(selectedThreats) > 0
+                      ? 'text-amber-300'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {getThreatMedalBonusPct(selectedThreats) > 0
+                    ? `+${getThreatMedalBonusPct(selectedThreats)}% Medal Payout`
+                    : 'Optional · +0% Medals'}
+                </span>
+              </div>
+
+              <div
+                className="grid grid-cols-1 sm:grid-cols-3 gap-1.5"
+                role="group"
+                aria-label="Threat Modifiers"
+              >
+                {THREAT_MODIFIERS.map((mod) => {
+                  const active = selectedThreats[mod.id];
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={active}
+                      onClick={() => handleToggleThreat(mod.id)}
+                      className={`flex items-center justify-between gap-2 text-left rounded-lg px-2.5 py-1.5 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        active
+                          ? 'bg-slate-800/95 border-amber-400/85 shadow-sm'
+                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`flex items-center justify-center w-6 h-6 rounded-md border shrink-0 transition-colors ${
+                            active
+                              ? 'border-slate-950 text-slate-950'
+                              : 'bg-slate-950 border-slate-700 text-slate-400'
+                          }`}
+                          style={active ? { backgroundColor: mod.accentColor } : undefined}
+                        >
+                          <ThreatIcon id={mod.id} className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] sm:text-xs font-bold text-slate-100 truncate">
+                              {mod.name}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 leading-tight truncate">
+                            {mod.effectSummary}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className="font-mono text-[10px] font-bold tabular-nums whitespace-nowrap"
+                          style={{ color: active ? mod.accentColor : '#94A3B8' }}
+                        >
+                          +{mod.medalBonusPct}%
+                        </span>
+                        {active && (
+                          <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Middle: Playable Cartoon Character Cards */}
             <div
-              className="mt-2 grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-2.5"
+              className="mt-2 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-2"
               role="radiogroup"
               aria-label="Select character"
             >
               {CHARACTER_LIST.map((char) => {
-                const unlocked = isCharacterUnlocked(char.id, meta.totalMedalsEarned);
+                const unlocked = isCharacterUnlocked(
+                  char.id,
+                  meta.totalMedalsEarned,
+                  unlocks.claimed
+                );
                 const milestone = CHARACTER_MEDAL_MILESTONES[char.id];
+                const milestoneCfg = char.unlockMilestoneId
+                  ? MILESTONE_BY_ID[char.unlockMilestoneId]
+                  : null;
+                const milestoneReady = Boolean(
+                  char.unlockMilestoneId && unlocks.unlocked[char.unlockMilestoneId]
+                );
                 const isSelected = unlocked && selectedCharacter === char.id;
                 const progressPct =
                   milestone > 0
@@ -671,7 +958,7 @@ export default function App() {
                     aria-disabled={!unlocked}
                     disabled={!unlocked}
                     onClick={() => handleSelectCharacter(char.id)}
-                    className={`relative flex flex-col items-center text-center rounded-xl p-2 sm:p-2.5 border-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                    className={`relative flex flex-col items-center text-center rounded-xl p-2 border-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                       !unlocked
                         ? 'bg-slate-950/80 border-slate-800/80 opacity-85 cursor-not-allowed'
                         : isSelected
@@ -682,7 +969,7 @@ export default function App() {
                     <div className={`relative ${!unlocked ? 'grayscale opacity-50' : ''}`}>
                       <CharacterIcon
                         id={char.id}
-                        className="w-10 h-10 sm:w-12 sm:h-12 shrink-0"
+                        className="w-10 h-10 sm:w-11 sm:h-11 shrink-0"
                       />
                     </div>
 
@@ -693,7 +980,7 @@ export default function App() {
                     )}
 
                     <div
-                      className="mt-1 text-[11px] sm:text-xs font-bold text-slate-50 leading-tight"
+                      className="mt-1 text-[11px] font-bold text-slate-50 leading-tight"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
                       {char.name}
@@ -702,7 +989,7 @@ export default function App() {
                     {unlocked ? (
                       <>
                         <div
-                          className="mt-0.5 text-[10px] sm:text-[11px] font-semibold leading-tight"
+                          className="mt-0.5 text-[10px] font-semibold leading-tight"
                           style={{ color: char.accentColor }}
                         >
                           {char.weaponName}
@@ -710,7 +997,24 @@ export default function App() {
                         <div className="mt-0.5 text-[10px] text-slate-400 leading-snug">
                           {char.statSummary}
                         </div>
+                        <CharacterThreatBadges
+                          earned={characterThreats[char.id]}
+                          characterName={char.name}
+                        />
                       </>
+                    ) : milestoneCfg ? (
+                      <div className="mt-1 w-full">
+                        <div
+                          className={`text-[10px] font-mono font-bold ${
+                            milestoneReady ? 'text-amber-300' : 'text-sky-300'
+                          }`}
+                        >
+                          {milestoneReady ? 'Ready to Claim!' : milestoneCfg.title}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-400 leading-tight">
+                          {milestoneReady ? 'Claim in Unlocks' : 'Unlock via Unlocks'}
+                        </div>
+                      </div>
                     ) : (
                       <div className="mt-1 w-full">
                         <div className="text-[10px] font-mono font-bold tabular-nums text-amber-400">
@@ -734,7 +1038,7 @@ export default function App() {
 
             {/* Bottom Action Bar */}
             <div className="mt-2.5 pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setRecordsOpen(true)}
@@ -744,9 +1048,39 @@ export default function App() {
                   <span>Records</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setArsenalOpen(true)}
+                  className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs sm:text-sm border border-slate-700 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <BookOpen className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                  <span>Arsenal</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setUnlocksOpen(true)}
+                  className={`relative min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl font-semibold text-xs sm:text-sm border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                    unclaimedUnlocksCount > 0
+                      ? 'bg-emerald-950/75 hover:bg-emerald-900/75 text-emerald-100 border-emerald-400/80'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                  }`}
+                >
+                  <ListChecks className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span>Unlocks</span>
+                  {unclaimedUnlocksCount > 0 && (
+                    <span
+                      className="flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px] font-bold tabular-nums border border-slate-950 leading-none"
+                      aria-label={`${unclaimedUnlocksCount} rewards ready to claim`}
+                    >
+                      {unclaimedUnlocksCount}
+                    </span>
+                  )}
+                </button>
+
                 <PWAInstallButton />
 
-                <p className="hidden lg:block ml-1 text-xs text-slate-400 whitespace-nowrap">
+                <p className="hidden xl:block ml-1 text-xs text-slate-400 whitespace-nowrap">
                   Drag or WASD · {GAME_MODES[selectedMode].shortLabel}
                 </p>
               </div>
@@ -803,6 +1137,20 @@ export default function App() {
         />
       )}
 
+      {/* Arsenal Codex Modal: Weapons, Passives & Evolution Recipes */}
+      {hud.gameState === 'TITLE' && arsenalOpen && !isPortrait && (
+        <ArsenalCodexModal onClose={() => setArsenalOpen(false)} />
+      )}
+
+      {/* Unlocks Checklist Modal */}
+      {hud.gameState === 'TITLE' && unlocksOpen && !isPortrait && (
+        <UnlocksModal
+          unlocksState={unlocks}
+          onClaim={handleClaimMilestone}
+          onClose={() => setUnlocksOpen(false)}
+        />
+      )}
+
       {/* Armory Modal: Permanent Account-Wide Upgrades */}
       {hud.gameState === 'TITLE' && armoryOpen && !isPortrait && (
         <div
@@ -844,17 +1192,27 @@ export default function App() {
             </div>
 
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3.5">
-              {ARMORY_UPGRADES.map((upg) => {
+              {ARMORY_UPGRADES.map((upg, index) => {
                 const rank = meta.armoryRanks[upg.id];
                 const cost = getArmoryUpgradeCost(upg.id, rank);
-                const isMax = rank >= ARMORY_MAX_RANK || cost === null;
+                const isMax = rank >= upg.maxRank || cost === null;
                 const canBuy = !isMax && cost !== null && meta.medals >= cost;
                 const activeBonusPct = rank * upg.bonusPerRankPct;
+                const activeStatusLabel =
+                  upg.id === 'tacticalTokens'
+                    ? rank > 0
+                      ? 'Active +1 Each'
+                      : 'Inactive'
+                    : `Active +${activeBonusPct}%`;
+                const isOddTrailing =
+                  index === ARMORY_UPGRADES.length - 1 && ARMORY_UPGRADES.length % 2 === 1;
 
                 return (
                   <div
                     key={upg.id}
-                    className="flex flex-col justify-between rounded-xl bg-slate-950/75 border border-slate-800 p-3 sm:p-3.5"
+                    className={`flex flex-col justify-between rounded-xl bg-slate-950/75 border border-slate-800 p-3 sm:p-3.5 ${
+                      isOddTrailing ? 'col-span-2' : ''
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -870,19 +1228,22 @@ export default function App() {
                             ·
                           </span>
                           <span className="font-mono tabular-nums text-slate-300">
-                            Active +{activeBonusPct}%
+                            {activeStatusLabel}
                           </span>
                         </div>
                       </div>
 
                       <span className="font-mono text-xs font-bold tabular-nums text-slate-400 whitespace-nowrap">
-                        {rank}/{ARMORY_MAX_RANK}
+                        {rank}/{upg.maxRank}
                       </span>
                     </div>
 
                     <div className="mt-2.5 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-1.5" aria-label={`Rank ${rank} of 5`}>
-                        {[0, 1, 2, 3, 4].map((pip) => (
+                      <div
+                        className="flex items-center gap-1.5"
+                        aria-label={`Rank ${rank} of ${upg.maxRank}`}
+                      >
+                        {Array.from({ length: upg.maxRank }, (_, pip) => (
                           <span
                             key={pip}
                             className="w-5 sm:w-6 h-2 rounded-sm border border-slate-950"
@@ -918,11 +1279,11 @@ export default function App() {
                 Lifetime Earned: <strong className="text-slate-200">{meta.totalMedalsEarned} Medals</strong>
               </span>
               <span>
-                {!isCharacterUnlocked('field_marshal', meta.totalMedalsEarned)
+                {!isCharacterUnlocked('field_marshal', meta.totalMedalsEarned, unlocks.claimed)
                   ? `Next Operative: Field Marshal at 100 Medals (${meta.totalMedalsEarned}/100)`
-                  : !isCharacterUnlocked('nuclear_scientist', meta.totalMedalsEarned)
+                  : !isCharacterUnlocked('nuclear_scientist', meta.totalMedalsEarned, unlocks.claimed)
                     ? `Next Operative: Nuclear Scientist at 250 Medals (${meta.totalMedalsEarned}/250)`
-                    : 'All Operatives Unlocked'}
+                    : 'All Medal-Locked Operatives Unlocked'}
               </span>
             </div>
           </section>
@@ -942,17 +1303,64 @@ export default function App() {
               hud.upgradeChoices.length >= 4 ? 'max-w-4xl' : 'max-w-3xl'
             }`}
           >
-            <div className="flex items-baseline justify-between gap-4 mb-3 sm:mb-4">
-              <h2
-                id="level-up-heading"
-                className="text-xl sm:text-2xl font-bold text-slate-50"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                Level {hud.level} Upgrade
-              </h2>
-              <span className="text-xs text-slate-400 font-medium whitespace-nowrap">
-                Tap a card to equip
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3 sm:mb-4">
+              <div>
+                <h2
+                  id="level-up-heading"
+                  className="text-xl sm:text-2xl font-bold text-slate-50 leading-tight"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  Level {hud.level} Upgrade
+                </h2>
+                <p
+                  className={`text-xs font-medium ${
+                    banishMode ? 'text-rose-300' : 'text-slate-400'
+                  }`}
+                >
+                  {banishMode
+                    ? 'Select a Weapon or Passive card to banish from this run'
+                    : 'Tap a card to equip'}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={hud.rerollsRemaining <= 0 || banishMode}
+                  onClick={handleRerollUpgrades}
+                  className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                    hud.rerollsRemaining > 0 && !banishMode
+                      ? 'bg-slate-800 hover:bg-slate-700 text-sky-300 border-sky-400/60 active:scale-95'
+                      : 'bg-slate-950/70 text-slate-500 border-slate-800 cursor-not-allowed'
+                  }`}
+                >
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Reroll</span>
+                  <span className="font-mono font-bold tabular-nums">({hud.rerollsRemaining})</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={hud.banishesRemaining <= 0 && !banishMode}
+                  onClick={handleToggleBanishMode}
+                  aria-pressed={banishMode}
+                  className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-rose-400 ${
+                    banishMode
+                      ? 'bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold border-slate-950 active:scale-95'
+                      : hud.banishesRemaining > 0
+                        ? 'bg-slate-800 hover:bg-slate-700 text-rose-300 border-rose-400/60 active:scale-95'
+                        : 'bg-slate-950/70 text-slate-500 border-slate-800 cursor-not-allowed'
+                  }`}
+                >
+                  <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{banishMode ? 'Cancel' : 'Banish'}</span>
+                  {!banishMode && (
+                    <span className="font-mono font-bold tabular-nums">
+                      ({hud.banishesRemaining})
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
 
             <div
@@ -962,6 +1370,11 @@ export default function App() {
             >
               {hud.upgradeChoices.map((opt, idx) => {
                 const isEvo = Boolean(opt.isEvolution);
+                const hint = opt.evolutionHint;
+                const isEvoReady = Boolean(isEvo || hint?.prerequisitesMet);
+                const isBanishable = opt.category === 'Weapon' || opt.category === 'Passive';
+                const cardDisabled = banishMode && !isBanishable;
+
                 const rankLabel =
                   isEvo
                     ? 'EVOLVED'
@@ -977,23 +1390,37 @@ export default function App() {
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => handleSelectUpgrade(opt.id)}
-                    className={`group flex flex-col justify-between text-left rounded-xl border-2 p-3 sm:p-4 min-h-[152px] sm:min-h-[188px] active:scale-[0.97] transition-all duration-150 focus-visible:outline-2 ${
-                      isEvo
-                        ? 'bg-gradient-to-b from-amber-950/70 to-slate-900 border-amber-400 hover:border-amber-300 shadow-[0_0_24px_rgba(250,204,21,0.24)] focus-visible:outline-amber-300'
-                        : 'bg-slate-800/95 hover:bg-slate-800 border-slate-700 hover:border-sky-400 focus-visible:outline-sky-400'
+                    disabled={cardDisabled}
+                    onClick={() => handleUpgradeCardClick(opt)}
+                    className={`group flex flex-col justify-between text-left rounded-xl border-2 p-3 sm:p-4 min-h-[168px] sm:min-h-[204px] transition-all duration-150 focus-visible:outline-2 ${
+                      banishMode
+                        ? isBanishable
+                          ? 'bg-rose-950/40 hover:bg-rose-950/65 border-rose-400/90 hover:border-rose-300 active:scale-[0.97] focus-visible:outline-rose-400'
+                          : 'bg-slate-900/60 border-slate-800 opacity-45 cursor-not-allowed'
+                        : isEvo
+                          ? 'bg-gradient-to-b from-amber-950/70 to-slate-900 border-amber-400 hover:border-amber-300 shadow-[0_0_24px_rgba(250,204,21,0.28)] active:scale-[0.97] focus-visible:outline-amber-300'
+                          : isEvoReady
+                            ? 'bg-slate-800/95 hover:bg-slate-800 border-amber-400/80 hover:border-amber-300 shadow-[0_0_18px_rgba(250,204,21,0.18)] active:scale-[0.97] focus-visible:outline-amber-300'
+                            : 'bg-slate-800/95 hover:bg-slate-800 border-slate-700 hover:border-sky-400 active:scale-[0.97] focus-visible:outline-sky-400'
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-start justify-between gap-2 mb-2">
                         <UpgradeIcon id={opt.id} className="w-10 h-10 sm:w-12 sm:h-12 shrink-0" />
-                        <span
-                          className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums ${
-                            isEvo ? 'text-amber-300' : 'text-slate-400'
-                          }`}
-                        >
-                          {idx + 1}
-                        </span>
+                        <div className="flex flex-col items-end gap-1">
+                          <span
+                            className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums ${
+                              isEvo ? 'text-amber-300' : 'text-slate-400'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          {isEvoReady && !banishMode && (
+                            <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-amber-300 drop-shadow-[0_0_8px_rgba(250,204,21,0.75)] whitespace-nowrap">
+                              EVOLUTION READY!
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="text-[11px] sm:text-xs font-medium text-slate-400">
@@ -1019,15 +1446,57 @@ export default function App() {
                       >
                         {opt.title}
                       </div>
+
+                      <p
+                        className={`mt-1.5 text-xs sm:text-[13px] leading-snug ${
+                          isEvo ? 'text-amber-100/90' : 'text-slate-300'
+                        }`}
+                      >
+                        {opt.effect}
+                      </p>
                     </div>
 
-                    <p
-                      className={`mt-2.5 text-xs sm:text-[13px] leading-snug ${
-                        isEvo ? 'text-amber-100/90' : 'text-slate-300'
-                      }`}
-                    >
-                      {opt.effect}
-                    </p>
+                    {/* Footer: Evolution Hint Badge or Banish Prompt */}
+                    {banishMode ? (
+                      <div className="mt-2.5 pt-2 border-t border-slate-700/70 flex items-center gap-1.5 text-[11px] font-bold">
+                        {isBanishable ? (
+                          <>
+                            <Ban className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+                            <span className="text-rose-300">Banish from Run</span>
+                          </>
+                        ) : (
+                          <span className="text-slate-500">Cannot banish</span>
+                        )}
+                      </div>
+                    ) : hint ? (
+                      <div className="mt-2.5 pt-2 border-t border-slate-700/70 flex items-center gap-1.5 text-[11px] leading-tight">
+                        <UpgradeIcon id={hint.partnerId} className="w-4 h-4 shrink-0" />
+                        <span className="text-slate-400 truncate">
+                          {opt.category === 'Evolution'
+                            ? 'Evolved with: '
+                            : opt.category === 'Passive'
+                              ? 'Evolves: '
+                              : 'Pairs with: '}
+                          <strong
+                            className={
+                              hint.partnerOwned ? 'text-emerald-300' : 'text-slate-200'
+                            }
+                          >
+                            {hint.partnerTitle}
+                          </strong>
+                        </span>
+                        {hint.completesPrerequisites ? (
+                          <span className="ml-auto font-mono text-[10px] font-bold text-amber-300 whitespace-nowrap shrink-0">
+                            Ready next!
+                          </span>
+                        ) : hint.partnerOwned ? (
+                          <Check
+                            className="ml-auto w-3.5 h-3.5 text-emerald-400 shrink-0"
+                            aria-label="Prerequisite owned"
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
                   </button>
                 );
               })}
@@ -1052,6 +1521,16 @@ export default function App() {
                 : `${formatClock(hud.timeRemainingSec)} remaining · ${GAME_MODES[hud.modeId].shortLabel}`}{' '}
               · Lv {hud.level}
             </p>
+
+            {getThreatMedalBonusPct(hud.threatModifiers) > 0 && (
+              <p className="mt-1.5 text-[11px] font-mono text-amber-300 tabular-nums">
+                Threat:{' '}
+                {getActiveThreatModifiers(hud.threatModifiers)
+                  .map((m) => m.name)
+                  .join(' · ')}{' '}
+                (+{getThreatMedalBonusPct(hud.threatModifiers)}%)
+              </p>
+            )}
 
             <div className="mt-5 flex flex-col gap-2.5">
               <button
@@ -1138,6 +1617,9 @@ export default function App() {
                     : ''}
                   {hud.lastRunMedals.medalGainMultiplier > 1
                     ? ` · x${hud.lastRunMedals.medalGainMultiplier.toFixed(1)}`
+                    : ''}
+                  {hud.lastRunMedals.threatBonusPct > 0
+                    ? ` · +${hud.lastRunMedals.threatBonusPct}% Threat`
                     : ''}
                 </div>
                 <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-300">
@@ -1237,6 +1719,9 @@ export default function App() {
           v1.0.0
         </button>
       )}
+
+      {/* Live Slide-Down Achievement Banner */}
+      {!isPortrait && <AchievementBanner milestone={activeBanner} visible={bannerVisible} />}
 
       {/* Hidden Dev Test Panel */}
       {devPanelOpen && !isPortrait && (

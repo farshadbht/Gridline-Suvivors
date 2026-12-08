@@ -16,7 +16,9 @@
  *    (`THEME_LIST` updates automatically from `Object.values(THEMES)`.)
  */
 
-export type ThemeId = 'desert' | 'arctic' | 'naval';
+import type { MilestoneId } from './milestones';
+
+export type ThemeId = 'desert' | 'arctic' | 'naval' | 'jungle' | 'volcanic';
 
 export interface ThemeGroundConfig {
   base: string;
@@ -68,6 +70,8 @@ export interface ThemeConfig {
   subtitle: string;
   swatchPrimary: string;
   swatchSecondary: string;
+  /** Optional milestone required in Unlocks before selecting this theme */
+  unlockMilestoneId?: MilestoneId;
   ground: ThemeGroundConfig;
   enemies: ThemeEnemiesConfig;
   explosions: ThemeExplosionsConfig;
@@ -202,6 +206,94 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
       tier0Facet: '#E0F2FE',
       tier1Fill: '#34D399',
       tier1Facet: '#ECFDF5',
+      tier2Fill: '#FACC15',
+      tier2Facet: '#FEF9C3',
+    },
+  },
+  jungle: {
+    id: 'jungle',
+    name: 'Jungle Proving Ground',
+    subtitle: 'Mossy canopy clearings & tactical mud grid',
+    swatchPrimary: '#3F6212',
+    swatchSecondary: '#BEF264',
+    unlockMilestoneId: 'master_tactician',
+    ground: {
+      base: '#365314',
+      tileAlt: '#3F6212',
+      minorGrid: '#4D7C0F',
+      majorGrid: '#65A30D',
+      crosshair: '#BEF264',
+      rangeRing: 'rgba(190, 242, 100, 0.22)',
+    },
+    enemies: {
+      trooperUniform: '#EF4444',
+      trooperHelmet: '#991B1B',
+      droneBody: '#F59E0B',
+      droneCore: '#FEF08A',
+      juggernautBody: '#334155',
+      juggernautPlate: '#64748B',
+      juggernautVisor: '#FACC15',
+      bossJetBody: '#94A3B8',
+      bossJetWing: '#E2E8F0',
+    },
+    explosions: {
+      trooperSpark: '#FACC15',
+      droneSpark: '#FB923C',
+      juggernautSpark: '#EF4444',
+      bossSpark: '#F97316',
+      mortarRing: '#F59E0B',
+      mortarCore: '#FEF9C3',
+      hitSpark: '#ECFCCB',
+    },
+    gems: {
+      tier0Fill: '#38BDF8',
+      tier0Facet: '#E0F2FE',
+      tier1Fill: '#A3E635',
+      tier1Facet: '#F7FEE7',
+      tier2Fill: '#FACC15',
+      tier2Facet: '#FEF9C3',
+    },
+  },
+  volcanic: {
+    id: 'volcanic',
+    name: 'Volcanic Test Crater',
+    subtitle: 'Charred basalt grid & glowing magma fissures',
+    swatchPrimary: '#291D1C',
+    swatchSecondary: '#FB923C',
+    unlockMilestoneId: 'ace_interceptor',
+    ground: {
+      base: '#211818',
+      tileAlt: '#2B1E1D',
+      minorGrid: '#3E2723',
+      majorGrid: '#6D3B2B',
+      crosshair: '#FB923C',
+      rangeRing: 'rgba(251, 146, 60, 0.24)',
+    },
+    enemies: {
+      trooperUniform: '#F43F5E',
+      trooperHelmet: '#9F1239',
+      droneBody: '#FACC15',
+      droneCore: '#FEF9C3',
+      juggernautBody: '#475569',
+      juggernautPlate: '#94A3B8',
+      juggernautVisor: '#38BDF8',
+      bossJetBody: '#CBD5E1',
+      bossJetWing: '#F8FAFC',
+    },
+    explosions: {
+      trooperSpark: '#FB923C',
+      droneSpark: '#FACC15',
+      juggernautSpark: '#F43F5E',
+      bossSpark: '#FDE047',
+      mortarRing: '#FB923C',
+      mortarCore: '#FEF08A',
+      hitSpark: '#FED7AA',
+    },
+    gems: {
+      tier0Fill: '#38BDF8',
+      tier0Facet: '#E0F2FE',
+      tier1Fill: '#34D399',
+      tier1Facet: '#D1FAE5',
       tier2Fill: '#FACC15',
       tier2Facet: '#FEF9C3',
     },

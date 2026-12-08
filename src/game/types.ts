@@ -1,9 +1,20 @@
 import type { CharacterId, StartingWeaponId } from '../config/characters';
 import type { GameModeId } from '../config/modes';
 import type { ThemeId } from '../config/themes';
-import type { EvolutionId, UpgradeId } from '../config/weapons';
+import type { ThreatModifierId, ThreatModifiersState } from '../config/threats';
+import type { BaseUpgradeId, EvolutionId, UpgradeId } from '../config/weapons';
 
-export type { CharacterId, EvolutionId, GameModeId, StartingWeaponId, ThemeId, UpgradeId };
+export type {
+  BaseUpgradeId,
+  CharacterId,
+  EvolutionId,
+  GameModeId,
+  StartingWeaponId,
+  ThemeId,
+  ThreatModifierId,
+  ThreatModifiersState,
+  UpgradeId,
+};
 
 export type GameState =
   | 'TITLE'
@@ -222,6 +233,16 @@ export interface JoystickState {
   maxRadius: number;
 }
 
+export interface UpgradeEvolutionHint {
+  evolutionId: EvolutionId;
+  evolutionTitle: string;
+  partnerId: BaseUpgradeId;
+  partnerTitle: string;
+  partnerOwned: boolean;
+  prerequisitesMet: boolean;
+  completesPrerequisites: boolean;
+}
+
 export interface UpgradeOption {
   id: UpgradeId;
   title: string;
@@ -232,6 +253,7 @@ export interface UpgradeOption {
   nextRank: number;
   maxRank: number;
   isEvolution?: boolean;
+  evolutionHint?: UpgradeEvolutionHint;
 }
 
 export interface RunMedalReward {
@@ -240,6 +262,8 @@ export interface RunMedalReward {
   victoryBonus: number;
   medalGainMultiplier: number;
   modeMultiplier: number;
+  threatBonusPct: number;
+  threatMultiplier: number;
   totalEarned: number;
 }
 
@@ -248,6 +272,7 @@ export interface RunCompletePayload {
   modeId: GameModeId;
   characterId: CharacterId;
   themeId: ThemeId;
+  threatModifiers: ThreatModifiersState;
   timeSurvivedSec: number;
   kills: number;
   victory: boolean;
@@ -324,6 +349,9 @@ export interface HudSnapshot {
   highestWeaponLevel: number;
   highestWeaponEvolved: boolean;
   upgradeChoices: UpgradeOption[];
+  rerollsRemaining: number;
+  banishesRemaining: number;
+  threatModifiers: ThreatModifiersState;
   lastRunMedals: RunMedalReward | null;
   activeEvent: HudEventSummary | null;
 }

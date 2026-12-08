@@ -1,8 +1,14 @@
 import { CHARACTERS } from '../config/characters';
 import { GAME_MODES, GameModeId } from '../config/modes';
 import { ThemeConfig, ThemeId, THEMES } from '../config/themes';
+import {
+  createDefaultThreatModifiers,
+  getThreatMedalBonusPct,
+  ThreatModifiersState,
+} from '../config/threats';
 import { soundEngine } from './audio';
 import { ArmoryRanks, calculateRunMedals } from './meta';
+import type { LiveMilestoneProgressDelta } from './unlocks';
 import {
   createCratePool,
   createDamageNumberPool,
@@ -19,6 +25,7 @@ import { renderFrame } from './renderer';
 import {
   ActiveMapEvent,
   AirstrikeCircle,
+  BaseUpgradeId,
   CharacterId,
   DamageNumber,
   Enemy,
@@ -50,6 +57,7 @@ import {
   getMortarStats,
   getOrbStats,
   pickUpgradeOptions,
+  replaceBanishedUpgradeOption,
 } from './upgrades';
 
 const CRATE_INTERVAL_SEC = 35;
@@ -61,6 +69,7 @@ export class SurvivalEngine {
   private ctx: CanvasRenderingContext2D;
   private onHudChange: (hud: HudSnapshot) => void;
   private onRunComplete?: (payload: RunCompletePayload) => void;
+  private onProgressDelta?: (delta: LiveMilestoneProgressDelta) => void;
 
   private rafId = 0;
   private lastTimestamp = 0;
@@ -73,6 +82,7 @@ export class SurvivalEngine {
   private selectedCharacterId: CharacterId = 'supreme_leader';
   private modeId: GameModeId = 'blitz';
   private gameSpeed: 1 | 2 = 1;
+  private threatModifiers: ThreatModifiersState = createDefaultThreatModifiers();
 
   private gameState: GameState = 'TITLE';
   private pausedBeforePortrait = false;
@@ -122,13 +132,20 @@ export class SurvivalEngine {
   private readonly missileHit3: Int32Array;
 
   private upgradeChoices: UpgradeOption[] = [];
+  private rerollsRemaining = 2;
+  private banishesRemaining = 2;
+  private readonly banishedUpgrades = new Set<BaseUpgradeId>();
   private bossKills = 0;
+  private reportedRunKills = 0;
+  private reportedRunBossKills = 0;
+  private reportedRunWholeSec = 0;
   private lastRunMedals: RunMedalReward | null = null;
   private armoryRanks: ArmoryRanks = {
     maxHp: 0,
     damage: 0,
     moveSpeed: 0,
     medalGain: 0,
+    tacticalTokens: 0,
   };
 
   // 30-frame rolling FPS safeguard for budget mobile devices
@@ -157,7 +174,8 @@ export class SurvivalEngine {
     canvas: HTMLCanvasElement,
     onHudChange: (hud: HudSnapshot) => void,
     onRunComplete?: (payload: RunCompletePayload) => void,
-    initialArmoryRanks?: ArmoryRanks
+    initialArmoryRanks?: ArmoryRanks,
+    onProgressDelta?: (delta: LiveMilestoneProgressDelta) => void
   ) {
     this.canvas = canvas;
     const context = canvas.getContext('2d', { alpha: false });
@@ -167,11 +185,12 @@ export class SurvivalEngine {
     this.ctx = context;
     this.onHudChange = onHudChange;
     this.onRunComplete = onRunComplete;
+    this.onProgressDelta = onProgressDelta;
     if (initialArmoryRanks) {
       this.armoryRanks = { ...initialArmoryRanks };
     }
 
-    this.enemies = createEnemyPool(260);
+    this.enemies = createEnemyPool(360);
     this.missiles = createMissilePool(280);
     this.particles = createParticlePool(560);
     this.damageNumbers = createDamageNumberPool(25);
@@ -180,7 +199,7 @@ export class SurvivalEngine {
     this.pickups = createPickupPool(24);
     this.fireZones = createFireZonePool(36);
 
-    this.enemyUids = new Int32Array(260);
+    this.enemyUids = new Int32Array(360);
     this.missileHit1 = new Int32Array(280);
     this.missileHit2 = new Int32Array(280);
     this.missileHit3 = new Int32Array(280);
@@ -234,7 +253,7 @@ export class SurvivalEngine {
       cooldownMultiplier: cfg.stats.cooldownMultiplier,
       projectileSpeedMultiplier: cfg.stats.projectileSpeedMultiplier,
       areaMultiplier,
-      xpMultiplier: cfg.stats.xpMultiplier,
+      xpMultiplier: cfg.stats.xpMultiplier * (this.threatModifiers.hyper_speed ? 1.15 : 1),
       extraUpgradeChoices: cfg.stats.extraUpgradeChoices,
       missileCooldown: 0.15,
       mortarCooldown: 0.25,
@@ -283,6 +302,20 @@ export class SurvivalEngine {
     this.gameSpeed = this.gameSpeed === 1 ? 2 : 1;
     this.emitHud(true);
     return this.gameSpeed;
+  }
+
+  public setThreatModifiers(threats: ThreatModifiersState): void {
+    this.threatModifiers = { ...threats };
+    if (this.gameState === 'TITLE') {
+      const cx = this.player.x;
+      const cy = this.player.y;
+      const aim = this.player.aimAngle;
+      Object.assign(this.player, this.createPlayerForCharacter(this.selectedCharacterId));
+      this.player.x = cx;
+      this.player.y = cy;
+      this.player.aimAngle = aim;
+      this.emitHud(true);
+    }
   }
 
   public setArmoryRanks(ranks: ArmoryRanks): void {
@@ -360,8 +393,15 @@ export class SurvivalEngine {
     this.bossMilestone3Spawned = false;
     this.nextEndlessBossSec = 240;
     this.bossKills = 0;
+    this.reportedRunKills = 0;
+    this.reportedRunBossKills = 0;
+    this.reportedRunWholeSec = 0;
     this.lastRunMedals = null;
     this.upgradeChoices = [];
+    this.banishedUpgrades.clear();
+    const extraTokens = this.armoryRanks.tacticalTokens;
+    this.rerollsRemaining = 2 + extraTokens;
+    this.banishesRemaining = 2 + extraTokens;
     this.activeSmokeCount = 0;
     this.resetFpsMonitor();
     this.clearJoystick();
@@ -370,7 +410,7 @@ export class SurvivalEngine {
     this.pausedBeforePortrait = false;
 
     // Initial Rookie Trooper group
-    this.spawnTrooperGroup(4);
+    this.spawnTrooperGroup(this.applySwarmCount(4));
 
     this.emitHud(true);
   }
@@ -417,12 +457,60 @@ export class SurvivalEngine {
     if (isEvo) {
       soundEngine.playEvolution();
       this.spawnRing(this.player.x, this.player.y, '#FACC15', 75);
+      this.onProgressDelta?.({ evolvedWeaponDelta: 1 });
     }
     this.upgradeChoices = [];
     this.gameState = 'PLAYING';
     this.lastTimestamp = performance.now();
     this.resetFpsMonitor();
     this.emitHud(true);
+  }
+
+  public rerollUpgrades(): boolean {
+    if (this.gameState !== 'LEVEL_UP' || this.rerollsRemaining <= 0) {
+      return false;
+    }
+    const excludeIds = new Set<UpgradeId>();
+    for (let i = 0; i < this.upgradeChoices.length; i++) {
+      excludeIds.add(this.upgradeChoices[i].id);
+    }
+    this.rerollsRemaining--;
+    this.upgradeChoices = pickUpgradeOptions(
+      this.player.ranks,
+      this.player.evolutions,
+      3 + this.player.extraUpgradeChoices,
+      this.banishedUpgrades,
+      excludeIds
+    );
+    soundEngine.playReroll();
+    this.emitHud(true);
+    return true;
+  }
+
+  public banishUpgrade(upgradeId: UpgradeId): boolean {
+    if (this.gameState !== 'LEVEL_UP' || this.banishesRemaining <= 0) {
+      return false;
+    }
+    if (
+      upgradeId === 'supply_drop' ||
+      upgradeId === 'swarm_barrage' ||
+      upgradeId === 'plasma_sawblades' ||
+      upgradeId === 'carpet_bombing'
+    ) {
+      return false;
+    }
+    this.banishesRemaining--;
+    this.banishedUpgrades.add(upgradeId);
+    this.upgradeChoices = replaceBanishedUpgradeOption(
+      this.player.ranks,
+      this.player.evolutions,
+      this.banishedUpgrades,
+      this.upgradeChoices,
+      upgradeId
+    );
+    soundEngine.playBanish();
+    this.emitHud(true);
+    return true;
   }
 
   public returnToTitle(): void {
@@ -439,7 +527,15 @@ export class SurvivalEngine {
     this.shakeTimer = 0;
     this.nukeFlashTimer = 0;
     this.bossKills = 0;
+    this.reportedRunKills = 0;
+    this.reportedRunBossKills = 0;
+    this.reportedRunWholeSec = 0;
     this.lastRunMedals = null;
+    this.upgradeChoices = [];
+    this.banishedUpgrades.clear();
+    const extraTokens = this.armoryRanks.tacticalTokens;
+    this.rerollsRemaining = 2 + extraTokens;
+    this.banishesRemaining = 2 + extraTokens;
     this.activeSmokeCount = 0;
     this.resetFpsMonitor();
     this.elapsedSec = 0;
@@ -473,7 +569,8 @@ export class SurvivalEngine {
     this.upgradeChoices = pickUpgradeOptions(
       p.ranks,
       p.evolutions,
-      3 + p.extraUpgradeChoices
+      3 + p.extraUpgradeChoices,
+      this.banishedUpgrades
     );
     this.gameState = 'LEVEL_UP';
     this.clearJoystick();
@@ -485,7 +582,7 @@ export class SurvivalEngine {
     if (this.gameState !== 'PLAYING' && this.gameState !== 'PAUSED') {
       return false;
     }
-    this.spawnBossJet(this.elapsedSec >= 150 ? 2 : 1);
+    this.spawnBossWave(this.elapsedSec >= 150 ? 2 : 1);
     return true;
   }
 
@@ -880,8 +977,42 @@ export class SurvivalEngine {
     this.updateGems(dt);
     this.updateParticles(dt);
     this.updateDamageNumbers(dt);
+    this.flushLiveMilestoneProgress();
 
     this.emitHud(false);
+  }
+
+  private flushLiveMilestoneProgress(): void {
+    if (!this.onProgressDelta) return;
+    const wholeSec = Math.floor(this.elapsedSec);
+    const killsDelta = this.player.kills - this.reportedRunKills;
+    const bossKillsDelta = this.bossKills - this.reportedRunBossKills;
+    if (killsDelta <= 0 && bossKillsDelta <= 0 && wholeSec <= this.reportedRunWholeSec) {
+      return;
+    }
+    if (killsDelta > 0) this.reportedRunKills = this.player.kills;
+    if (bossKillsDelta > 0) this.reportedRunBossKills = this.bossKills;
+    if (wholeSec > this.reportedRunWholeSec) this.reportedRunWholeSec = wholeSec;
+    this.onProgressDelta({
+      killsDelta: killsDelta > 0 ? killsDelta : undefined,
+      bossKillsDelta: bossKillsDelta > 0 ? bossKillsDelta : undefined,
+      survivalSec: wholeSec,
+    });
+  }
+
+  private applySwarmCount(baseCount: number): number {
+    if (!this.threatModifiers.double_swarm) return baseCount;
+    const raw = baseCount * 1.4;
+    const whole = Math.floor(raw);
+    return whole + (Math.random() < raw - whole ? 1 : 0);
+  }
+
+  private spawnBossWave(tier: number, baseCount = 1): void {
+    const count = this.threatModifiers.twin_air_wing ? Math.max(2, baseCount) : baseCount;
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      this.spawnBossJet(tier, baseAngle + (i / count) * Math.PI * 2, i === 0);
+    }
   }
 
   private updateWaveDirector(dt: number): void {
@@ -893,11 +1024,11 @@ export class SurvivalEngine {
       // Boss 1 at 2:30 (150s) and Boss 2 at 4:30 (270s)
       if (!this.bossMilestone1Spawned && elapsed >= 150) {
         this.bossMilestone1Spawned = true;
-        this.spawnBossJet(1);
+        this.spawnBossWave(1);
       }
       if (!this.bossMilestone2Spawned && elapsed >= 270) {
         this.bossMilestone2Spawned = true;
-        this.spawnBossJet(2);
+        this.spawnBossWave(2);
       }
 
       // 0:00+: Rookie Troopers
@@ -905,7 +1036,7 @@ export class SurvivalEngine {
       if (this.spawnTimer <= 0) {
         this.spawnTimer = Math.max(1.05, 2.35 - progress * 1.25);
         const groupSize = elapsed > 180 ? 5 : elapsed > 90 ? 4 : 3;
-        this.spawnTrooperGroup(groupSize);
+        this.spawnTrooperGroup(this.applySwarmCount(groupSize));
       }
 
       // 1:00+: Recon Drones
@@ -914,7 +1045,7 @@ export class SurvivalEngine {
         if (this.droneTimer <= 0) {
           this.droneTimer = Math.max(2.1, 4.2 - progress * 1.8);
           const lineCount = elapsed > 190 ? 4 : 3;
-          this.spawnDroneDiagonalSquad(lineCount);
+          this.spawnDroneDiagonalSquad(this.applySwarmCount(lineCount));
         }
       }
 
@@ -923,7 +1054,8 @@ export class SurvivalEngine {
         this.juggTimer -= dt;
         if (this.juggTimer <= 0) {
           this.juggTimer = Math.max(3.6, 6.8 - progress * 2.6);
-          const count = elapsed > 210 ? 2 : 1;
+          const baseCount = elapsed > 210 ? 2 : 1;
+          const count = this.applySwarmCount(baseCount);
           for (let i = 0; i < count; i++) {
             this.spawnJuggernaut();
           }
@@ -936,17 +1068,15 @@ export class SurvivalEngine {
       // 15 Min Full Operation: three 5-minute phases + bosses at 5:00, 10:00, and double-jet at 14:30
       if (!this.bossMilestone1Spawned && elapsed >= 300) {
         this.bossMilestone1Spawned = true;
-        this.spawnBossJet(1);
+        this.spawnBossWave(1);
       }
       if (!this.bossMilestone2Spawned && elapsed >= 600) {
         this.bossMilestone2Spawned = true;
-        this.spawnBossJet(2);
+        this.spawnBossWave(2);
       }
       if (!this.bossMilestone3Spawned && elapsed >= 870) {
         this.bossMilestone3Spawned = true;
-        const baseAngle = Math.random() * Math.PI * 2;
-        this.spawnBossJet(2, baseAngle);
-        this.spawnBossJet(2, baseAngle + Math.PI);
+        this.spawnBossWave(2, 2);
       }
 
       const phaseProgress = Math.min(1, elapsed / 900);
@@ -956,7 +1086,7 @@ export class SurvivalEngine {
       if (this.spawnTimer <= 0) {
         this.spawnTimer = Math.max(0.85, 2.45 - phaseProgress * 1.6);
         const groupSize = elapsed >= 600 ? 5 : elapsed >= 300 ? 4 : 3;
-        this.spawnTrooperGroup(groupSize);
+        this.spawnTrooperGroup(this.applySwarmCount(groupSize));
       }
 
       // 1:00+: Recon Drones scaling across Phases 1 / 2 / 3
@@ -965,7 +1095,7 @@ export class SurvivalEngine {
         if (this.droneTimer <= 0) {
           this.droneTimer = Math.max(1.65, 4.4 - phaseProgress * 2.75);
           const lineCount = elapsed >= 600 ? 5 : elapsed >= 300 ? 4 : 3;
-          this.spawnDroneDiagonalSquad(lineCount);
+          this.spawnDroneDiagonalSquad(this.applySwarmCount(lineCount));
         }
       }
 
@@ -974,7 +1104,8 @@ export class SurvivalEngine {
         this.juggTimer -= dt;
         if (this.juggTimer <= 0) {
           this.juggTimer = Math.max(2.8, 7.2 - phaseProgress * 4.4);
-          const count = elapsed >= 720 ? 3 : elapsed >= 420 ? 2 : 1;
+          const baseCount = elapsed >= 720 ? 3 : elapsed >= 420 ? 2 : 1;
+          const count = this.applySwarmCount(baseCount);
           for (let i = 0; i < count; i++) {
             this.spawnJuggernaut();
           }
@@ -988,11 +1119,8 @@ export class SurvivalEngine {
 
     while (elapsed >= this.nextEndlessBossSec) {
       const tier = this.nextEndlessBossSec >= 480 ? 2 : 1;
-      const baseAngle = Math.random() * Math.PI * 2;
-      this.spawnBossJet(tier, baseAngle);
-      if (this.nextEndlessBossSec >= 960) {
-        this.spawnBossJet(2, baseAngle + Math.PI);
-      }
+      const baseCount = this.nextEndlessBossSec >= 960 ? 2 : 1;
+      this.spawnBossWave(tier, baseCount);
       this.nextEndlessBossSec += 240;
     }
 
@@ -1000,7 +1128,7 @@ export class SurvivalEngine {
     if (this.spawnTimer <= 0) {
       this.spawnTimer = Math.max(0.72, 2.35 - mins * 0.14);
       const groupSize = Math.min(7, 3 + Math.floor(mins / 2));
-      this.spawnTrooperGroup(groupSize);
+      this.spawnTrooperGroup(this.applySwarmCount(groupSize));
     }
 
     if (elapsed >= 60) {
@@ -1008,7 +1136,7 @@ export class SurvivalEngine {
       if (this.droneTimer <= 0) {
         this.droneTimer = Math.max(1.4, 4.2 - mins * 0.22);
         const lineCount = Math.min(6, 3 + Math.floor(Math.max(0, mins - 1) / 2));
-        this.spawnDroneDiagonalSquad(lineCount);
+        this.spawnDroneDiagonalSquad(this.applySwarmCount(lineCount));
       }
     }
 
@@ -1016,7 +1144,8 @@ export class SurvivalEngine {
       this.juggTimer -= dt;
       if (this.juggTimer <= 0) {
         this.juggTimer = Math.max(2.2, 6.8 - mins * 0.35);
-        const count = Math.min(3, 1 + Math.floor(Math.max(0, mins - 2) / 3));
+        const baseCount = Math.min(3, 1 + Math.floor(Math.max(0, mins - 2) / 3));
+        const count = this.applySwarmCount(baseCount);
         for (let i = 0; i < count; i++) {
           this.spawnJuggernaut();
         }
@@ -1033,15 +1162,18 @@ export class SurvivalEngine {
     juggSpeed: number;
   } {
     const elapsed = this.elapsedSec;
+    const hpMult = this.threatModifiers.double_swarm ? 0.85 : 1;
+    const speedMult = this.threatModifiers.hyper_speed ? 1.25 : 1;
+
     if (this.modeId === 'blitz') {
       const progress = Math.min(1, elapsed / 300);
       return {
-        trooperHp: 1 + progress * 1.4,
-        droneHp: 1 + progress * 1.1,
-        juggHp: 1 + progress * 1.45,
-        trooperSpeed: 82 + Math.min(24, elapsed * 0.08),
-        droneSpeed: 178 + Math.min(42, elapsed * 0.14),
-        juggSpeed: 62 + Math.min(16, elapsed * 0.05),
+        trooperHp: (1 + progress * 1.4) * hpMult,
+        droneHp: (1 + progress * 1.1) * hpMult,
+        juggHp: (1 + progress * 1.45) * hpMult,
+        trooperSpeed: Math.round((82 + Math.min(24, elapsed * 0.08)) * speedMult),
+        droneSpeed: Math.round((178 + Math.min(42, elapsed * 0.14)) * speedMult),
+        juggSpeed: Math.round((62 + Math.min(16, elapsed * 0.05)) * speedMult),
       };
     }
 
@@ -1050,23 +1182,23 @@ export class SurvivalEngine {
       const phaseIndex = Math.min(2, Math.floor(elapsed / 300));
       const progress = Math.min(1, elapsed / 900);
       return {
-        trooperHp: 1 + progress * 2.8 + phaseIndex * 0.25,
-        droneHp: 1 + progress * 2.3 + phaseIndex * 0.2,
-        juggHp: 1 + progress * 3.0 + phaseIndex * 0.3,
-        trooperSpeed: 82 + Math.min(34, elapsed * 0.038),
-        droneSpeed: 178 + Math.min(54, elapsed * 0.06),
-        juggSpeed: 62 + Math.min(22, elapsed * 0.025),
+        trooperHp: (1 + progress * 2.8 + phaseIndex * 0.25) * hpMult,
+        droneHp: (1 + progress * 2.3 + phaseIndex * 0.2) * hpMult,
+        juggHp: (1 + progress * 3.0 + phaseIndex * 0.3) * hpMult,
+        trooperSpeed: Math.round((82 + Math.min(34, elapsed * 0.038)) * speedMult),
+        droneSpeed: Math.round((178 + Math.min(54, elapsed * 0.06)) * speedMult),
+        juggSpeed: Math.round((62 + Math.min(22, elapsed * 0.025)) * speedMult),
       };
     }
 
     // Endless Mode: continuous HP & speed scaling every minute
     const mins = Math.floor(elapsed / 60);
     const hpScale = 1 + mins * 0.32 + Math.max(0, mins - 5) * 0.12;
-    const speedScale = Math.min(2.15, 1 + mins * 0.055);
+    const speedScale = Math.min(2.15, 1 + mins * 0.055) * speedMult;
     return {
-      trooperHp: hpScale,
-      droneHp: hpScale * 0.92,
-      juggHp: hpScale * 1.1,
+      trooperHp: hpScale * hpMult,
+      droneHp: hpScale * 0.92 * hpMult,
+      juggHp: hpScale * 1.1 * hpMult,
       trooperSpeed: Math.round(82 * speedScale),
       droneSpeed: Math.round(178 * speedScale),
       juggSpeed: Math.round(62 * speedScale),
@@ -1198,7 +1330,11 @@ export class SurvivalEngine {
     this.enemyUids[idx] = this.nextEnemyUid++;
   }
 
-  private spawnBossJet(tier: number, orbitAngle = Math.random() * Math.PI * 2): void {
+  private spawnBossJet(
+    tier: number,
+    orbitAngle = Math.random() * Math.PI * 2,
+    playSiren = true
+  ): void {
     if (this.enemies.activeCount >= this.enemies.items.length) return;
     const idx = this.enemies.activeCount;
     const e = this.enemies.acquire();
@@ -1207,6 +1343,8 @@ export class SurvivalEngine {
     const orbitR = 220;
     const mins = Math.floor(this.elapsedSec / 60);
     const endlessBoost = this.modeId === 'endless' ? 1 + mins * 0.16 : 1;
+    const hpMult = this.threatModifiers.double_swarm ? 0.85 : 1;
+    const speedMult = this.threatModifiers.hyper_speed ? 1.25 : 1;
 
     e.x = this.player.x + Math.cos(orbitAngle) * orbitR;
     e.y = this.player.y + Math.sin(orbitAngle) * orbitR;
@@ -1214,9 +1352,9 @@ export class SurvivalEngine {
     e.vy = 0;
     e.kind = EnemyKind.BOSS_JET;
     e.radius = 32;
-    e.maxHp = Math.round((tier === 2 ? 950 : 520) * endlessBoost);
+    e.maxHp = Math.round((tier === 2 ? 950 : 520) * endlessBoost * hpMult);
     e.hp = e.maxHp;
-    e.speed = 190;
+    e.speed = Math.round(190 * speedMult);
     e.damage = 24;
     e.xpValue = 90;
     e.hitFlash = 0;
@@ -1236,7 +1374,9 @@ export class SurvivalEngine {
 
     this.enemyUids[idx] = this.nextEnemyUid++;
     this.spawnRing(e.x, e.y, '#EF4444', 70);
-    soundEngine.playBossSiren();
+    if (playSiren) {
+      soundEngine.playBossSiren();
+    }
   }
 
   private releaseEnemyAt(index: number): void {
@@ -1655,8 +1795,9 @@ export class SurvivalEngine {
     cx: number,
     cy: number,
     ringRadius: number,
-    count: number
+    baseCount: number
   ): void {
+    const count = this.applySwarmCount(baseCount);
     const scaling = this.getEnemyScaling();
     const baseAngle = Math.random() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
@@ -2322,7 +2463,8 @@ export class SurvivalEngine {
           this.upgradeChoices = pickUpgradeOptions(
             p.ranks,
             p.evolutions,
-            3 + p.extraUpgradeChoices
+            3 + p.extraUpgradeChoices,
+            this.banishedUpgrades
           );
           this.gameState = 'LEVEL_UP';
           this.clearJoystick();
@@ -2507,7 +2649,8 @@ export class SurvivalEngine {
 
   private updateBossJet(e: Enemy, dt: number): void {
     const p = this.player;
-    const speedScale = e.stunTimer > 0 ? 0.5 : 1;
+    const hyperMult = this.threatModifiers.hyper_speed ? 1.25 : 1;
+    const speedScale = (e.stunTimer > 0 ? 0.5 : 1) * hyperMult;
     if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
 
     if (e.bossState === 0) {
@@ -2542,7 +2685,7 @@ export class SurvivalEngine {
       const dx = e.laneX1 - e.x;
       const dy = e.laneY1 - e.y;
       const d = Math.hypot(dx, dy) || 1;
-      const move = Math.min(d, 380 * dt);
+      const move = Math.min(d, 380 * hyperMult * dt);
       e.x += (dx / d) * move;
       e.y += (dy / d) * move;
       e.facingAngle = Math.atan2(e.laneY2 - e.laneY1, e.laneX2 - e.laneX1);
@@ -2613,24 +2756,50 @@ export class SurvivalEngine {
       victory && modeCfg.durationSec !== null
         ? modeCfg.durationSec
         : Math.max(0, Math.floor(this.elapsedSec));
+    const threatBonusPct = getThreatMedalBonusPct(this.threatModifiers);
     const reward = calculateRunMedals(
       this.player.kills,
       this.bossKills,
       survivedSec,
       victory,
       this.armoryRanks.medalGain,
-      modeCfg.victoryMedalMultiplier
+      modeCfg.victoryMedalMultiplier,
+      threatBonusPct
     );
     const highestWeapon = getHighestWeaponSummary(this.player.ranks, this.player.evolutions);
     this.lastRunMedals = reward;
     this.gameState = victory ? 'VICTORY' : 'GAME_OVER';
     this.clearJoystick();
+
+    if (this.onProgressDelta) {
+      const killsDelta = this.player.kills - this.reportedRunKills;
+      const bossKillsDelta = this.bossKills - this.reportedRunBossKills;
+      this.reportedRunKills = this.player.kills;
+      this.reportedRunBossKills = this.bossKills;
+      this.reportedRunWholeSec = Math.max(this.reportedRunWholeSec, survivedSec);
+      const activeThreatCount =
+        (this.threatModifiers.double_swarm ? 1 : 0) +
+        (this.threatModifiers.hyper_speed ? 1 : 0) +
+        (this.threatModifiers.twin_air_wing ? 1 : 0);
+      this.onProgressDelta({
+        killsDelta: killsDelta > 0 ? killsDelta : undefined,
+        bossKillsDelta: bossKillsDelta > 0 ? bossKillsDelta : undefined,
+        survivalSec: survivedSec,
+        runComplete: {
+          victory,
+          modeId: this.modeId,
+          activeThreatCount,
+        },
+      });
+    }
+
     if (this.onRunComplete) {
       this.onRunComplete({
         reward,
         modeId: this.modeId,
         characterId: this.selectedCharacterId,
         themeId: this.theme.id,
+        threatModifiers: { ...this.threatModifiers },
         timeSurvivedSec: survivedSec,
         kills: this.player.kills,
         victory,
@@ -2763,7 +2932,8 @@ export class SurvivalEngine {
           this.upgradeChoices = pickUpgradeOptions(
             p.ranks,
             p.evolutions,
-            3 + p.extraUpgradeChoices
+            3 + p.extraUpgradeChoices,
+            this.banishedUpgrades
           );
           this.gameState = 'LEVEL_UP';
           this.clearJoystick();
@@ -3002,6 +3172,9 @@ export class SurvivalEngine {
       highestWeaponLevel: highestWeapon.level,
       highestWeaponEvolved: highestWeapon.evolved,
       upgradeChoices: this.upgradeChoices,
+      rerollsRemaining: this.rerollsRemaining,
+      banishesRemaining: this.banishesRemaining,
+      threatModifiers: { ...this.threatModifiers },
       lastRunMedals: this.lastRunMedals,
       activeEvent,
     });

@@ -1,13 +1,25 @@
 import { CHARACTER_LIST, CHARACTERS, CharacterId } from '../config/characters';
+import type { MilestoneId } from '../config/milestones';
+import { THEMES, ThemeId } from '../config/themes';
+import {
+  createDefaultThreatModifiers,
+  ThreatModifiersState,
+} from '../config/threats';
 import { RunMedalReward } from './types';
 
-export type ArmoryUpgradeId = 'maxHp' | 'damage' | 'moveSpeed' | 'medalGain';
+export type ArmoryUpgradeId =
+  | 'maxHp'
+  | 'damage'
+  | 'moveSpeed'
+  | 'medalGain'
+  | 'tacticalTokens';
 
 export interface ArmoryRanks {
   maxHp: number;
   damage: number;
   moveSpeed: number;
   medalGain: number;
+  tacticalTokens: number;
 }
 
 export interface MetaProgression {
@@ -65,6 +77,15 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     costs: [25, 50, 85, 130, 185],
     bonusPerRankPct: 10,
   },
+  {
+    id: 'tacticalTokens',
+    title: 'Tactical Logistics',
+    perRankLabel: '+1 Reroll & +1 Banish',
+    accentColor: '#22D3EE',
+    maxRank: 1,
+    costs: [65],
+    bonusPerRankPct: 0,
+  },
 ];
 
 export const CHARACTER_MEDAL_MILESTONES: Record<CharacterId, number> = CHARACTER_LIST.reduce(
@@ -86,13 +107,14 @@ export function createDefaultMeta(): MetaProgression {
       damage: 0,
       moveSpeed: 0,
       medalGain: 0,
+      tacticalTokens: 0,
     },
   };
 }
 
-function clampRank(val: unknown): number {
+function clampRank(val: unknown, maxRank = ARMORY_MAX_RANK): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
-  return Math.max(0, Math.min(ARMORY_MAX_RANK, Math.floor(val)));
+  return Math.max(0, Math.min(maxRank, Math.floor(val)));
 }
 
 export function loadMetaProgression(): MetaProgression {
@@ -121,6 +143,7 @@ export function loadMetaProgression(): MetaProgression {
         damage: clampRank((ranks as Partial<ArmoryRanks>).damage),
         moveSpeed: clampRank((ranks as Partial<ArmoryRanks>).moveSpeed),
         medalGain: clampRank((ranks as Partial<ArmoryRanks>).medalGain),
+        tacticalTokens: clampRank((ranks as Partial<ArmoryRanks>).tacticalTokens, 1),
       },
     };
   } catch {
@@ -138,9 +161,8 @@ export function saveMetaProgression(meta: MetaProgression): void {
 }
 
 export function getArmoryUpgradeCost(id: ArmoryUpgradeId, currentRank: number): number | null {
-  if (currentRank >= ARMORY_MAX_RANK) return null;
   const cfg = ARMORY_UPGRADES.find((u) => u.id === id);
-  if (!cfg) return null;
+  if (!cfg || currentRank >= cfg.maxRank) return null;
   return cfg.costs[currentRank] ?? null;
 }
 
@@ -165,8 +187,27 @@ export function purchaseArmoryUpgrade(
   return next;
 }
 
-export function isCharacterUnlocked(charId: CharacterId, totalMedalsEarned: number): boolean {
-  return totalMedalsEarned >= CHARACTERS[charId].unlockMedals;
+export function isCharacterUnlocked(
+  charId: CharacterId,
+  totalMedalsEarned: number,
+  claimedMilestones?: Partial<Record<MilestoneId, boolean>>
+): boolean {
+  const cfg = CHARACTERS[charId];
+  if (cfg.unlockMilestoneId) {
+    return Boolean(claimedMilestones?.[cfg.unlockMilestoneId]);
+  }
+  return totalMedalsEarned >= cfg.unlockMedals;
+}
+
+export function isThemeUnlocked(
+  themeId: ThemeId,
+  claimedMilestones?: Partial<Record<MilestoneId, boolean>>
+): boolean {
+  const cfg = THEMES[themeId];
+  if (cfg.unlockMilestoneId) {
+    return Boolean(claimedMilestones?.[cfg.unlockMilestoneId]);
+  }
+  return true;
 }
 
 export function hasAffordableArmoryUpgrade(meta: MetaProgression): boolean {
@@ -186,7 +227,8 @@ export function calculateRunMedals(
   timeSurvivedSec: number,
   victory: boolean,
   medalGainRank: number,
-  modeVictoryMultiplier = 1.0
+  modeVictoryMultiplier = 1.0,
+  threatBonusPct = 0
 ): RunMedalReward {
   const combatMedals = Math.floor(kills * 0.35) + bossKills * 15;
   const survivalMedals = Math.floor(Math.max(0, timeSurvivedSec) / 10) * 2;
@@ -194,8 +236,11 @@ export function calculateRunMedals(
   const baseTotal = combatMedals + survivalMedals + victoryBonus;
   const medalGainMultiplier = 1 + medalGainRank * 0.1;
   const modeMultiplier = victory ? modeVictoryMultiplier : 1.0;
+  const threatMultiplier = 1 + Math.max(0, threatBonusPct) / 100;
 
-  let totalEarned = Math.round(baseTotal * medalGainMultiplier * modeMultiplier);
+  let totalEarned = Math.round(
+    baseTotal * medalGainMultiplier * modeMultiplier * threatMultiplier
+  );
   if (totalEarned === 0 && (kills > 0 || timeSurvivedSec >= 10)) {
     totalEarned = 5;
   }
@@ -206,6 +251,80 @@ export function calculateRunMedals(
     victoryBonus,
     medalGainMultiplier,
     modeMultiplier,
+    threatBonusPct: Math.max(0, threatBonusPct),
+    threatMultiplier,
     totalEarned,
   };
+}
+
+export type CharacterThreatClears = Record<CharacterId, ThreatModifiersState>;
+
+const THREAT_CLEARS_KEY = 'gridline_survivor_character_threats_v1';
+
+export function createDefaultCharacterThreatClears(): CharacterThreatClears {
+  return CHARACTER_LIST.reduce((acc, char) => {
+    acc[char.id] = createDefaultThreatModifiers();
+    return acc;
+  }, {} as CharacterThreatClears);
+}
+
+export function loadCharacterThreatClears(): CharacterThreatClears {
+  const fallback = createDefaultCharacterThreatClears();
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return fallback;
+  }
+  try {
+    const raw = window.localStorage.getItem(THREAT_CLEARS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<Record<CharacterId, Partial<ThreatModifiersState>>>;
+    for (let i = 0; i < CHARACTER_LIST.length; i++) {
+      const id = CHARACTER_LIST[i].id;
+      const entry = parsed?.[id];
+      if (entry && typeof entry === 'object') {
+        fallback[id] = {
+          double_swarm: Boolean(entry.double_swarm),
+          hyper_speed: Boolean(entry.hyper_speed),
+          twin_air_wing: Boolean(entry.twin_air_wing),
+        };
+      }
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveCharacterThreatClears(clears: CharacterThreatClears): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(THREAT_CLEARS_KEY, JSON.stringify(clears));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function recordCharacterThreatClear(
+  prev: CharacterThreatClears,
+  charId: CharacterId,
+  threats: ThreatModifiersState
+): CharacterThreatClears {
+  const current = prev[charId] ?? createDefaultThreatModifiers();
+  const nextForChar: ThreatModifiersState = {
+    double_swarm: current.double_swarm || threats.double_swarm,
+    hyper_speed: current.hyper_speed || threats.hyper_speed,
+    twin_air_wing: current.twin_air_wing || threats.twin_air_wing,
+  };
+  if (
+    nextForChar.double_swarm === current.double_swarm &&
+    nextForChar.hyper_speed === current.hyper_speed &&
+    nextForChar.twin_air_wing === current.twin_air_wing
+  ) {
+    return prev;
+  }
+  const next: CharacterThreatClears = {
+    ...prev,
+    [charId]: nextForChar,
+  };
+  saveCharacterThreatClears(next);
+  return next;
 }

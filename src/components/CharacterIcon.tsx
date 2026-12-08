@@ -236,6 +236,108 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
     );
   }
 
+  if (id === 'artillery_ace') {
+    // The Ordnance Ace: Blast helmet, bright orange safety earmuffs, brass rangefinder goggles & flak vest
+    return (
+      <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+        {/* Blast-orange flak torso */}
+        <path
+          d="M13 58 L18 34 L46 34 L51 58 Z"
+          fill="#C2410C"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M20 58 L22 36 L42 36 L44 58 Z"
+          fill="#FB923C"
+          stroke="#090D16"
+          strokeWidth="2.6"
+          strokeLinejoin="round"
+        />
+        {/* Bandolier shells */}
+        <rect x="24" y="42" width="5" height="9" rx="1.5" fill="#FACC15" stroke="#090D16" strokeWidth="2" />
+        <rect x="31" y="42" width="5" height="9" rx="1.5" fill="#FACC15" stroke="#090D16" strokeWidth="2" />
+        <rect x="38" y="42" width="5" height="9" rx="1.5" fill="#FACC15" stroke="#090D16" strokeWidth="2" />
+
+        {/* Safety earmuffs */}
+        <rect x="12" y="18" width="7" height="13" rx="3.5" fill="#F97316" stroke="#090D16" strokeWidth="2.5" />
+        <rect x="45" y="18" width="7" height="13" rx="3.5" fill="#F97316" stroke="#090D16" strokeWidth="2.5" />
+
+        {/* Head & dome helmet */}
+        <circle cx="32" cy="24" r="11.5" fill="#FED7AA" stroke="#090D16" strokeWidth="3" />
+        <path
+          d="M18 20 Q19 6 32 6 Q45 6 46 20 Z"
+          fill="#475569"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Brass rangefinder goggles */}
+        <circle cx="25.5" cy="21.5" r="5.5" fill="#FACC15" stroke="#090D16" strokeWidth="2.4" />
+        <circle cx="38.5" cy="21.5" r="5.5" fill="#FACC15" stroke="#090D16" strokeWidth="2.4" />
+        <circle cx="25.5" cy="21.5" r="3" fill="#38BDF8" stroke="#090D16" strokeWidth="1.4" />
+        <circle cx="38.5" cy="21.5" r="3" fill="#38BDF8" stroke="#090D16" strokeWidth="1.4" />
+
+        {/* Confident grin */}
+        <path
+          d="M27 30 Q32 34 37 29.5"
+          fill="none"
+          stroke="#090D16"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  if (id === 'cyber_commando') {
+    // The Cyber Vanguard: Sleek dark-violet tactical visor helmet, shoulder antenna & glowing cyan core
+    return (
+      <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+        {/* Shoulder antenna */}
+        <line x1="48" y1="36" x2="53" y2="14" stroke="#090D16" strokeWidth="4.5" strokeLinecap="round" />
+        <line x1="48" y1="36" x2="53" y2="14" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+        <circle cx="53" cy="13" r="3.2" fill="#22D3EE" stroke="#090D16" strokeWidth="2" />
+
+        {/* Tactical armor torso */}
+        <path
+          d="M13 58 L18 33 L46 33 L51 58 Z"
+          fill="#312E81"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Violet armor shoulder plates */}
+        <rect x="13" y="34" width="10" height="7" rx="3" fill="#A855F7" stroke="#090D16" strokeWidth="2.2" />
+        <rect x="41" y="34" width="10" height="7" rx="3" fill="#A855F7" stroke="#090D16" strokeWidth="2.2" />
+        {/* Chest power core */}
+        <circle cx="32" cy="46" r="5.5" fill="#22D3EE" stroke="#090D16" strokeWidth="2.4" />
+        <circle cx="32" cy="46" r="2.2" fill="#ECFEFF" />
+
+        {/* Cyber helmet */}
+        <path
+          d="M17 24 Q18 7 32 7 Q46 7 47 24 L43 34 L21 34 Z"
+          fill="#1E1B4B"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Helmet crest */}
+        <rect x="29" y="6" width="6" height="9" rx="2" fill="#C084FC" stroke="#090D16" strokeWidth="2" />
+        {/* Glowing neon visor */}
+        <path
+          d="M19 20 Q32 17 45 20 L43 27 Q32 25 21 27 Z"
+          fill="#22D3EE"
+          stroke="#090D16"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <line x1="23" y1="22" x2="31" y2="21" stroke="#ECFEFF" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
   // The Logistics Chief: Clipboards, coffee mug, and cargo vest
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden="true">

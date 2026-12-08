@@ -1,0 +1,46 @@
+import { Trophy } from 'lucide-react';
+import { MilestoneConfig } from '../config/milestones';
+
+interface AchievementBannerProps {
+  milestone: MilestoneConfig | null;
+  visible: boolean;
+}
+
+export function AchievementBanner({ milestone, visible }: AchievementBannerProps) {
+  if (!milestone) return null;
+
+  return (
+    <div
+      className={`pointer-events-none fixed inset-x-0 top-12 sm:top-14 z-40 flex justify-center px-3 transition-all duration-300 ease-out ${
+        visible ? 'translate-y-0 opacity-100' : '-translate-y-6 opacity-0'
+      }`}
+      role="status"
+      aria-live="polite"
+    >
+      <div className="flex items-center gap-2.5 max-w-md rounded-xl bg-slate-900/95 border-2 border-amber-400 px-3.5 py-2 shadow-2xl">
+        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-400 text-slate-950 border border-slate-950 shrink-0">
+          <Trophy className="w-4 h-4" aria-hidden="true" />
+        </div>
+        <div className="min-w-0">
+          <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300 leading-none">
+            Milestone Unlocked
+          </div>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs sm:text-sm leading-tight">
+            <span
+              className="font-bold text-slate-50"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              {milestone.title}
+            </span>
+            <span className="text-slate-600" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-[11px] sm:text-xs font-semibold text-emerald-300">
+              {milestone.reward.label}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

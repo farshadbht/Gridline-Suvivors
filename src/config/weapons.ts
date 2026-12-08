@@ -214,3 +214,30 @@ export function getEmpStats(rank: number): EmpWeaponStats {
     stunDuration: 0.75 + (rank - 1) * 0.16,
   };
 }
+
+export const UPGRADE_BY_ID: Record<BaseUpgradeId, UpgradePoolEntry> = UPGRADE_POOL.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<BaseUpgradeId, UpgradePoolEntry>
+);
+
+export const EVOLUTION_BY_WEAPON: Partial<Record<WeaponUpgradeId, EvolutionConfig>> =
+  EVOLUTION_POOL.reduce(
+    (acc, evo) => {
+      acc[evo.weaponKey] = evo;
+      return acc;
+    },
+    {} as Partial<Record<WeaponUpgradeId, EvolutionConfig>>
+  );
+
+export const EVOLUTION_BY_PASSIVE: Partial<Record<PassiveUpgradeId, EvolutionConfig>> =
+  EVOLUTION_POOL.reduce(
+    (acc, evo) => {
+      acc[evo.passiveKey] = evo;
+      return acc;
+    },
+    {} as Partial<Record<PassiveUpgradeId, EvolutionConfig>>
+  );
+
