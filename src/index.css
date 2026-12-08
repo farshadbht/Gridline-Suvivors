@@ -38,4 +38,25 @@
     touch-action: pan-y;
     overscroll-behavior: contain;
   }
+
+  .hud-safe-top {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .hud-safe-x {
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
+  }
+
+  .safe-inset-overlay {
+    padding-top: max(0.375rem, env(safe-area-inset-top));
+    padding-right: max(0.5rem, env(safe-area-inset-right));
+    padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+    padding-left: max(0.5rem, env(safe-area-inset-left));
+  }
+
+  .safe-bottom-left {
+    bottom: max(0.375rem, env(safe-area-inset-bottom));
+    left: max(0.5rem, env(safe-area-inset-left));
+  }
 }

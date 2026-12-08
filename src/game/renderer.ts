@@ -32,6 +32,7 @@ export interface RenderContext {
   height: number;
   camX: number;
   camY: number;
+  cameraZoom: number;
   shakeX: number;
   shakeY: number;
   nukeFlashTimer: number;
@@ -56,6 +57,7 @@ export function renderFrame(rc: RenderContext): void {
     height,
     camX,
     camY,
+    cameraZoom,
     shakeX,
     shakeY,
     nukeFlashTimer,
@@ -73,21 +75,28 @@ export function renderFrame(rc: RenderContext): void {
     joystick,
   } = rc;
 
-  // 1. Modular Theme-driven Tactical Ground Grid
-  drawTacticalGrid(ctx, width, height, camX - shakeX, camY - shakeY, theme);
-
-  const offsetX = width * 0.5 - camX + shakeX;
-  const offsetY = height * 0.5 - camY + shakeY;
+  const zoom = Math.max(0.4, Math.min(1.5, cameraZoom || 0.65));
+  const viewCamX = camX - shakeX;
+  const viewCamY = camY - shakeY;
+  const worldW = width / zoom;
+  const worldH = height / zoom;
 
   ctx.save();
-  ctx.translate(offsetX, offsetY);
+  ctx.translate(width * 0.5, height * 0.5);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-viewCamX, -viewCamY);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  const viewLeft = camX - width * 0.5 - 90;
-  const viewRight = camX + width * 0.5 + 90;
-  const viewTop = camY - height * 0.5 - 90;
-  const viewBottom = camY + height * 0.5 + 90;
+  // 1. Modular Theme-driven Tactical Ground Grid (world-space so grid & units scale together)
+  drawTacticalGrid(ctx, worldW, worldH, viewCamX, viewCamY, theme);
+
+  const halfViewW = worldW * 0.5;
+  const halfViewH = worldH * 0.5;
+  const viewLeft = camX - halfViewW - 90;
+  const viewRight = camX + halfViewW + 90;
+  const viewTop = camY - halfViewH - 90;
+  const viewBottom = camY + halfViewH + 90;
 
   // 2. Telegraphed Red Dashed Airstrike Lanes (ground layer)
   for (let i = 0; i < enemies.activeCount; i++) {
@@ -287,8 +296,8 @@ export function renderFrame(rc: RenderContext): void {
   for (let i = 0; i < enemies.activeCount; i++) {
     const e = enemies.items[i];
     if (e.kind !== EnemyKind.BOSS_JET) continue;
-    const sx = e.x + offsetX;
-    const sy = e.y + offsetY;
+    const sx = (e.x - viewCamX) * zoom + width * 0.5;
+    const sy = (e.y - viewCamY) * zoom + height * 0.5;
     if (sx < 0 || sx > width || sy < 0 || sy > height) {
       drawEdgeIndicator(ctx, width, height, sx, sy, '#EF4444', 1);
     }
@@ -296,8 +305,8 @@ export function renderFrame(rc: RenderContext): void {
 
   for (let i = 0; i < crates.activeCount; i++) {
     const c = crates.items[i];
-    const sx = c.x + offsetX;
-    const sy = c.y + offsetY;
+    const sx = (c.x - viewCamX) * zoom + width * 0.5;
+    const sy = (c.y - viewCamY) * zoom + height * 0.5;
     if (sx < 0 || sx > width || sy < 0 || sy > height) {
       drawEdgeIndicator(ctx, width, height, sx, sy, '#F59E0B', 0.85);
     }
@@ -306,8 +315,8 @@ export function renderFrame(rc: RenderContext): void {
   for (let i = 0; i < pickups.activeCount; i++) {
     const pk = pickups.items[i];
     if (pk.kind !== PickupKind.BOSS_DROP) continue;
-    const sx = pk.x + offsetX;
-    const sy = pk.y + offsetY;
+    const sx = (pk.x - viewCamX) * zoom + width * 0.5;
+    const sy = (pk.y - viewCamY) * zoom + height * 0.5;
     if (sx < 0 || sx > width || sy < 0 || sy > height) {
       drawEdgeIndicator(ctx, width, height, sx, sy, '#FACC15', 0.92);
     }
@@ -315,8 +324,8 @@ export function renderFrame(rc: RenderContext): void {
 
   // 13b. Active Map Event Edge-of-Screen Directional Arrow & Distance Indicator
   if (mapEvent.active) {
-    const sx = mapEvent.targetX + offsetX;
-    const sy = mapEvent.targetY + offsetY;
+    const sx = (mapEvent.targetX - viewCamX) * zoom + width * 0.5;
+    const sy = (mapEvent.targetY - viewCamY) * zoom + height * 0.5;
     const distMeters = Math.max(
       1,
       Math.round(Math.hypot(mapEvent.targetX - player.x, mapEvent.targetY - player.y) / 12)
@@ -349,31 +358,31 @@ export function renderFrame(rc: RenderContext): void {
 
 function drawTacticalGrid(
   ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
+  worldW: number,
+  worldH: number,
   camX: number,
   camY: number,
   theme: ThemeConfig
 ): void {
   const g = theme.ground;
-  ctx.fillStyle = g.base;
-  ctx.fillRect(0, 0, width, height);
+  const left = camX - worldW * 0.5;
+  const top = camY - worldH * 0.5;
+  const right = left + worldW;
+  const bottom = top + worldH;
 
-  const left = camX - width * 0.5;
-  const top = camY - height * 0.5;
+  ctx.fillStyle = g.base;
+  ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
 
   const startTileX = Math.floor(left / GRID_TILE);
-  const endTileX = Math.ceil((left + width) / GRID_TILE);
+  const endTileX = Math.ceil(right / GRID_TILE);
   const startTileY = Math.floor(top / GRID_TILE);
-  const endTileY = Math.ceil((top + height) / GRID_TILE);
+  const endTileY = Math.ceil(bottom / GRID_TILE);
 
   ctx.fillStyle = g.tileAlt;
   for (let ty = startTileY; ty <= endTileY; ty++) {
     for (let tx = startTileX; tx <= endTileX; tx++) {
       if (((tx + ty) & 1) === 0) {
-        const sx = tx * GRID_TILE - left;
-        const sy = ty * GRID_TILE - top;
-        ctx.fillRect(sx, sy, GRID_TILE, GRID_TILE);
+        ctx.fillRect(tx * GRID_TILE, ty * GRID_TILE, GRID_TILE, GRID_TILE);
       }
     }
   }
@@ -382,34 +391,34 @@ function drawTacticalGrid(
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let tx = startTileX; tx <= endTileX; tx++) {
-    const sx = Math.round(tx * GRID_TILE - left) + 0.5;
-    ctx.moveTo(sx, 0);
-    ctx.lineTo(sx, height);
+    const wx = tx * GRID_TILE;
+    ctx.moveTo(wx, top);
+    ctx.lineTo(wx, bottom);
   }
   for (let ty = startTileY; ty <= endTileY; ty++) {
-    const sy = Math.round(ty * GRID_TILE - top) + 0.5;
-    ctx.moveTo(0, sy);
-    ctx.lineTo(width, sy);
+    const wy = ty * GRID_TILE;
+    ctx.moveTo(left, wy);
+    ctx.lineTo(right, wy);
   }
   ctx.stroke();
 
   const startSecX = Math.floor(left / SECTOR_SIZE);
-  const endSecX = Math.ceil((left + width) / SECTOR_SIZE);
+  const endSecX = Math.ceil(right / SECTOR_SIZE);
   const startSecY = Math.floor(top / SECTOR_SIZE);
-  const endSecY = Math.ceil((top + height) / SECTOR_SIZE);
+  const endSecY = Math.ceil(bottom / SECTOR_SIZE);
 
   ctx.strokeStyle = g.majorGrid;
   ctx.lineWidth = 2;
   ctx.beginPath();
   for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
-    const sx = sxIdx * SECTOR_SIZE - left;
-    ctx.moveTo(sx, 0);
-    ctx.lineTo(sx, height);
+    const wx = sxIdx * SECTOR_SIZE;
+    ctx.moveTo(wx, top);
+    ctx.lineTo(wx, bottom);
   }
   for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
-    const sy = syIdx * SECTOR_SIZE - top;
-    ctx.moveTo(0, sy);
-    ctx.lineTo(width, sy);
+    const wy = syIdx * SECTOR_SIZE;
+    ctx.moveTo(left, wy);
+    ctx.lineTo(right, wy);
   }
   ctx.stroke();
 
@@ -418,8 +427,8 @@ function drawTacticalGrid(
   ctx.beginPath();
   for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
     for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
-      const cx = sxIdx * SECTOR_SIZE - left;
-      const cy = syIdx * SECTOR_SIZE - top;
+      const cx = sxIdx * SECTOR_SIZE;
+      const cy = syIdx * SECTOR_SIZE;
       ctx.moveTo(cx - 8, cy);
       ctx.lineTo(cx + 8, cy);
       ctx.moveTo(cx, cy - 8);
@@ -435,8 +444,8 @@ function drawTacticalGrid(
     if ((syIdx & 1) !== 0) continue;
     for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
       if ((sxIdx & 1) !== 0) continue;
-      const cx = sxIdx * SECTOR_SIZE - left;
-      const cy = syIdx * SECTOR_SIZE - top;
+      const cx = sxIdx * SECTOR_SIZE;
+      const cy = syIdx * SECTOR_SIZE;
       ctx.moveTo(cx + 56, cy);
       ctx.arc(cx, cy, 56, 0, Math.PI * 2);
     }
@@ -447,31 +456,33 @@ function drawTacticalGrid(
   if (g.runwayDash) {
     const laneSpacing = SECTOR_SIZE * 2;
     const startLaneY = Math.floor(top / laneSpacing);
-    const endLaneY = Math.ceil((top + height) / laneSpacing);
+    const endLaneY = Math.ceil(bottom / laneSpacing);
 
     if (g.runwayEdge) {
       ctx.strokeStyle = g.runwayEdge;
       ctx.lineWidth = 3;
       ctx.beginPath();
       for (let ly = startLaneY; ly <= endLaneY; ly++) {
-        const cy = ly * laneSpacing - top;
-        ctx.moveTo(0, cy - 84);
-        ctx.lineTo(width, cy - 84);
-        ctx.moveTo(0, cy + 84);
-        ctx.lineTo(width, cy + 84);
+        const cy = ly * laneSpacing;
+        ctx.moveTo(left, cy - 84);
+        ctx.lineTo(right, cy - 84);
+        ctx.moveTo(left, cy + 84);
+        ctx.lineTo(right, cy + 84);
       }
       ctx.stroke();
     }
 
+    const dashPeriod = 50;
+    const dashStartX = Math.floor(left / dashPeriod) * dashPeriod;
     ctx.strokeStyle = g.runwayDash;
     ctx.lineWidth = 4;
     ctx.setLineDash([28, 22]);
-    ctx.lineDashOffset = left;
+    ctx.lineDashOffset = 0;
     ctx.beginPath();
     for (let ly = startLaneY; ly <= endLaneY; ly++) {
-      const cy = ly * laneSpacing - top;
-      ctx.moveTo(0, cy);
-      ctx.lineTo(width, cy);
+      const cy = ly * laneSpacing;
+      ctx.moveTo(dashStartX, cy);
+      ctx.lineTo(right, cy);
     }
     ctx.stroke();
     ctx.setLineDash([]);

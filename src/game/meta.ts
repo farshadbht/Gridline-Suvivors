@@ -5,7 +5,7 @@ import {
   createDefaultThreatModifiers,
   ThreatModifiersState,
 } from '../config/threats';
-import { RunMedalReward } from './types';
+import { CameraZoomLevel, RunMedalReward } from './types';
 
 export type ArmoryUpgradeId =
   | 'maxHp'
@@ -327,4 +327,52 @@ export function recordCharacterThreatClear(
   };
   saveCharacterThreatClears(next);
   return next;
+}
+
+export const CAMERA_ZOOM_LEVELS: readonly CameraZoomLevel[] = [0.55, 0.65, 0.85];
+export const DEFAULT_CAMERA_ZOOM: CameraZoomLevel = 0.65;
+const CAMERA_ZOOM_STORAGE_KEY = 'gridline_survivor_zoom_v1';
+
+function normalizeCameraZoom(val: unknown): CameraZoomLevel {
+  if (typeof val === 'number') {
+    if (Math.abs(val - 0.55) < 0.01) return 0.55;
+    if (Math.abs(val - 0.65) < 0.01) return 0.65;
+    if (Math.abs(val - 0.85) < 0.01) return 0.85;
+  }
+  return DEFAULT_CAMERA_ZOOM;
+}
+
+export function loadCameraZoom(): CameraZoomLevel {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return DEFAULT_CAMERA_ZOOM;
+  }
+  try {
+    const raw = window.localStorage.getItem(CAMERA_ZOOM_STORAGE_KEY);
+    if (!raw) return DEFAULT_CAMERA_ZOOM;
+    const parsed = Number.parseFloat(raw);
+    return normalizeCameraZoom(parsed);
+  } catch {
+    return DEFAULT_CAMERA_ZOOM;
+  }
+}
+
+export function saveCameraZoom(zoom: CameraZoomLevel): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(CAMERA_ZOOM_STORAGE_KEY, String(zoom));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function getNextCameraZoom(current: CameraZoomLevel): CameraZoomLevel {
+  const idx = CAMERA_ZOOM_LEVELS.indexOf(current);
+  if (idx === -1) return DEFAULT_CAMERA_ZOOM;
+  return CAMERA_ZOOM_LEVELS[(idx + 1) % CAMERA_ZOOM_LEVELS.length];
+}
+
+export function getCameraZoomLabel(zoom: CameraZoomLevel): string {
+  if (zoom === 0.55) return 'Far';
+  if (zoom === 0.85) return 'Close';
+  return 'Med';
 }

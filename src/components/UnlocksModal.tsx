@@ -72,12 +72,12 @@ export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalPro
 
   return (
     <div
-      className="absolute inset-0 z-30 flex items-center justify-center p-2.5 sm:p-5 bg-slate-950/75"
+      className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/75"
       role="dialog"
       aria-modal="true"
       aria-labelledby="unlocks-heading"
     >
-      <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-2xl bg-slate-900 border-2 border-slate-700 p-3.5 sm:p-5 shadow-2xl">
+      <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
         <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2.5 min-w-0">
             <ListChecks className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />

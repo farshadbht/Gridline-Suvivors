@@ -7,7 +7,13 @@ import {
   ThreatModifiersState,
 } from '../config/threats';
 import { soundEngine } from './audio';
-import { ArmoryRanks, calculateRunMedals } from './meta';
+import {
+  ArmoryRanks,
+  calculateRunMedals,
+  getNextCameraZoom,
+  loadCameraZoom,
+  saveCameraZoom,
+} from './meta';
 import type { LiveMilestoneProgressDelta } from './unlocks';
 import {
   createCratePool,
@@ -26,6 +32,7 @@ import {
   ActiveMapEvent,
   AirstrikeCircle,
   BaseUpgradeId,
+  CameraZoomLevel,
   CharacterId,
   DamageNumber,
   Enemy,
@@ -82,6 +89,7 @@ export class SurvivalEngine {
   private selectedCharacterId: CharacterId = 'supreme_leader';
   private modeId: GameModeId = 'blitz';
   private gameSpeed: 1 | 2 = 1;
+  private cameraZoom: CameraZoomLevel = loadCameraZoom();
   private threatModifiers: ThreatModifiersState = createDefaultThreatModifiers();
 
   private gameState: GameState = 'TITLE';
@@ -161,6 +169,7 @@ export class SurvivalEngine {
   private lastHudState: GameState = 'TITLE';
   private lastHudMode: GameModeId = 'blitz';
   private lastHudGameSpeed: 1 | 2 = 1;
+  private lastHudZoom: CameraZoomLevel = 0.65;
   private lastHudChar: CharacterId = 'supreme_leader';
   private lastHudSec = -1;
   private lastHudHp = -1;
@@ -302,6 +311,22 @@ export class SurvivalEngine {
     this.gameSpeed = this.gameSpeed === 1 ? 2 : 1;
     this.emitHud(true);
     return this.gameSpeed;
+  }
+
+  public getCameraZoom(): CameraZoomLevel {
+    return this.cameraZoom;
+  }
+
+  public setCameraZoom(zoom: CameraZoomLevel): void {
+    this.cameraZoom = zoom;
+    saveCameraZoom(zoom);
+    this.emitHud(true);
+  }
+
+  public cycleCameraZoom(): CameraZoomLevel {
+    const next = getNextCameraZoom(this.cameraZoom);
+    this.setCameraZoom(next);
+    return next;
   }
 
   public setThreatModifiers(threats: ThreatModifiersState): void {
@@ -798,6 +823,7 @@ export class SurvivalEngine {
       height: this.viewHeight,
       camX: this.camX,
       camY: this.camY,
+      cameraZoom: this.cameraZoom,
       shakeX,
       shakeY,
       nukeFlashTimer: this.nukeFlashTimer,
@@ -1206,11 +1232,15 @@ export class SurvivalEngine {
   }
 
   private getPerimeterPos(angle: number): { x: number; y: number } {
-    const halfW = this.viewWidth * 0.5 + 56;
-    const halfH = this.viewHeight * 0.5 + 56;
+    const zoom = Math.max(0.4, this.cameraZoom);
+    const halfW = (this.viewWidth * 0.5) / zoom + 64;
+    const halfH = (this.viewHeight * 0.5) / zoom + 64;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    const dist = Math.max(Math.hypot(halfW * cos, halfH * sin), 320);
+    const tx = Math.abs(cos) > 0.0001 ? halfW / Math.abs(cos) : Number.POSITIVE_INFINITY;
+    const ty = Math.abs(sin) > 0.0001 ? halfH / Math.abs(sin) : Number.POSITIVE_INFINITY;
+    const minDist = Math.max(320, 260 / zoom);
+    const dist = Math.max(Math.min(tx, ty), minDist);
     return {
       x: this.player.x + cos * dist,
       y: this.player.y + sin * dist,
@@ -1555,8 +1585,9 @@ export class SurvivalEngine {
     const passX = this.player.x + perpX * lateralOffset;
     const passY = this.player.y + perpY * lateralOffset;
 
-    const startDist = 560;
-    const endDist = 720;
+    const halfDiag = Math.hypot(this.viewWidth * 0.5, this.viewHeight * 0.5) / Math.max(0.4, this.cameraZoom);
+    const startDist = Math.max(560, Math.round(halfDiag + 80));
+    const endDist = Math.max(720, startDist + 180);
 
     this.clearMapEvent();
     ev.active = true;
@@ -2448,8 +2479,9 @@ export class SurvivalEngine {
           this.shakeIntensity = 8;
           soundEngine.playSupplyPickup(true);
 
-          const halfW = this.viewWidth * 0.5 + 24;
-          const halfH = this.viewHeight * 0.5 + 24;
+          const zoom = Math.max(0.4, this.cameraZoom);
+          const halfW = (this.viewWidth * 0.5) / zoom + 24;
+          const halfH = (this.viewHeight * 0.5) / zoom + 24;
           for (let j = this.enemies.activeCount - 1; j >= 0; j--) {
             const e = this.enemies.items[j];
             if (e.kind === EnemyKind.BOSS_JET) continue;
@@ -2581,10 +2613,15 @@ export class SurvivalEngine {
         e.x += e.vx * dt;
         e.y += e.vy * dt;
 
-        // If drone streaks way past the arena, cleanly re-aim or recycle
+        // If drone streaks past the zoomed arena, cleanly recycle
         const dxP = p.x - e.x;
         const dyP = p.y - e.y;
-        if (dxP * dxP + dyP * dyP > 780 * 780) {
+        const zoom = Math.max(0.4, this.cameraZoom);
+        const despawnDist = Math.max(
+          780,
+          Math.hypot((this.viewWidth * 0.5) / zoom, (this.viewHeight * 0.5) / zoom) + 180
+        );
+        if (dxP * dxP + dyP * dyP > despawnDist * despawnDist) {
           this.releaseEnemyAt(i);
           continue;
         }
@@ -2672,7 +2709,7 @@ export class SurvivalEngine {
       if (e.bossTimer <= 0) {
         // Prepare red dashed airstrike lane passing across player
         const laneAngle = Math.atan2(p.y - e.y, p.x - e.x);
-        const halfLen = 400;
+        const halfLen = Math.max(400, Math.round((this.viewWidth * 0.5) / Math.max(0.4, this.cameraZoom) + 80));
         e.laneX1 = p.x - Math.cos(laneAngle) * halfLen;
         e.laneY1 = p.y - Math.sin(laneAngle) * halfLen;
         e.laneX2 = p.x + Math.cos(laneAngle) * halfLen;
@@ -3127,6 +3164,7 @@ export class SurvivalEngine {
       this.gameState === this.lastHudState &&
       this.modeId === this.lastHudMode &&
       this.gameSpeed === this.lastHudGameSpeed &&
+      this.cameraZoom === this.lastHudZoom &&
       this.selectedCharacterId === this.lastHudChar &&
       secKey === this.lastHudSec &&
       hp === this.lastHudHp &&
@@ -3142,6 +3180,7 @@ export class SurvivalEngine {
     this.lastHudState = this.gameState;
     this.lastHudMode = this.modeId;
     this.lastHudGameSpeed = this.gameSpeed;
+    this.lastHudZoom = this.cameraZoom;
     this.lastHudChar = this.selectedCharacterId;
     this.lastHudSec = secKey;
     this.lastHudHp = hp;
@@ -3157,6 +3196,7 @@ export class SurvivalEngine {
       gameState: this.gameState,
       modeId: this.modeId,
       gameSpeed: this.gameSpeed,
+      cameraZoom: this.cameraZoom,
       characterId: this.selectedCharacterId,
       themeId: this.theme.id,
       timeRemainingSec,

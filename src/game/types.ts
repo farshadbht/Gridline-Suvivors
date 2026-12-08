@@ -24,6 +24,8 @@ export type GameState =
   | 'VICTORY'
   | 'GAME_OVER';
 
+export type CameraZoomLevel = 0.55 | 0.65 | 0.85;
+
 export interface UpgradeRanks {
   homing_missiles: number;
   isotope_orbs: number;
@@ -334,6 +336,7 @@ export interface HudSnapshot {
   gameState: GameState;
   modeId: GameModeId;
   gameSpeed: 1 | 2;
+  cameraZoom: CameraZoomLevel;
   characterId: CharacterId;
   themeId: ThemeId;
   timeRemainingSec: number;

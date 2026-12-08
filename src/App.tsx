@@ -6,6 +6,8 @@ import {
   Check,
   ListChecks,
   Lock,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RefreshCw,
@@ -16,6 +18,7 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  ZoomOut,
 } from 'lucide-react';
 import { AchievementBanner } from './components/AchievementBanner';
 import { ArsenalCodexModal } from './components/ArsenalCodexModal';
@@ -43,12 +46,15 @@ import { SurvivalEngine } from './game/engine';
 import {
   ARMORY_UPGRADES,
   ArmoryUpgradeId,
+  CAMERA_ZOOM_LEVELS,
   CHARACTER_MEDAL_MILESTONES,
   CharacterThreatClears,
   getArmoryUpgradeCost,
+  getCameraZoomLabel,
   hasAffordableArmoryUpgrade,
   isCharacterUnlocked,
   isThemeUnlocked,
+  loadCameraZoom,
   loadCharacterThreatClears,
   loadMetaProgression,
   MetaProgression,
@@ -72,6 +78,7 @@ import {
   UnlocksState,
 } from './game/unlocks';
 import {
+  CameraZoomLevel,
   CharacterId,
   HudSnapshot,
   RunCompletePayload,
@@ -82,6 +89,7 @@ const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE',
   modeId: 'blitz',
   gameSpeed: 1,
+  cameraZoom: loadCameraZoom(),
   characterId: 'supreme_leader',
   themeId: 'desert',
   timeRemainingSec: 300,
@@ -111,6 +119,76 @@ function formatClock(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function isDocumentFullscreen(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+function enterFullscreenAndLockLandscape(): void {
+  if (typeof document === 'undefined') return;
+  try {
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    if (!isDocumentFullscreen()) {
+      if (typeof rootEl.requestFullscreen === 'function') {
+        const res = rootEl.requestFullscreen();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      } else if (typeof rootEl.webkitRequestFullscreen === 'function') {
+        const res = rootEl.webkitRequestFullscreen();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      }
+    }
+  } catch {
+    // Ignore fullscreen rejections in unsupported browsers or restricted iframes
+  }
+
+  try {
+    const orientation =
+      typeof screen !== 'undefined'
+        ? (screen.orientation as ScreenOrientation & {
+            lock?: (orientation: string) => Promise<void>;
+          })
+        : undefined;
+    if (orientation && typeof orientation.lock === 'function') {
+      const lockRes = orientation.lock('landscape');
+      if (lockRes && typeof lockRes.catch === 'function') {
+        lockRes.catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore unsupported orientation lock errors
+  }
+}
+
+function exitFullscreenSafe(): void {
+  if (typeof document === 'undefined') return;
+  try {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    if (typeof document.exitFullscreen === 'function' && document.fullscreenElement) {
+      const res = document.exitFullscreen();
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {});
+      }
+    } else if (typeof doc.webkitExitFullscreen === 'function' && doc.webkitFullscreenElement) {
+      const res = doc.webkitExitFullscreen();
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore fullscreen exit errors
+  }
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<SurvivalEngine | null>(null);
@@ -135,6 +213,7 @@ export default function App() {
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const devTapCountRef = useRef(0);
   const devLastTapRef = useRef(0);
+  const firstTapFullscreenRef = useRef(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [selectedTheme, setSelectedTheme] = useState<ThemeId>('desert');
   const [selectedCharacter, setSelectedCharacter] = useState<CharacterId>('supreme_leader');
@@ -143,6 +222,7 @@ export default function App() {
     createDefaultThreatModifiers()
   );
   const [muted, setMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isDocumentFullscreen());
   const [isPortrait, setIsPortrait] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
   );
@@ -286,7 +366,7 @@ export default function App() {
     };
   }, []);
 
-  // Enforce Landscape orientation check
+  // Enforce Landscape orientation check & sync fullscreen state
   useEffect(() => {
     const checkOrientation = () => {
       const portrait = window.innerHeight > window.innerWidth;
@@ -295,12 +375,32 @@ export default function App() {
       engineRef.current?.resize();
     };
 
+    const syncFullscreen = () => {
+      setIsFullscreen(isDocumentFullscreen());
+      engineRef.current?.resize();
+    };
+
+    const onFirstTap = () => {
+      if (firstTapFullscreenRef.current) return;
+      firstTapFullscreenRef.current = true;
+      enterFullscreenAndLockLandscape();
+    };
+
     checkOrientation();
+    syncFullscreen();
     window.addEventListener('resize', checkOrientation);
     window.addEventListener('orientationchange', checkOrientation);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    document.addEventListener('click', onFirstTap, { once: true, capture: true });
+    document.addEventListener('touchend', onFirstTap, { once: true, capture: true });
     return () => {
       window.removeEventListener('resize', checkOrientation);
       window.removeEventListener('orientationchange', checkOrientation);
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+      document.removeEventListener('click', onFirstTap, { capture: true });
+      document.removeEventListener('touchend', onFirstTap, { capture: true });
     };
   }, []);
 
@@ -413,6 +513,7 @@ export default function App() {
   }, []);
 
   const handleStart = useCallback(() => {
+    enterFullscreenAndLockLandscape();
     setArmoryOpen(false);
     setRecordsOpen(false);
     setArsenalOpen(false);
@@ -428,6 +529,25 @@ export default function App() {
 
   const handleToggleSpeed = useCallback(() => {
     engineRef.current?.toggleGameSpeed();
+  }, []);
+
+  const handleCycleZoom = useCallback(() => {
+    soundEngine.unlock();
+    engineRef.current?.cycleCameraZoom();
+  }, []);
+
+  const handleSetZoom = useCallback((zoom: CameraZoomLevel) => {
+    soundEngine.unlock();
+    engineRef.current?.setCameraZoom(zoom);
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    soundEngine.unlock();
+    if (isDocumentFullscreen()) {
+      exitFullscreenSafe();
+    } else {
+      enterFullscreenAndLockLandscape();
+    }
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -593,10 +713,10 @@ export default function App() {
 
       {/* Active Gameplay HUD */}
       {isPlayingHudVisible && (
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col">
+        <header className="hud-safe-top pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col">
           {/* Top-edge XP Progress Bar */}
           <div
-            className="w-full h-2.5 bg-slate-950/90 border-b border-slate-800/80 overflow-hidden"
+            className="w-full h-2 bg-slate-950/90 border-b border-slate-800/80 overflow-hidden"
             role="progressbar"
             aria-label="Experience progress"
             aria-valuenow={hud.xp}
@@ -609,12 +729,12 @@ export default function App() {
             />
           </div>
 
-          {/* Single-row tactical HUD */}
-          <div className="flex items-center justify-between gap-3 px-3 py-1.5 sm:px-5 sm:py-2">
+          {/* Single-row tactical HUD with Safe Area Insets */}
+          <div className="hud-safe-x flex items-center justify-between gap-2 py-1 sm:py-1.5">
             {/* Left: Player Health Bar & Level */}
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex items-center gap-2 bg-slate-950/85 border border-slate-700/80 rounded-lg px-2.5 py-1">
-                <div className="w-24 sm:w-32 h-2.5 bg-slate-800 rounded-sm overflow-hidden border border-slate-950">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 bg-slate-950/85 border border-slate-700/80 rounded-lg px-2 py-1">
+                <div className="w-20 sm:w-28 h-2 bg-slate-800 rounded-sm overflow-hidden border border-slate-950">
                   <div
                     className={`h-full transition-[width] duration-150 ease-out ${
                       hpPct > 50 ? 'bg-emerald-500' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-500'
@@ -622,12 +742,12 @@ export default function App() {
                     style={{ width: `${hpPct}%` }}
                   />
                 </div>
-                <span className="font-mono text-xs font-bold tabular-nums text-slate-100 whitespace-nowrap">
+                <span className="font-mono text-[11px] sm:text-xs font-bold tabular-nums text-slate-100 whitespace-nowrap">
                   HP {hud.hp}/{hud.maxHp}
                 </span>
               </div>
 
-              <div className="hidden xs:flex sm:flex items-center gap-2 text-xs font-semibold text-slate-200 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2.5 py-1 whitespace-nowrap">
+              <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2 py-1 whitespace-nowrap">
                 <span className="font-mono tabular-nums text-sky-400">Lv {hud.level}</span>
                 <span className="text-slate-600" aria-hidden="true">
                   ·
@@ -639,14 +759,14 @@ export default function App() {
             </div>
 
             {/* Center: Countdown Timer (or Endless Count-Up Timer) */}
-            <div className="flex items-center gap-1.5 bg-slate-950/85 border border-slate-700/80 rounded-lg px-3.5 py-1 shadow-sm">
+            <div className="flex items-center gap-1 bg-slate-950/85 border border-slate-700/80 rounded-lg px-2.5 sm:px-3 py-0.5 sm:py-1 shadow-sm">
               {hud.modeId === 'endless' && (
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400">
                   ∞
                 </span>
               )}
               <span
-                className="font-mono text-base sm:text-lg font-bold tracking-wider tabular-nums text-slate-50"
+                className="font-mono text-sm sm:text-base font-bold tracking-wider tabular-nums text-slate-50"
                 aria-label={hud.modeId === 'endless' ? 'Time survived' : 'Time remaining'}
               >
                 {formatClock(
@@ -655,12 +775,23 @@ export default function App() {
               </span>
             </div>
 
-            {/* Right: Defeated Counter + 1x/2x Speed, Audio & Pause Controls */}
-            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <div className="hidden sm:flex items-center gap-1.5 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-200 whitespace-nowrap">
+            {/* Right: Defeated Counter + Zoom, 1x/2x Speed, Mute, Fullscreen & Pause Controls */}
+            <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <div className="hidden md:flex items-center gap-1.5 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-200 whitespace-nowrap">
                 <span className="font-mono font-bold tabular-nums text-amber-400">{hud.kills}</span>
                 <span className="text-slate-400">Defeated</span>
               </div>
+
+              <button
+                type="button"
+                onClick={handleCycleZoom}
+                aria-label={`Camera zoom ${hud.cameraZoom}x (${getCameraZoomLabel(hud.cameraZoom)}). Tap to cycle`}
+                title={`Zoom: ${hud.cameraZoom}x (${getCameraZoomLabel(hud.cameraZoom)})`}
+                className="flex items-center justify-center gap-1 h-9 px-2 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 font-mono text-[11px] font-bold tabular-nums active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+              >
+                <ZoomOut className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                <span>{hud.cameraZoom}x</span>
+              </button>
 
               <button
                 type="button"
@@ -669,7 +800,7 @@ export default function App() {
                   hud.gameSpeed === 2 ? 'Switch to 1x normal speed' : 'Switch to 2x fast-forward'
                 }
                 aria-pressed={hud.gameSpeed === 2}
-                className={`flex items-center justify-center min-w-[42px] h-10 px-2 rounded-lg font-mono text-xs font-bold tabular-nums border active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                className={`flex items-center justify-center min-w-[36px] h-9 px-2 rounded-lg font-mono text-[11px] font-bold tabular-nums border active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                   hud.gameSpeed === 2
                     ? 'bg-amber-400 text-slate-950 border-slate-950 shadow-sm'
                     : 'bg-slate-950/85 border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500'
@@ -682,16 +813,30 @@ export default function App() {
                 type="button"
                 onClick={handleToggleMute}
                 aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-                className="flex items-center justify-center w-10 h-10 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
 
               <button
                 type="button"
+                onClick={handleToggleFullscreen}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={handleTogglePause}
                 aria-label={hud.gameState === 'PAUSED' ? 'Resume game' : 'Pause game'}
-                className="flex items-center justify-center w-10 h-10 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 {hud.gameState === 'PAUSED' ? (
                   <Play className="w-4 h-4 fill-current" />
@@ -705,7 +850,7 @@ export default function App() {
           {hud.activeEvent && hud.gameState === 'PLAYING' && (
             <div className="flex justify-center px-3">
               <div
-                className="flex items-center gap-2 rounded-lg bg-slate-950/85 border px-3 py-1 text-[11px] sm:text-xs font-semibold text-slate-100 shadow-sm"
+                className="flex items-center gap-2 rounded-lg bg-slate-950/85 border px-2.5 py-0.5 text-[11px] font-semibold text-slate-100 shadow-sm"
                 style={{ borderColor: hud.activeEvent.accentColor }}
                 role="status"
                 aria-live="polite"
@@ -731,36 +876,36 @@ export default function App() {
         </header>
       )}
 
-      {/* Title Screen: Theme + Session Duration Switcher + Playable Characters */}
+      {/* Title Screen: Compact Layout for Landscape Phones */}
       {hud.gameState === 'TITLE' &&
         !armoryOpen &&
         !recordsOpen &&
         !arsenalOpen &&
         !unlocksOpen &&
         !isPortrait && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-4 bg-slate-950/45">
-          <section className="w-full max-w-5xl max-h-[95dvh] overflow-y-auto rounded-2xl bg-slate-900/95 border-2 border-slate-800 p-2.5 sm:p-4 shadow-2xl">
+        <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-1.5 sm:p-3 bg-slate-950/45">
+          <section className="w-full max-w-4xl max-h-[95dvh] overflow-y-auto rounded-xl bg-slate-900/95 border-2 border-slate-800 p-2 sm:p-3 shadow-2xl">
             {/* Top Bar: Title + Medal Balance + Theme Switcher */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
-              <div className="flex items-baseline gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-slate-800">
+              <div className="flex items-baseline gap-2">
                 <h1
-                  className="text-lg sm:text-2xl font-bold tracking-tight text-slate-50 whitespace-nowrap"
+                  className="text-base sm:text-xl font-bold tracking-tight text-slate-50 whitespace-nowrap"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   Gridline Survivor
                 </h1>
                 <div
-                  className="flex items-center gap-1 text-xs sm:text-sm font-mono font-bold tabular-nums text-amber-400"
+                  className="flex items-center gap-1 text-xs font-mono font-bold tabular-nums text-amber-400"
                   aria-label="Tactical Medals balance"
                 >
-                  <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+                  <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{meta.medals}</span>
-                  <span className="text-[11px] font-sans font-medium text-slate-400">Medals</span>
+                  <span className="text-[10px] font-sans font-medium text-slate-400">Medals</span>
                 </div>
               </div>
 
               <div
-                className="flex flex-wrap items-center gap-1 p-1 bg-slate-950 rounded-lg border border-slate-800"
+                className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-950 rounded-lg border border-slate-800"
                 role="radiogroup"
                 aria-label="Arena theme"
               >
@@ -780,7 +925,7 @@ export default function App() {
                       disabled={!unlocked}
                       title={!unlocked && reqTitle ? `Unlock via "${reqTitle}" in Unlocks` : theme.name}
                       onClick={() => handleSelectTheme(theme.id)}
-                      className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] sm:text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                         !unlocked
                           ? 'text-slate-500/80 cursor-not-allowed'
                           : active
@@ -790,12 +935,12 @@ export default function App() {
                     >
                       {unlocked ? (
                         <span
-                          className="w-2.5 h-2.5 rounded-sm border border-slate-950 shrink-0"
+                          className="w-2 h-2 rounded-sm border border-slate-950 shrink-0"
                           style={{ backgroundColor: theme.swatchPrimary }}
                           aria-hidden="true"
                         />
                       ) : (
-                        <Lock className="w-3 h-3 text-amber-400/80 shrink-0" aria-hidden="true" />
+                        <Lock className="w-2.5 h-2.5 text-amber-400/80 shrink-0" aria-hidden="true" />
                       )}
                       <span>{theme.name}</span>
                     </button>
@@ -805,7 +950,7 @@ export default function App() {
             </div>
 
             {/* Session Duration Selector */}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/75 border border-slate-800 px-2.5 py-1.5">
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1">
               <div
                 className="flex flex-wrap items-center gap-1"
                 role="radiogroup"
@@ -820,7 +965,7 @@ export default function App() {
                       role="radio"
                       aria-checked={active}
                       onClick={() => handleSelectMode(mode.id)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                      className={`px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                         active
                           ? 'bg-sky-400 text-slate-950 font-bold shadow-sm'
                           : 'text-slate-400 hover:text-slate-200 bg-slate-900/70'
@@ -832,7 +977,7 @@ export default function App() {
                 })}
               </div>
 
-              <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400">
                 <span className="hidden md:inline">{GAME_MODES[selectedMode].description}</span>
                 {selectedMode === 'endless' && endlessBestSec > 0 && (
                   <span className="font-mono font-bold tabular-nums text-amber-400 whitespace-nowrap">
@@ -843,16 +988,16 @@ export default function App() {
             </div>
 
             {/* Optional Threat Modifiers Panel */}
-            <div className="mt-2 rounded-xl bg-slate-950/75 border border-slate-800 px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="mt-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1.5">
+              <div className="flex items-center justify-between gap-2 mb-1">
                 <span
-                  className="text-[11px] sm:text-xs font-bold text-slate-200 tracking-wide"
+                  className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   Threat Modifiers
                 </span>
                 <span
-                  className={`font-mono text-[11px] font-bold tabular-nums whitespace-nowrap ${
+                  className={`font-mono text-[10px] font-bold tabular-nums whitespace-nowrap ${
                     getThreatMedalBonusPct(selectedThreats) > 0
                       ? 'text-amber-300'
                       : 'text-slate-500'
@@ -865,7 +1010,7 @@ export default function App() {
               </div>
 
               <div
-                className="grid grid-cols-1 sm:grid-cols-3 gap-1.5"
+                className="grid grid-cols-3 gap-1.5"
                 role="group"
                 aria-label="Threat Modifiers"
               >
@@ -878,44 +1023,42 @@ export default function App() {
                       role="checkbox"
                       aria-checked={active}
                       onClick={() => handleToggleThreat(mod.id)}
-                      className={`flex items-center justify-between gap-2 text-left rounded-lg px-2.5 py-1.5 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                      className={`flex items-center justify-between gap-1.5 text-left rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                         active
                           ? 'bg-slate-800/95 border-amber-400/85 shadow-sm'
                           : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
                       }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span
-                          className={`flex items-center justify-center w-6 h-6 rounded-md border shrink-0 transition-colors ${
+                          className={`flex items-center justify-center w-5 h-5 rounded border shrink-0 transition-colors ${
                             active
                               ? 'border-slate-950 text-slate-950'
                               : 'bg-slate-950 border-slate-700 text-slate-400'
                           }`}
                           style={active ? { backgroundColor: mod.accentColor } : undefined}
                         >
-                          <ThreatIcon id={mod.id} className="w-3.5 h-3.5" />
+                          <ThreatIcon id={mod.id} className="w-3 h-3" />
                         </span>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] sm:text-xs font-bold text-slate-100 truncate">
-                              {mod.name}
-                            </span>
+                          <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
+                            {mod.name}
                           </div>
-                          <div className="text-[10px] text-slate-400 leading-tight truncate">
+                          <div className="text-[9px] text-slate-400 leading-tight truncate">
                             {mod.effectSummary}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <span
-                          className="font-mono text-[10px] font-bold tabular-nums whitespace-nowrap"
+                          className="font-mono text-[9px] sm:text-[10px] font-bold tabular-nums whitespace-nowrap"
                           style={{ color: active ? mod.accentColor : '#94A3B8' }}
                         >
                           +{mod.medalBonusPct}%
                         </span>
                         {active && (
-                          <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                          <Check className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
                         )}
                       </div>
                     </button>
@@ -926,7 +1069,7 @@ export default function App() {
 
             {/* Middle: Playable Cartoon Character Cards */}
             <div
-              className="mt-2 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-2"
+              className="mt-1.5 grid grid-cols-4 min-[640px]:grid-cols-7 gap-1.5"
               role="radiogroup"
               aria-label="Select character"
             >
@@ -958,7 +1101,7 @@ export default function App() {
                     aria-disabled={!unlocked}
                     disabled={!unlocked}
                     onClick={() => handleSelectCharacter(char.id)}
-                    className={`relative flex flex-col items-center text-center rounded-xl p-2 border-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                    className={`relative flex flex-col items-center text-center rounded-lg p-1.5 border-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                       !unlocked
                         ? 'bg-slate-950/80 border-slate-800/80 opacity-85 cursor-not-allowed'
                         : isSelected
@@ -969,18 +1112,18 @@ export default function App() {
                     <div className={`relative ${!unlocked ? 'grayscale opacity-50' : ''}`}>
                       <CharacterIcon
                         id={char.id}
-                        className="w-10 h-10 sm:w-11 sm:h-11 shrink-0"
+                        className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
                       />
                     </div>
 
                     {!unlocked && (
-                      <div className="absolute top-1.5 right-1.5 flex items-center justify-center w-5 h-5 rounded-md bg-slate-900 border border-slate-700 text-amber-400">
-                        <Lock className="w-3 h-3" aria-hidden="true" />
+                      <div className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 rounded bg-slate-900 border border-slate-700 text-amber-400">
+                        <Lock className="w-2.5 h-2.5" aria-hidden="true" />
                       </div>
                     )}
 
                     <div
-                      className="mt-1 text-[11px] font-bold text-slate-50 leading-tight"
+                      className="mt-1 text-[10px] font-bold text-slate-50 leading-tight"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
                       {char.name}
@@ -989,12 +1132,12 @@ export default function App() {
                     {unlocked ? (
                       <>
                         <div
-                          className="mt-0.5 text-[10px] font-semibold leading-tight"
+                          className="mt-0.5 text-[9px] font-semibold leading-tight"
                           style={{ color: char.accentColor }}
                         >
                           {char.weaponName}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-slate-400 leading-snug">
+                        <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
                           {char.statSummary}
                         </div>
                         <CharacterThreatBadges
@@ -1003,31 +1146,31 @@ export default function App() {
                         />
                       </>
                     ) : milestoneCfg ? (
-                      <div className="mt-1 w-full">
+                      <div className="mt-0.5 w-full">
                         <div
-                          className={`text-[10px] font-mono font-bold ${
+                          className={`text-[9px] font-mono font-bold leading-tight ${
                             milestoneReady ? 'text-amber-300' : 'text-sky-300'
                           }`}
                         >
                           {milestoneReady ? 'Ready to Claim!' : milestoneCfg.title}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-slate-400 leading-tight">
+                        <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
                           {milestoneReady ? 'Claim in Unlocks' : 'Unlock via Unlocks'}
                         </div>
                       </div>
                     ) : (
-                      <div className="mt-1 w-full">
-                        <div className="text-[10px] font-mono font-bold tabular-nums text-amber-400">
+                      <div className="mt-0.5 w-full">
+                        <div className="text-[9px] font-mono font-bold tabular-nums text-amber-400">
                           {meta.totalMedalsEarned}/{milestone} Medals
                         </div>
-                        <div className="mt-1 mx-auto w-4/5 h-1.5 bg-slate-800 rounded-sm overflow-hidden">
+                        <div className="mt-0.5 mx-auto w-4/5 h-1 bg-slate-800 rounded-sm overflow-hidden">
                           <div
                             className="h-full bg-amber-400"
                             style={{ width: `${progressPct}%` }}
                           />
                         </div>
-                        <div className="mt-1 text-[10px] text-slate-400 leading-tight">
-                          Unlock at {milestone} Medals
+                        <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
+                          Unlock at {milestone}
                         </div>
                       </div>
                     )}
@@ -1037,40 +1180,40 @@ export default function App() {
             </div>
 
             {/* Bottom Action Bar */}
-            <div className="mt-2.5 pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setRecordsOpen(true)}
-                  className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs sm:text-sm border border-slate-700 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                  className="min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
                 >
-                  <Trophy className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
                   <span>Records</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setArsenalOpen(true)}
-                  className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs sm:text-sm border border-slate-700 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                  className="min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
                 >
-                  <BookOpen className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                  <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
                   <span>Arsenal</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setUnlocksOpen(true)}
-                  className={`relative min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl font-semibold text-xs sm:text-sm border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                  className={`relative min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-xs border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-400 ${
                     unclaimedUnlocksCount > 0
                       ? 'bg-emerald-950/75 hover:bg-emerald-900/75 text-emerald-100 border-emerald-400/80'
                       : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
                   }`}
                 >
-                  <ListChecks className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                  <ListChecks className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                   <span>Unlocks</span>
                   {unclaimedUnlocksCount > 0 && (
                     <span
-                      className="flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px] font-bold tabular-nums border border-slate-950 leading-none"
+                      className="flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-slate-950 font-mono text-[9px] font-bold tabular-nums border border-slate-950 leading-none"
                       aria-label={`${unclaimedUnlocksCount} rewards ready to claim`}
                     >
                       {unclaimedUnlocksCount}
@@ -1080,22 +1223,22 @@ export default function App() {
 
                 <PWAInstallButton />
 
-                <p className="hidden xl:block ml-1 text-xs text-slate-400 whitespace-nowrap">
+                <p className="hidden xl:block ml-1 text-[11px] text-slate-400 whitespace-nowrap">
                   Drag or WASD · {GAME_MODES[selectedMode].shortLabel}
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setArmoryOpen(true)}
-                  className={`relative min-h-[44px] flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl font-bold text-xs sm:text-sm border transition-all duration-150 active:scale-95 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                  className={`relative min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold text-xs border transition-all duration-150 active:scale-95 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
                     canAffordAnyArmory
                       ? 'bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 border-amber-400/80'
                       : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                   }`}
                 >
-                  <Shield className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
                   <span>Armory</span>
                   {canAffordAnyArmory && (
                     <span
@@ -1109,15 +1252,29 @@ export default function App() {
                   type="button"
                   onClick={handleToggleMute}
                   aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-                  className="flex items-center justify-center w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                  className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
                 >
                   {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                 </button>
 
                 <button
                   type="button"
+                  onClick={handleToggleFullscreen}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                  className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-4 h-4" />
+                  ) : (
+                    <Maximize2 className="w-4 h-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleStart}
-                  className="min-h-[44px] px-7 sm:px-8 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] active:translate-y-0.5 active:shadow-[0_1px_0_#090D16] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                  className="min-h-[36px] px-5 sm:px-6 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm tracking-wide border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   START
@@ -1151,47 +1308,47 @@ export default function App() {
         />
       )}
 
-      {/* Armory Modal: Permanent Account-Wide Upgrades */}
+      {/* Armory Modal: Permanent Account-Wide Upgrades (Compact Landscape Layout) */}
       {hud.gameState === 'TITLE' && armoryOpen && !isPortrait && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center p-2.5 sm:p-5 bg-slate-950/75"
+          className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/75"
           role="dialog"
           aria-modal="true"
           aria-labelledby="armory-heading"
         >
-          <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-2xl bg-slate-900 border-2 border-slate-700 p-3.5 sm:p-5 shadow-2xl">
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <section className="w-full max-w-2xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
               <div>
                 <h2
                   id="armory-heading"
-                  className="text-xl sm:text-2xl font-bold text-slate-50 leading-tight"
+                  className="text-base sm:text-lg font-bold text-slate-50 leading-tight"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   Armory
                 </h2>
-                <p className="text-[11px] sm:text-xs text-slate-400">
+                <p className="text-[10px] sm:text-[11px] text-slate-400">
                   Permanent upgrades saved across all runs and operatives
                 </p>
               </div>
 
-              <div className="flex items-center gap-3 shrink-0">
-                <div className="flex items-center gap-1.5 text-sm font-mono font-bold tabular-nums text-amber-400">
-                  <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-1 text-xs sm:text-sm font-mono font-bold tabular-nums text-amber-400">
+                  <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{meta.medals}</span>
-                  <span className="text-xs font-sans font-medium text-slate-400">Medals</span>
+                  <span className="text-[11px] font-sans font-medium text-slate-400">Medals</span>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setArmoryOpen(false)}
-                  className="min-h-[42px] px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
                 >
                   Done
                 </button>
               </div>
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3.5">
+            <div className="mt-2 grid grid-cols-2 gap-2">
               {ARMORY_UPGRADES.map((upg, index) => {
                 const rank = meta.armoryRanks[upg.id];
                 const cost = getArmoryUpgradeCost(upg.id, rank);
@@ -1210,21 +1367,21 @@ export default function App() {
                 return (
                   <div
                     key={upg.id}
-                    className={`flex flex-col justify-between rounded-xl bg-slate-950/75 border border-slate-800 p-3 sm:p-3.5 ${
+                    className={`flex flex-col justify-between rounded-lg bg-slate-950/75 border border-slate-800 p-2 sm:p-2.5 ${
                       isOddTrailing ? 'col-span-2' : ''
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div
-                          className="text-sm sm:text-base font-bold text-slate-50 leading-tight"
+                          className="text-xs sm:text-sm font-bold text-slate-50 leading-tight"
                           style={{ fontFamily: 'var(--font-display)' }}
                         >
                           {upg.title}
                         </div>
-                        <div className="mt-0.5 text-xs font-medium text-slate-400">
+                        <div className="mt-0.5 text-[10px] sm:text-[11px] font-medium text-slate-400">
                           <span style={{ color: upg.accentColor }}>{upg.perRankLabel}</span>
-                          <span className="mx-1.5 text-slate-600" aria-hidden="true">
+                          <span className="mx-1 text-slate-600" aria-hidden="true">
                             ·
                           </span>
                           <span className="font-mono tabular-nums text-slate-300">
@@ -1233,20 +1390,20 @@ export default function App() {
                         </div>
                       </div>
 
-                      <span className="font-mono text-xs font-bold tabular-nums text-slate-400 whitespace-nowrap">
+                      <span className="font-mono text-[10px] sm:text-[11px] font-bold tabular-nums text-slate-400 whitespace-nowrap">
                         {rank}/{upg.maxRank}
                       </span>
                     </div>
 
-                    <div className="mt-2.5 flex items-center justify-between gap-3">
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
                       <div
-                        className="flex items-center gap-1.5"
+                        className="flex items-center gap-1"
                         aria-label={`Rank ${rank} of ${upg.maxRank}`}
                       >
                         {Array.from({ length: upg.maxRank }, (_, pip) => (
                           <span
                             key={pip}
-                            className="w-5 sm:w-6 h-2 rounded-sm border border-slate-950"
+                            className="w-4 h-1.5 rounded-sm border border-slate-950"
                             style={{
                               backgroundColor: pip < rank ? upg.accentColor : '#1E293B',
                             }}
@@ -1258,7 +1415,7 @@ export default function App() {
                         type="button"
                         disabled={!canBuy}
                         onClick={() => handleBuyArmoryUpgrade(upg.id)}
-                        className={`min-h-[40px] px-3.5 py-1.5 rounded-lg font-mono text-xs font-bold tabular-nums border transition-all duration-150 whitespace-nowrap ${
+                        className={`min-h-[32px] px-2.5 py-1 rounded-md font-mono text-[11px] font-bold tabular-nums border transition-all duration-150 whitespace-nowrap ${
                           isMax
                             ? 'bg-slate-800/80 text-emerald-400 border-slate-700 cursor-default'
                             : canBuy
@@ -1274,7 +1431,7 @@ export default function App() {
               })}
             </div>
 
-            <div className="mt-3 pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-400">
+            <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] text-slate-400">
               <span className="font-mono tabular-nums">
                 Lifetime Earned: <strong className="text-slate-200">{meta.totalMedalsEarned} Medals</strong>
               </span>
@@ -1290,30 +1447,30 @@ export default function App() {
         </div>
       )}
 
-      {/* Level-Up Upgrade Selection (Large, thumb-friendly landscape cards) */}
+      {/* Level-Up Upgrade Selection (Compact Landscape Cards) */}
       {hud.gameState === 'LEVEL_UP' && !isPortrait && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center p-2.5 sm:p-6 bg-slate-950/75"
+          className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3 bg-slate-950/75"
           role="dialog"
           aria-modal="true"
           aria-labelledby="level-up-heading"
         >
           <section
-            className={`w-full max-h-[94dvh] overflow-y-auto rounded-2xl bg-slate-900 border-2 border-slate-700 p-3.5 sm:p-5 shadow-2xl ${
+            className={`w-full max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl ${
               hud.upgradeChoices.length >= 4 ? 'max-w-4xl' : 'max-w-3xl'
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-3 sm:mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div>
                 <h2
                   id="level-up-heading"
-                  className="text-xl sm:text-2xl font-bold text-slate-50 leading-tight"
+                  className="text-base sm:text-lg font-bold text-slate-50 leading-tight"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   Level {hud.level} Upgrade
                 </h2>
                 <p
-                  className={`text-xs font-medium ${
+                  className={`text-[11px] font-medium ${
                     banishMode ? 'text-rose-300' : 'text-slate-400'
                   }`}
                 >
@@ -1323,18 +1480,18 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   disabled={hud.rerollsRemaining <= 0 || banishMode}
                   onClick={handleRerollUpgrades}
-                  className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                  className={`min-h-[34px] flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-[11px] border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
                     hud.rerollsRemaining > 0 && !banishMode
                       ? 'bg-slate-800 hover:bg-slate-700 text-sky-300 border-sky-400/60 active:scale-95'
                       : 'bg-slate-950/70 text-slate-500 border-slate-800 cursor-not-allowed'
                   }`}
                 >
-                  <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <RefreshCw className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span>Reroll</span>
                   <span className="font-mono font-bold tabular-nums">({hud.rerollsRemaining})</span>
                 </button>
@@ -1344,7 +1501,7 @@ export default function App() {
                   disabled={hud.banishesRemaining <= 0 && !banishMode}
                   onClick={handleToggleBanishMode}
                   aria-pressed={banishMode}
-                  className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-rose-400 ${
+                  className={`min-h-[34px] flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-[11px] border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-rose-400 ${
                     banishMode
                       ? 'bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold border-slate-950 active:scale-95'
                       : hud.banishesRemaining > 0
@@ -1352,7 +1509,7 @@ export default function App() {
                         : 'bg-slate-950/70 text-slate-500 border-slate-800 cursor-not-allowed'
                   }`}
                 >
-                  <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <Ban className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span>{banishMode ? 'Cancel' : 'Banish'}</span>
                   {!banishMode && (
                     <span className="font-mono font-bold tabular-nums">
@@ -1364,8 +1521,10 @@ export default function App() {
             </div>
 
             <div
-              className={`grid gap-2.5 sm:gap-3.5 ${
-                hud.upgradeChoices.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+              className={`grid gap-2 ${
+                hud.upgradeChoices.length >= 4
+                  ? 'grid-cols-2 min-[520px]:grid-cols-4'
+                  : 'grid-cols-3'
               }`}
             >
               {hud.upgradeChoices.map((opt, idx) => {
@@ -1392,42 +1551,42 @@ export default function App() {
                     type="button"
                     disabled={cardDisabled}
                     onClick={() => handleUpgradeCardClick(opt)}
-                    className={`group flex flex-col justify-between text-left rounded-xl border-2 p-3 sm:p-4 min-h-[168px] sm:min-h-[204px] transition-all duration-150 focus-visible:outline-2 ${
+                    className={`group flex flex-col justify-between text-left rounded-xl border-2 p-2 sm:p-2.5 min-h-[124px] sm:min-h-[144px] transition-all duration-150 focus-visible:outline-2 ${
                       banishMode
                         ? isBanishable
                           ? 'bg-rose-950/40 hover:bg-rose-950/65 border-rose-400/90 hover:border-rose-300 active:scale-[0.97] focus-visible:outline-rose-400'
                           : 'bg-slate-900/60 border-slate-800 opacity-45 cursor-not-allowed'
                         : isEvo
-                          ? 'bg-gradient-to-b from-amber-950/70 to-slate-900 border-amber-400 hover:border-amber-300 shadow-[0_0_24px_rgba(250,204,21,0.28)] active:scale-[0.97] focus-visible:outline-amber-300'
+                          ? 'bg-gradient-to-b from-amber-950/70 to-slate-900 border-amber-400 hover:border-amber-300 shadow-[0_0_20px_rgba(250,204,21,0.28)] active:scale-[0.97] focus-visible:outline-amber-300'
                           : isEvoReady
-                            ? 'bg-slate-800/95 hover:bg-slate-800 border-amber-400/80 hover:border-amber-300 shadow-[0_0_18px_rgba(250,204,21,0.18)] active:scale-[0.97] focus-visible:outline-amber-300'
+                            ? 'bg-slate-800/95 hover:bg-slate-800 border-amber-400/80 hover:border-amber-300 shadow-[0_0_14px_rgba(250,204,21,0.18)] active:scale-[0.97] focus-visible:outline-amber-300'
                             : 'bg-slate-800/95 hover:bg-slate-800 border-slate-700 hover:border-sky-400 active:scale-[0.97] focus-visible:outline-sky-400'
                     }`}
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <UpgradeIcon id={opt.id} className="w-10 h-10 sm:w-12 sm:h-12 shrink-0" />
-                        <div className="flex flex-col items-end gap-1">
+                      <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                        <UpgradeIcon id={opt.id} className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
+                        <div className="flex flex-col items-end gap-0.5">
                           <span
-                            className={`font-mono text-[11px] sm:text-xs font-semibold tabular-nums ${
+                            className={`font-mono text-[10px] font-semibold tabular-nums ${
                               isEvo ? 'text-amber-300' : 'text-slate-400'
                             }`}
                           >
                             {idx + 1}
                           </span>
                           {isEvoReady && !banishMode && (
-                            <span className="font-mono text-[10px] font-bold tracking-wider uppercase text-amber-300 drop-shadow-[0_0_8px_rgba(250,204,21,0.75)] whitespace-nowrap">
+                            <span className="font-mono text-[9px] font-bold tracking-wider uppercase text-amber-300 drop-shadow-[0_0_8px_rgba(250,204,21,0.75)] whitespace-nowrap">
                               EVOLUTION READY!
                             </span>
                           )}
                         </div>
                       </div>
 
-                      <div className="text-[11px] sm:text-xs font-medium text-slate-400">
+                      <div className="text-[10px] font-medium text-slate-400">
                         <span className={isEvo ? 'text-amber-200 font-semibold' : undefined}>
                           {opt.category}
                         </span>
-                        <span className="mx-1.5 text-slate-600" aria-hidden="true">
+                        <span className="mx-1 text-slate-600" aria-hidden="true">
                           ·
                         </span>
                         <span
@@ -1439,7 +1598,7 @@ export default function App() {
                       </div>
 
                       <div
-                        className={`mt-1 text-sm sm:text-base font-bold leading-snug ${
+                        className={`mt-0.5 text-xs sm:text-sm font-bold leading-tight ${
                           isEvo ? 'text-amber-100' : 'text-slate-50'
                         }`}
                         style={{ fontFamily: 'var(--font-display)' }}
@@ -1448,7 +1607,7 @@ export default function App() {
                       </div>
 
                       <p
-                        className={`mt-1.5 text-xs sm:text-[13px] leading-snug ${
+                        className={`mt-1 text-[11px] leading-snug ${
                           isEvo ? 'text-amber-100/90' : 'text-slate-300'
                         }`}
                       >
@@ -1458,10 +1617,10 @@ export default function App() {
 
                     {/* Footer: Evolution Hint Badge or Banish Prompt */}
                     {banishMode ? (
-                      <div className="mt-2.5 pt-2 border-t border-slate-700/70 flex items-center gap-1.5 text-[11px] font-bold">
+                      <div className="mt-1.5 pt-1.5 border-t border-slate-700/70 flex items-center gap-1 text-[10px] font-bold">
                         {isBanishable ? (
                           <>
-                            <Ban className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+                            <Ban className="w-3 h-3 text-rose-400 shrink-0" aria-hidden="true" />
                             <span className="text-rose-300">Banish from Run</span>
                           </>
                         ) : (
@@ -1469,8 +1628,8 @@ export default function App() {
                         )}
                       </div>
                     ) : hint ? (
-                      <div className="mt-2.5 pt-2 border-t border-slate-700/70 flex items-center gap-1.5 text-[11px] leading-tight">
-                        <UpgradeIcon id={hint.partnerId} className="w-4 h-4 shrink-0" />
+                      <div className="mt-1.5 pt-1.5 border-t border-slate-700/70 flex items-center gap-1 text-[10px] leading-tight">
+                        <UpgradeIcon id={hint.partnerId} className="w-3.5 h-3.5 shrink-0" />
                         <span className="text-slate-400 truncate">
                           {opt.category === 'Evolution'
                             ? 'Evolved with: '
@@ -1486,12 +1645,12 @@ export default function App() {
                           </strong>
                         </span>
                         {hint.completesPrerequisites ? (
-                          <span className="ml-auto font-mono text-[10px] font-bold text-amber-300 whitespace-nowrap shrink-0">
-                            Ready next!
+                          <span className="ml-auto font-mono text-[9px] font-bold text-amber-300 whitespace-nowrap shrink-0">
+                            Ready!
                           </span>
                         ) : hint.partnerOwned ? (
                           <Check
-                            className="ml-auto w-3.5 h-3.5 text-emerald-400 shrink-0"
+                            className="ml-auto w-3 h-3 text-emerald-400 shrink-0"
                             aria-label="Prerequisite owned"
                           />
                         ) : null}
@@ -1507,15 +1666,15 @@ export default function App() {
 
       {/* Pause Modal */}
       {hud.gameState === 'PAUSED' && !isPortrait && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/70">
-          <section className="w-full max-w-sm rounded-2xl bg-slate-900 border-2 border-slate-700 p-6 text-center shadow-2xl">
+        <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-3 bg-slate-950/70">
+          <section className="w-full max-w-sm rounded-xl bg-slate-900 border-2 border-slate-700 p-4 text-center shadow-2xl">
             <h2
-              className="text-2xl font-bold text-slate-50"
+              className="text-xl font-bold text-slate-50"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               Paused
             </h2>
-            <p className="mt-1.5 text-xs text-slate-400 font-mono tabular-nums">
+            <p className="mt-1 text-xs text-slate-400 font-mono tabular-nums">
               {hud.modeId === 'endless'
                 ? `${formatClock(hud.timeSurvivedSec)} survived · Endless`
                 : `${formatClock(hud.timeRemainingSec)} remaining · ${GAME_MODES[hud.modeId].shortLabel}`}{' '}
@@ -1523,7 +1682,7 @@ export default function App() {
             </p>
 
             {getThreatMedalBonusPct(hud.threatModifiers) > 0 && (
-              <p className="mt-1.5 text-[11px] font-mono text-amber-300 tabular-nums">
+              <p className="mt-1 text-[11px] font-mono text-amber-300 tabular-nums">
                 Threat:{' '}
                 {getActiveThreatModifiers(hud.threatModifiers)
                   .map((m) => m.name)
@@ -1532,26 +1691,61 @@ export default function App() {
               </p>
             )}
 
-            <div className="mt-5 flex flex-col gap-2.5">
+            {/* Camera Zoom Selector */}
+            <div className="mt-3 rounded-lg bg-slate-950/75 border border-slate-800 p-2">
+              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5 px-0.5">
+                <span className="font-semibold text-slate-300">Camera Zoom</span>
+                <span className="font-mono font-bold tabular-nums text-sky-400">
+                  {hud.cameraZoom}x · {getCameraZoomLabel(hud.cameraZoom)}
+                </span>
+              </div>
+              <div
+                className="grid grid-cols-3 gap-1"
+                role="radiogroup"
+                aria-label="Camera zoom"
+              >
+                {CAMERA_ZOOM_LEVELS.map((z) => {
+                  const active = hud.cameraZoom === z;
+                  return (
+                    <button
+                      key={z}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => handleSetZoom(z)}
+                      className={`min-h-[34px] px-2 py-1 rounded-md font-mono text-[11px] font-bold tabular-nums transition-colors duration-150 whitespace-nowrap ${
+                        active
+                          ? 'bg-sky-400 text-slate-950 shadow-sm'
+                          : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
+                      }`}
+                    >
+                      {z}x {getCameraZoomLabel(z)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-3.5 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={handleTogglePause}
-                className="min-h-[44px] w-full px-5 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm border-2 border-slate-950 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
+                className="min-h-[40px] w-full px-4 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm border-2 border-slate-950 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
               >
                 Resume
               </button>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={handleStart}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
                 >
                   Restart
                 </button>
                 <button
                   type="button"
                   onClick={handleReturnToTitle}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
                 >
                   Title Screen
                 </button>
@@ -1563,10 +1757,10 @@ export default function App() {
 
       {/* Victory / Game Over Modal */}
       {(hud.gameState === 'VICTORY' || hud.gameState === 'GAME_OVER') && !isPortrait && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75">
-          <section className="w-full max-w-lg max-h-[94dvh] overflow-y-auto rounded-2xl bg-slate-900 border-2 border-slate-700 p-4 sm:p-6 text-center shadow-2xl">
+        <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75">
+          <section className="w-full max-w-lg max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-3.5 sm:p-5 text-center shadow-2xl">
             <h2
-              className={`text-2xl sm:text-3xl font-bold ${
+              className={`text-xl sm:text-2xl font-bold ${
                 hud.gameState === 'VICTORY' ? 'text-emerald-400' : 'text-rose-400'
               }`}
               style={{ fontFamily: 'var(--font-display)' }}
@@ -1574,27 +1768,27 @@ export default function App() {
               {hud.gameState === 'VICTORY' ? 'Sector Cleared' : 'Operative Down'}
             </h2>
 
-            <div className="mt-4 grid grid-cols-4 gap-2 py-3 border-y border-slate-800 text-center">
+            <div className="mt-3 grid grid-cols-4 gap-2 py-2.5 border-y border-slate-800 text-center">
               <div>
-                <div className="text-xs text-slate-400">Survived</div>
+                <div className="text-[11px] text-slate-400">Survived</div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-100">
                   {formatClock(hud.timeSurvivedSec)}
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-400">Level</div>
+                <div className="text-[11px] text-slate-400">Level</div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-sky-400">
                   {hud.level}
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-400">Defeated</div>
+                <div className="text-[11px] text-slate-400">Defeated</div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-amber-400">
                   {hud.kills}
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-400">XP Gems</div>
+                <div className="text-[11px] text-slate-400">XP Gems</div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-emerald-400">
                   {hud.gemsCollected}
                 </div>
@@ -1602,12 +1796,12 @@ export default function App() {
             </div>
 
             {hud.lastRunMedals && (
-              <div className="mt-3 rounded-xl bg-slate-950/80 border border-amber-500/40 px-4 py-2.5 text-center">
-                <div className="flex items-center justify-center gap-1.5 font-mono text-base font-bold tabular-nums text-amber-400">
+              <div className="mt-2.5 rounded-lg bg-slate-950/80 border border-amber-500/40 px-3 py-2 text-center">
+                <div className="flex items-center justify-center gap-1.5 font-mono text-sm sm:text-base font-bold tabular-nums text-amber-400">
                   <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>+{hud.lastRunMedals.totalEarned} Tactical Medals</span>
                 </div>
-                <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-400">
+                <div className="mt-0.5 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-400">
                   Combat +{hud.lastRunMedals.combatMedals} · Survival +{hud.lastRunMedals.survivalMedals}
                   {hud.lastRunMedals.victoryBonus > 0
                     ? ` · Clear +${hud.lastRunMedals.victoryBonus}`
@@ -1622,7 +1816,7 @@ export default function App() {
                     ? ` · +${hud.lastRunMedals.threatBonusPct}% Threat`
                     : ''}
                 </div>
-                <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-300">
+                <div className="mt-1 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-300">
                   Armory Balance: <strong className="text-amber-300">{meta.medals} Medals</strong>
                   {hud.modeId === 'endless' && endlessBestSec > 0 ? (
                     <span className="ml-2 text-sky-300">
@@ -1633,27 +1827,27 @@ export default function App() {
               </div>
             )}
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={handleStart}
-                className="min-h-[46px] px-6 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm border-2 border-slate-950 shadow-[0_3px_0_#090D16] active:translate-y-0.5 transition-all duration-150 whitespace-nowrap"
+                className="min-h-[38px] px-5 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs sm:text-sm border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 transition-all duration-150 whitespace-nowrap"
               >
                 Play Again
               </button>
               <button
                 type="button"
                 onClick={handleShareResult}
-                className={`min-h-[46px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-sm border active:scale-[0.98] transition-all duration-150 whitespace-nowrap ${
+                className={`min-h-[38px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-bold text-xs sm:text-sm border active:scale-[0.98] transition-all duration-150 whitespace-nowrap ${
                   shareFeedback !== 'idle'
                     ? 'bg-emerald-950/80 text-emerald-300 border-emerald-400/80'
                     : 'bg-slate-800 hover:bg-slate-700 text-sky-300 border-sky-400/60'
                 }`}
               >
                 {shareFeedback !== 'idle' ? (
-                  <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 ) : (
-                  <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <Share2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 )}
                 <span>
                   {shareFeedback === 'copied'
@@ -1666,15 +1860,15 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleOpenArmoryFromSummary}
-                className="min-h-[46px] flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 font-bold text-sm border border-amber-400/70 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
+                className="min-h-[38px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 font-bold text-xs sm:text-sm border border-amber-400/70 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
               >
-                <Shield className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
                 <span>Armory</span>
               </button>
               <button
                 type="button"
                 onClick={handleReturnToTitle}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
               >
                 Title Screen
               </button>
@@ -1714,7 +1908,7 @@ export default function App() {
           type="button"
           onClick={handleVersionTap}
           aria-label="Game version"
-          className="fixed bottom-1.5 left-2 z-40 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400/60 hover:text-slate-200/90 transition-colors"
+          className="safe-bottom-left fixed z-40 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400/60 hover:text-slate-200/90 transition-colors"
         >
           v1.0.0
         </button>
