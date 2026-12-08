@@ -1,0 +1,6 @@
+{
+  "name": "Gridline Survivor",
+  "description": "High-performance mobile-first HTML5 Canvas survival-arena game with procedural vector graphics, object pooling, and floating virtual joystick.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

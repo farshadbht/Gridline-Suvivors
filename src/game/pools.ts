@@ -1,0 +1,146 @@
+import {
+  DamageNumber,
+  Enemy,
+  EnemyKind,
+  Missile,
+  MissileKind,
+  Particle,
+  ParticleKind,
+  XpGem,
+} from './types';
+
+/**
+ * Zero-GC fixed-capacity object pool using swap-with-last active compaction.
+ * All objects are pre-allocated once at engine startup.
+ */
+export class ObjectPool<T> {
+  public readonly items: T[];
+  public activeCount = 0;
+
+  constructor(capacity: number, factory: () => T) {
+    this.items = new Array<T>(capacity);
+    for (let i = 0; i < capacity; i++) {
+      this.items[i] = factory();
+    }
+  }
+
+  public acquire(): T | null {
+    if (this.activeCount >= this.items.length) {
+      return null;
+    }
+    const item = this.items[this.activeCount];
+    this.activeCount++;
+    return item;
+  }
+
+  public release(index: number): void {
+    const last = this.activeCount - 1;
+    if (index < 0 || index > last) {
+      return;
+    }
+    if (index !== last) {
+      const temp = this.items[index];
+      this.items[index] = this.items[last];
+      this.items[last] = temp;
+    }
+    this.activeCount = last;
+  }
+
+  public clear(): void {
+    this.activeCount = 0;
+  }
+}
+
+export function createEnemyPool(capacity = 260): ObjectPool<Enemy> {
+  return new ObjectPool<Enemy>(capacity, () => ({
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    radius: 16,
+    hp: 20,
+    maxHp: 20,
+    speed: 95,
+    damage: 12,
+    xpValue: 5,
+    kind: EnemyKind.TROOPER,
+    hitFlash: 0,
+    orbHitTimer: 0,
+    stunTimer: 0,
+    wobblePhase: 0,
+    rotorPhase: 0,
+    facingAngle: 0,
+    bossState: 0,
+    bossTimer: 0,
+    bossOrbitAngle: 0,
+    laneX1: 0,
+    laneY1: 0,
+    laneX2: 0,
+    laneY2: 0,
+    bombTimer: 0,
+  }));
+}
+
+export function createMissilePool(capacity = 240): ObjectPool<Missile> {
+  return new ObjectPool<Missile>(capacity, () => ({
+    x: 0,
+    y: 0,
+    prevX: 0,
+    prevY: 0,
+    vx: 0,
+    vy: 0,
+    radius: 6,
+    damage: 14,
+    life: 0,
+    maxLife: 1.4,
+    pierce: 0,
+    kind: MissileKind.HOMING,
+    startX: 0,
+    startY: 0,
+    targetX: 0,
+    targetY: 0,
+    splashRadius: 0,
+    arcProgress: 0,
+    smokeTimer: 0,
+  }));
+}
+
+export function createParticlePool(capacity = 520): ObjectPool<Particle> {
+  return new ObjectPool<Particle>(capacity, () => ({
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    size: 4,
+    life: 0,
+    maxLife: 0.4,
+    color: '#38BDF8',
+    kind: ParticleKind.SPARK,
+  }));
+}
+
+export function createDamageNumberPool(capacity = 25): ObjectPool<DamageNumber> {
+  return new ObjectPool<DamageNumber>(capacity, () => ({
+    x: 0,
+    y: 0,
+    vy: -36,
+    value: 0,
+    life: 0,
+    maxLife: 0.55,
+    color: '#F8FAFC',
+  }));
+}
+
+export function createXpGemPool(capacity = 360): ObjectPool<XpGem> {
+  return new ObjectPool<XpGem>(capacity, () => ({
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    value: 5,
+    radius: 7,
+    tier: 0,
+    magnetized: false,
+    bobPhase: 0,
+  }));
+}
