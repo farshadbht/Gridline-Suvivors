@@ -1,15 +1,21 @@
+import { ThemeConfig } from '../config/themes';
 import { ObjectPool } from './pools';
-import { ThemeConfig } from './themes';
 import {
+  ActiveMapEvent,
+  AirstrikeCircle,
   DamageNumber,
   Enemy,
   EnemyKind,
+  FireZone,
   JoystickState,
   Missile,
   MissileKind,
   Particle,
   ParticleKind,
+  Pickup,
+  PickupKind,
   PlayerState,
+  SupplyCrate,
   XpGem,
 } from './types';
 import { getOrbStats } from './upgrades';
@@ -28,6 +34,7 @@ export interface RenderContext {
   camY: number;
   shakeX: number;
   shakeY: number;
+  nukeFlashTimer: number;
   theme: ThemeConfig;
   player: PlayerState;
   enemies: ObjectPool<Enemy>;
@@ -35,6 +42,10 @@ export interface RenderContext {
   particles: ObjectPool<Particle>;
   damageNumbers: ObjectPool<DamageNumber>;
   gems: ObjectPool<XpGem>;
+  crates: ObjectPool<SupplyCrate>;
+  pickups: ObjectPool<Pickup>;
+  fireZones: ObjectPool<FireZone>;
+  mapEvent: ActiveMapEvent;
   joystick: JoystickState;
 }
 
@@ -47,6 +58,7 @@ export function renderFrame(rc: RenderContext): void {
     camY,
     shakeX,
     shakeY,
+    nukeFlashTimer,
     theme,
     player,
     enemies,
@@ -54,6 +66,10 @@ export function renderFrame(rc: RenderContext): void {
     particles,
     damageNumbers,
     gems,
+    crates,
+    pickups,
+    fireZones,
+    mapEvent,
     joystick,
   } = rc;
 
@@ -81,11 +97,49 @@ export function renderFrame(rc: RenderContext): void {
     }
   }
 
+  // 2b. Carpet Bombing Lingering Fire Zones (ground layer)
+  for (let i = 0; i < fireZones.activeCount; i++) {
+    const fz = fireZones.items[i];
+    if (fz.x + fz.radius < viewLeft || fz.x - fz.radius > viewRight || fz.y + fz.radius < viewTop || fz.y - fz.radius > viewBottom) {
+      continue;
+    }
+    drawFireZone(ctx, fz);
+  }
+
+  // 2c. Dynamic Map Event Ground Layer (Signal Relay Zone, Convoy Route, or Danger Zone Airstrike Circles)
+  if (mapEvent.active) {
+    if (mapEvent.type === 'signal_relay') {
+      drawSignalRelayZone(ctx, mapEvent);
+    } else if (mapEvent.type === 'supply_convoy') {
+      drawConvoyRoute(ctx, mapEvent);
+    } else if (mapEvent.type === 'danger_airstrike') {
+      for (let i = 0; i < mapEvent.airstrikeCircles.length; i++) {
+        const ac = mapEvent.airstrikeCircles[i];
+        if (!ac.active) continue;
+        drawDangerAirstrikeCircle(ctx, ac);
+      }
+    }
+  }
+
   // 3. XP Gems
   for (let i = 0; i < gems.activeCount; i++) {
     const g = gems.items[i];
     if (g.x < viewLeft || g.x > viewRight || g.y < viewTop || g.y > viewBottom) continue;
     drawXpGem(ctx, g, theme);
+  }
+
+  // 3b. Supply Pickups (Medkit, Super Magnet, Tactical Nuke, Boss Supply Drop)
+  for (let i = 0; i < pickups.activeCount; i++) {
+    const pk = pickups.items[i];
+    if (pk.x < viewLeft || pk.x > viewRight || pk.y < viewTop || pk.y > viewBottom) continue;
+    drawPickup(ctx, pk);
+  }
+
+  // 3c. Destructible Tactical Supply Crates
+  for (let i = 0; i < crates.activeCount; i++) {
+    const c = crates.items[i];
+    if (c.x < viewLeft || c.x > viewRight || c.y < viewTop || c.y > viewBottom) continue;
+    drawSupplyCrate(ctx, c);
   }
 
   // 4. Ground Ring Particles (Blast rings & EMP shockwave rings) & Mortar Target Reticles
@@ -148,12 +202,16 @@ export function renderFrame(rc: RenderContext): void {
   }
   ctx.globalAlpha = 1;
 
-  // 6. Ground Enemies (Trooper, Drone, Juggernaut)
+  // 6. Ground Enemies (Trooper, Drone, Juggernaut) & Armored Supply Convoy
   for (let i = 0; i < enemies.activeCount; i++) {
     const e = enemies.items[i];
     if (e.kind === EnemyKind.BOSS_JET) continue;
     if (e.x < viewLeft || e.x > viewRight || e.y < viewTop || e.y > viewBottom) continue;
     drawEnemy(ctx, e, theme);
+  }
+
+  if (mapEvent.active && mapEvent.type === 'supply_convoy') {
+    drawSupplyConvoyTruck(ctx, mapEvent);
   }
 
   // 7. Player Operative
@@ -225,20 +283,67 @@ export function renderFrame(rc: RenderContext): void {
 
   ctx.restore();
 
-  // 13. Off-screen Boss Edge Indicator Arrow (screen-space)
+  // 13. Off-screen Edge Indicator Arrows (Boss Jet, Supply Crates, Boss Supply Drop)
   for (let i = 0; i < enemies.activeCount; i++) {
     const e = enemies.items[i];
     if (e.kind !== EnemyKind.BOSS_JET) continue;
     const sx = e.x + offsetX;
     const sy = e.y + offsetY;
     if (sx < 0 || sx > width || sy < 0 || sy > height) {
-      drawBossEdgeIndicator(ctx, width, height, sx, sy);
+      drawEdgeIndicator(ctx, width, height, sx, sy, '#EF4444', 1);
+    }
+  }
+
+  for (let i = 0; i < crates.activeCount; i++) {
+    const c = crates.items[i];
+    const sx = c.x + offsetX;
+    const sy = c.y + offsetY;
+    if (sx < 0 || sx > width || sy < 0 || sy > height) {
+      drawEdgeIndicator(ctx, width, height, sx, sy, '#F59E0B', 0.85);
+    }
+  }
+
+  for (let i = 0; i < pickups.activeCount; i++) {
+    const pk = pickups.items[i];
+    if (pk.kind !== PickupKind.BOSS_DROP) continue;
+    const sx = pk.x + offsetX;
+    const sy = pk.y + offsetY;
+    if (sx < 0 || sx > width || sy < 0 || sy > height) {
+      drawEdgeIndicator(ctx, width, height, sx, sy, '#FACC15', 0.92);
+    }
+  }
+
+  // 13b. Active Map Event Edge-of-Screen Directional Arrow & Distance Indicator
+  if (mapEvent.active) {
+    const sx = mapEvent.targetX + offsetX;
+    const sy = mapEvent.targetY + offsetY;
+    const distMeters = Math.max(
+      1,
+      Math.round(Math.hypot(mapEvent.targetX - player.x, mapEvent.targetY - player.y) / 12)
+    );
+    if (sx < 18 || sx > width - 18 || sy < 52 || sy > height - 18) {
+      drawObjectiveEdgeArrow(
+        ctx,
+        width,
+        height,
+        sx,
+        sy,
+        mapEvent.accentColor,
+        `${distMeters}m`
+      );
     }
   }
 
   // 14. Screen-space Floating Virtual Joystick
   if (joystick.active) {
     drawJoystick(ctx, joystick);
+  }
+
+  // 15. Tactical Nuke Flash Overlay
+  if (nukeFlashTimer > 0) {
+    const alpha = Math.min(0.85, (nukeFlashTimer / 0.38) * 0.85);
+    ctx.fillStyle = `rgba(254, 249, 195, ${alpha})`;
+    ctx.fillRect(0, 0, width, height);
   }
 }
 
@@ -337,6 +442,41 @@ function drawTacticalGrid(
     }
   }
   ctx.stroke();
+
+  // Optional crisp Naval Carrier Deck runway markings
+  if (g.runwayDash) {
+    const laneSpacing = SECTOR_SIZE * 2;
+    const startLaneY = Math.floor(top / laneSpacing);
+    const endLaneY = Math.ceil((top + height) / laneSpacing);
+
+    if (g.runwayEdge) {
+      ctx.strokeStyle = g.runwayEdge;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let ly = startLaneY; ly <= endLaneY; ly++) {
+        const cy = ly * laneSpacing - top;
+        ctx.moveTo(0, cy - 84);
+        ctx.lineTo(width, cy - 84);
+        ctx.moveTo(0, cy + 84);
+        ctx.lineTo(width, cy + 84);
+      }
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = g.runwayDash;
+    ctx.lineWidth = 4;
+    ctx.setLineDash([28, 22]);
+    ctx.lineDashOffset = left;
+    ctx.beginPath();
+    for (let ly = startLaneY; ly <= endLaneY; ly++) {
+      const cy = ly * laneSpacing - top;
+      ctx.moveTo(0, cy);
+      ctx.lineTo(width, cy);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
 }
 
 function drawAirstrikeLane(ctx: CanvasRenderingContext2D, boss: Enemy): void {
@@ -388,11 +528,25 @@ function drawXpGem(ctx: CanvasRenderingContext2D, g: XpGem, theme: ThemeConfig):
   ctx.ellipse(g.x, g.y + r * 0.9, r * 0.85, r * 0.4, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  const isSuper = g.tier >= 3;
+  if (isSuper) {
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
+    ctx.beginPath();
+    ctx.arc(x, y, r * 1.38, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   const gemsPalette = theme.gems;
-  const fillColor =
-    g.tier === 2 ? gemsPalette.tier2Fill : g.tier === 1 ? gemsPalette.tier1Fill : gemsPalette.tier0Fill;
-  const facetColor =
-    g.tier === 2
+  const fillColor = isSuper
+    ? '#FACC15'
+    : g.tier === 2
+      ? gemsPalette.tier2Fill
+      : g.tier === 1
+        ? gemsPalette.tier1Fill
+        : gemsPalette.tier0Fill;
+  const facetColor = isSuper
+    ? '#FFFFFF'
+    : g.tier === 2
       ? gemsPalette.tier2Facet
       : g.tier === 1
         ? gemsPalette.tier1Facet
@@ -400,7 +554,7 @@ function drawXpGem(ctx: CanvasRenderingContext2D, g: XpGem, theme: ThemeConfig):
 
   ctx.fillStyle = fillColor;
   ctx.strokeStyle = OUTLINE_COLOR;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = isSuper ? 2.8 : 2.4;
 
   ctx.beginPath();
   ctx.moveTo(x, y - r * 1.25);
@@ -701,12 +855,14 @@ function drawFighterJetBoss(ctx: CanvasRenderingContext2D, e: Enemy, theme: Them
   ctx.fillRect(bx, by, bw * pct, bh);
 }
 
-function drawBossEdgeIndicator(
+function drawEdgeIndicator(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   sx: number,
-  sy: number
+  sy: number,
+  color: string,
+  scale = 1
 ): void {
   const cx = width * 0.5;
   const cy = height * 0.5;
@@ -718,7 +874,8 @@ function drawBossEdgeIndicator(
   ctx.save();
   ctx.translate(ix, iy);
   ctx.rotate(angle);
-  ctx.fillStyle = '#EF4444';
+  ctx.scale(scale, scale);
+  ctx.fillStyle = color;
   ctx.strokeStyle = OUTLINE_COLOR;
   ctx.lineWidth = 2.5;
   ctx.beginPath();
@@ -729,6 +886,542 @@ function drawBossEdgeIndicator(
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
+}
+
+function drawObjectiveEdgeArrow(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  sx: number,
+  sy: number,
+  color: string,
+  distanceText: string
+): void {
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+  const dx = sx - cx;
+  const dy = sy - cy;
+  const angle = Math.atan2(dy, dx);
+
+  // Project onto screen boundary margin so the arrow sits cleanly along the viewport edge
+  const minX = 38;
+  const maxX = width - 38;
+  const minY = 76;
+  const maxY = height - 34;
+
+  let t = Number.POSITIVE_INFINITY;
+  if (dx > 0.001) t = Math.min(t, (maxX - cx) / dx);
+  else if (dx < -0.001) t = Math.min(t, (minX - cx) / dx);
+  if (dy > 0.001) t = Math.min(t, (maxY - cy) / dy);
+  else if (dy < -0.001) t = Math.min(t, (minY - cy) / dy);
+
+  const ix = Number.isFinite(t) ? Math.max(minX, Math.min(maxX, cx + dx * t)) : cx;
+  const iy = Number.isFinite(t) ? Math.max(minY, Math.min(maxY, cy + dy * t)) : minY;
+
+  // Arrow head pointing outward toward objective
+  ctx.save();
+  ctx.translate(ix, iy);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = color;
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(16, 0);
+  ctx.lineTo(-8, -10);
+  ctx.lineTo(-3, 0);
+  ctx.lineTo(-8, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Distance badge offset slightly inward toward screen center
+  const labelDist = 24;
+  const lx = Math.max(40, Math.min(width - 40, ix - Math.cos(angle) * labelDist));
+  const ly = Math.max(76, Math.min(height - 24, iy - Math.sin(angle) * labelDist));
+
+  ctx.save();
+  ctx.font = '700 11px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const tw = Math.max(30, ctx.measureText(distanceText).width + 10);
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.88)';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.6;
+  traceRoundRect(ctx, lx - tw * 0.5, ly - 9, tw, 18, 5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillText(distanceText, lx, ly + 0.5);
+  ctx.restore();
+}
+
+function drawSignalRelayZone(ctx: CanvasRenderingContext2D, ev: ActiveMapEvent): void {
+  const x = ev.targetX;
+  const y = ev.targetY;
+  const r = ev.relayRadius;
+  const progress = Math.max(0, Math.min(1, ev.relayProgress));
+  const activeColor = ev.playerInsideRelay ? '#10B981' : '#38BDF8';
+
+  ctx.save();
+  // Soft floor aura
+  ctx.fillStyle = ev.playerInsideRelay
+    ? 'rgba(16, 185, 129, 0.16)'
+    : 'rgba(56, 189, 248, 0.12)';
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer dashed perimeter ring
+  ctx.strokeStyle = activeColor;
+  ctx.lineWidth = 2.6;
+  ctx.setLineDash([12, 8]);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Background track for 0-100% progress ring
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(x, y, r - 6, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Active 0% -> 100% charge progress arc
+  if (progress > 0.005) {
+    ctx.strokeStyle = '#10B981';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(x, y, r - 6, -Math.PI * 0.5, -Math.PI * 0.5 + progress * Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Center relay beacon pylon
+  ctx.fillStyle = '#1E293B';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(x, y, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = activeColor;
+  ctx.beginPath();
+  ctx.arc(x, y, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Percentage label above beacon
+  const pctText = `${Math.round(progress * 100)}%`;
+  ctx.font = '700 12px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.strokeText(pctText, x, y - 22);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillText(pctText, x, y - 22);
+  ctx.restore();
+}
+
+function drawConvoyRoute(ctx: CanvasRenderingContext2D, ev: ActiveMapEvent): void {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.32)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([14, 12]);
+  ctx.beginPath();
+  ctx.moveTo(ev.convoyX, ev.convoyY);
+  ctx.lineTo(ev.convoyEndX, ev.convoyEndY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+function drawSupplyConvoyTruck(ctx: CanvasRenderingContext2D, ev: ActiveMapEvent): void {
+  const x = ev.convoyX;
+  const y = ev.convoyY;
+  const r = ev.convoyRadius;
+  const flashing = ev.convoyHitFlash > 0;
+
+  ctx.fillStyle = SHADOW_COLOR;
+  ctx.beginPath();
+  ctx.ellipse(x, y + r * 0.72, r * 1.35, r * 0.6, ev.convoyAngle, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ev.convoyAngle);
+
+  // 6 armored heavy tires
+  ctx.fillStyle = '#0F172A';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2;
+  const wheelXs = [-20, -2, 16];
+  for (let i = 0; i < wheelXs.length; i++) {
+    ctx.fillRect(wheelXs[i] - 5, -18, 10, 5);
+    ctx.strokeRect(wheelXs[i] - 5, -18, 10, 5);
+    ctx.fillRect(wheelXs[i] - 5, 13, 10, 5);
+    ctx.strokeRect(wheelXs[i] - 5, 13, 10, 5);
+  }
+
+  // Rear cargo bed
+  ctx.fillStyle = flashing ? '#FFFFFF' : '#B45309';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 3;
+  traceRoundRect(ctx, -28, -14, 34, 28, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!flashing) {
+    // Cargo tarpaulin / supply slats
+    ctx.fillStyle = '#F59E0B';
+    traceRoundRect(ctx, -24, -10, 26, 20, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-16, -10);
+    ctx.lineTo(-16, 10);
+    ctx.moveTo(-8, -10);
+    ctx.lineTo(-8, 10);
+    ctx.stroke();
+  }
+
+  // Armored cab
+  ctx.fillStyle = flashing ? '#FFFFFF' : '#475569';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 3;
+  traceRoundRect(ctx, 6, -13, 20, 26, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!flashing) {
+    // Cyan armored windshield visor
+    ctx.fillStyle = '#38BDF8';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, 15, -9, 6, 18, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Headlight beams
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(25, -9, 3, 4);
+    ctx.fillRect(25, 5, 3, 4);
+  }
+
+  ctx.restore();
+
+  // Prominent Convoy HP bar above truck
+  const bw = 64;
+  const bh = 6.5;
+  const bx = x - bw * 0.5;
+  const by = y - r - 14;
+  const pct = Math.max(0, ev.convoyHp / ev.convoyMaxHp);
+
+  ctx.fillStyle = OUTLINE_COLOR;
+  ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = '#F59E0B';
+  ctx.fillRect(bx, by, bw * pct, bh);
+}
+
+function drawDangerAirstrikeCircle(
+  ctx: CanvasRenderingContext2D,
+  ac: AirstrikeCircle
+): void {
+  const progress = Math.max(0, Math.min(1, 1 - ac.fuse / ac.maxFuse));
+  const pulse = 0.16 + Math.sin(progress * Math.PI * 6) * 0.05;
+
+  ctx.save();
+  // Outer red warning zone
+  ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
+  ctx.beginPath();
+  ctx.arc(ac.x, ac.y, ac.radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Inner growing shell impact fill
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+  ctx.beginPath();
+  ctx.arc(ac.x, ac.y, ac.radius * progress, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bold red dashed boundary
+  ctx.strokeStyle = '#EF4444';
+  ctx.lineWidth = 2.6;
+  ctx.setLineDash([10, 7]);
+  ctx.beginPath();
+  ctx.arc(ac.x, ac.y, ac.radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Center impact reticle
+  ctx.strokeStyle = '#FCA5A5';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(ac.x - 8, ac.y);
+  ctx.lineTo(ac.x + 8, ac.y);
+  ctx.moveTo(ac.x, ac.y - 8);
+  ctx.lineTo(ac.x, ac.y + 8);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawFireZone(ctx: CanvasRenderingContext2D, fz: FireZone): void {
+  const fade = Math.min(1, fz.life / 0.6);
+  const flicker = 0.92 + Math.sin(fz.life * 16 + fz.x) * 0.08;
+  const r = fz.radius * flicker;
+
+  ctx.save();
+  ctx.globalAlpha = fade * 0.42;
+  ctx.fillStyle = '#F97316';
+  ctx.beginPath();
+  ctx.arc(fz.x, fz.y, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalAlpha = fade * 0.72;
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.arc(fz.x, fz.y, fz.radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Cartoon flame tongues inside zone
+  ctx.globalAlpha = fade * 0.85;
+  for (let i = 0; i < 4; i++) {
+    const a = i * (Math.PI * 0.5) + fz.life * 1.4;
+    const dist = fz.radius * 0.44;
+    const fx = fz.x + Math.cos(a) * dist;
+    const fy = fz.y + Math.sin(a) * dist;
+    const fh = 10 + Math.sin(fz.life * 18 + i * 2) * 3;
+    ctx.fillStyle = '#FEF08A';
+    ctx.strokeStyle = '#EA580C';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy - fh);
+    ctx.lineTo(fx + 5.5, fy + 3);
+    ctx.lineTo(fx - 5.5, fy + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawSupplyCrate(ctx: CanvasRenderingContext2D, c: SupplyCrate): void {
+  const r = c.radius;
+  const flashing = c.hitFlash > 0;
+
+  // Ground shadow
+  ctx.fillStyle = SHADOW_COLOR;
+  ctx.beginPath();
+  ctx.ellipse(c.x, c.y + r * 0.95, r * 1.05, r * 0.45, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(c.x, c.y);
+
+  // Outer steel frame
+  ctx.fillStyle = flashing ? '#FFFFFF' : '#B45309';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 3.2;
+  traceRoundRect(ctx, -r, -r, r * 2, r * 2, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!flashing) {
+    // Wooden inner plank panel
+    ctx.fillStyle = '#D97706';
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -r * 0.76, -r * 0.76, r * 1.52, r * 1.52, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Diagonal brace
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.65, r * 0.65);
+    ctx.lineTo(r * 0.65, -r * 0.65);
+    ctx.stroke();
+
+    // Metal corner brackets & rivets
+    ctx.fillStyle = '#64748B';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.6;
+    const corners = [
+      [-r + 3, -r + 3],
+      [r - 7, -r + 3],
+      [-r + 3, r - 7],
+      [r - 7, r - 7],
+    ];
+    for (let i = 0; i < corners.length; i++) {
+      ctx.fillRect(corners[i][0], corners[i][1], 4, 4);
+    }
+
+    // Center amber supply stencil
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  if (c.hp < c.maxHp && c.hp > 0) {
+    const bw = r * 1.8;
+    const bh = 5;
+    const bx = c.x - bw * 0.5;
+    const by = c.y - r - 11;
+    const pct = Math.max(0, c.hp / c.maxHp);
+
+    ctx.fillStyle = OUTLINE_COLOR;
+    ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(bx, by, bw * pct, bh);
+  }
+}
+
+function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup): void {
+  const bobY = Math.sin(pk.bobPhase) * 3;
+  const x = pk.x;
+  const y = pk.y + bobY;
+  const r = pk.radius;
+
+  ctx.fillStyle = SHADOW_COLOR;
+  ctx.beginPath();
+  ctx.ellipse(pk.x, pk.y + r * 0.95, r * 0.9, r * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  if (pk.kind === PickupKind.MEDKIT) {
+    // Soft green aura
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    traceRoundRect(ctx, -r, -r * 0.85, r * 2, r * 1.7, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Red medical cross
+    ctx.fillStyle = '#EF4444';
+    ctx.fillRect(-3, -r * 0.55, 6, r * 1.1);
+    ctx.fillRect(-r * 0.55, -3, r * 1.1, 6);
+  } else if (pk.kind === PickupKind.SUPER_MAGNET) {
+    // Cyan magnetic aura
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Horseshoe U-magnet
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 9.5;
+    ctx.beginPath();
+    ctx.arc(0, -1, r * 0.62, 0, Math.PI, false);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#EF4444';
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.arc(0, -1, r * 0.62, 0, Math.PI, false);
+    ctx.stroke();
+
+    // Magnet silver tips
+    ctx.fillStyle = '#E2E8F0';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.fillRect(-r * 0.62 - 3.5, -6, 7, 6);
+    ctx.strokeRect(-r * 0.62 - 3.5, -6, 7, 6);
+    ctx.fillRect(r * 0.62 - 3.5, -6, 7, 6);
+    ctx.strokeRect(r * 0.62 - 3.5, -6, 7, 6);
+  } else if (pk.kind === PickupKind.TACTICAL_NUKE) {
+    // Amber hazard aura
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Yellow hazard canister
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Trefoil blades inside
+    ctx.fillStyle = OUTLINE_COLOR;
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 3; i++) {
+      const a = i * ((Math.PI * 2) / 3) - Math.PI * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r * 0.72, a - 0.36, a + 0.36);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    // BOSS_DROP: Golden winged supply pod
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.38)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wings
+    ctx.fillStyle = '#FEF08A';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.6, 0);
+    ctx.lineTo(-r * 1.45, -r * 0.65);
+    ctx.lineTo(-r * 1.15, r * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(r * 0.6, 0);
+    ctx.lineTo(r * 1.45, -r * 0.65);
+    ctx.lineTo(r * 1.15, r * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Golden pod core
+    ctx.fillStyle = '#FACC15';
+    traceRoundRect(ctx, -r * 0.8, -r * 0.8, r * 1.6, r * 1.6, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Star / chevron emblem
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.48);
+    ctx.lineTo(r * 0.36, r * 0.15);
+    ctx.lineTo(0, r * 0.45);
+    ctx.lineTo(-r * 0.36, r * 0.15);
+    ctx.closePath();
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 
@@ -916,7 +1609,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-  } else {
+  } else if (p.characterId === 'nuclear_scientist') {
     ctx.fillStyle = '#F8FAFC';
     ctx.strokeStyle = OUTLINE_COLOR;
     ctx.lineWidth = 3;
@@ -982,6 +1675,170 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.arc(gx - 7, gy - 4, 1.8, 0, Math.PI * 2);
     ctx.arc(gx + 4, gy - 4, 1.8, 0, Math.PI * 2);
     ctx.fill();
+  } else if (p.characterId === 'admiral') {
+    // The Admiral: Oversized captain's hat, rubber ducky sidekick, and giant binoculars
+    drawBoots(ctx, r, stride);
+
+    // Giant binoculars held forward toward aimAngle
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    traceRoundRect(ctx, r * 0.45, -9, r * 0.72, 7.5, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, r * 0.45, 1.5, r * 0.72, 7.5, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    // Cyan binocular lenses
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(r * 1.05, -7.5, 3, 4.5);
+    ctx.fillRect(r * 1.05, 3, 3, 4.5);
+    ctx.restore();
+
+    // Navy admiral coat & gold epaulettes
+    ctx.fillStyle = '#1E3A8A';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 2, r * 0.96, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -r * 0.96, -3, 7, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, r * 0.96 - 7, -3, 7, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Face
+    ctx.fillStyle = '#FED7AA';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, -1, r * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Oversized crisp white & navy captain's hat
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, -6, r * 0.98, r * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold cap button & visor brim
+    ctx.fillStyle = '#FACC15';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -8, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#0F172A';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, -1, r * 0.78, 4, 0, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Rubber ducky sidekick perched on left shoulder
+    const duckBob = Math.sin(p.walkPhase * 1.3) * 1.8;
+    ctx.save();
+    ctx.translate(-r * 0.92, -6 + duckBob);
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 2, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(1, -3, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath();
+    ctx.moveTo(4.5, -3.5);
+    ctx.lineTo(8.5, -2.5);
+    ctx.lineTo(4.5, -1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else {
+    // The Logistics Chief: Clipboards, steaming coffee mug, and cargo vest
+    drawBoots(ctx, r, stride);
+
+    // Held clipboard toward aimAngle
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.fillStyle = '#B45309';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.5;
+    traceRoundRect(ctx, r * 0.42, -7.5, r * 0.72, 15, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(r * 0.52, -5.5, r * 0.5, 11);
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillRect(r * 0.44, -2.5, 3, 5);
+    ctx.restore();
+
+    // Tan cargo vest over slate sleeves
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#D97706';
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, -r * 0.75, -4, r * 1.5, r * 1.1, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cargo vest pockets
+    ctx.fillStyle = '#F59E0B';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(-10, 4, 6, 5.5);
+    ctx.strokeRect(-10, 4, 6, 5.5);
+    ctx.fillRect(4, 4, 6, 5.5);
+    ctx.strokeRect(4, 4, 6, 5.5);
+
+    // Head & practical visor cap
+    ctx.fillStyle = '#FDE68A';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, -3, r * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#0EA5E9';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, -7, r * 0.66, r * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // White coffee mug on left side
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -r * 1.05, -2, 8.5, 9, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#78350F';
+    ctx.fillRect(-r * 1.05 + 1.5, -0.5, 5.5, 3);
   }
 
   ctx.restore();
@@ -1019,13 +1876,15 @@ function drawOrbitingIsotopes(ctx: CanvasRenderingContext2D, p: PlayerState): vo
   const rank = p.ranks.isotope_orbs;
   if (rank <= 0) return;
 
-  ctx.strokeStyle = 'rgba(34, 197, 94, 0.22)';
-  ctx.lineWidth = 2;
+  const isSawblade = p.evolutions.plasma_sawblades;
+
+  ctx.strokeStyle = isSawblade ? 'rgba(56, 189, 248, 0.34)' : 'rgba(34, 197, 94, 0.22)';
+  ctx.lineWidth = isSawblade ? 2.5 : 2;
   ctx.beginPath();
   ctx.arc(p.x, p.y, p.orbitRadius, 0, Math.PI * 2);
   ctx.stroke();
 
-  const count = getOrbStats(rank).count;
+  const count = getOrbStats(rank, isSawblade).count;
   const step = (Math.PI * 2) / count;
   const orbR = p.orbSize;
 
@@ -1034,31 +1893,67 @@ function drawOrbitingIsotopes(ctx: CanvasRenderingContext2D, p: PlayerState): vo
     const ox = p.x + Math.cos(a) * p.orbitRadius;
     const oy = p.y + Math.sin(a) * p.orbitRadius;
 
-    ctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
-    ctx.beginPath();
-    ctx.arc(ox, oy, orbR * 1.45, 0, Math.PI * 2);
-    ctx.fill();
+    if (isSawblade) {
+      // Plasma Sawblades: fast-spinning 8-tooth cyan/gold energy sawblades
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.beginPath();
+      ctx.arc(ox, oy, orbR * 1.4, 0, Math.PI * 2);
+      ctx.fill();
 
-    ctx.fillStyle = '#22C55E';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.arc(ox, oy, orbR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(p.bladeSpinAngle + i * 0.6);
 
-    ctx.fillStyle = '#BBF7D0';
-    ctx.beginPath();
-    ctx.arc(ox - orbR * 0.22, oy - orbR * 0.22, orbR * 0.42, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = '#38BDF8';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      const teeth = 8;
+      for (let t = 0; t < teeth * 2; t++) {
+        const ta = (t * Math.PI) / teeth;
+        const tr = t % 2 === 0 ? orbR * 1.18 : orbR * 0.68;
+        const tx = Math.cos(ta) * tr;
+        const ty = Math.sin(ta) * tr;
+        if (t === 0) ctx.moveTo(tx, ty);
+        else ctx.lineTo(tx, ty);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, 0, orbR * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
+      ctx.beginPath();
+      ctx.arc(ox, oy, orbR * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#22C55E';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(ox, oy, orbR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#BBF7D0';
+      ctx.beginPath();
+      ctx.arc(ox - orbR * 0.22, oy - orbR * 0.22, orbR * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
 function drawHomingMissile(ctx: CanvasRenderingContext2D, m: Missile): void {
   const angle = Math.atan2(m.vy, m.vx);
 
-  ctx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
-  ctx.lineWidth = m.radius * 1.3;
+  ctx.strokeStyle = m.isEvolved ? 'rgba(250, 204, 21, 0.78)' : 'rgba(251, 146, 60, 0.55)';
+  ctx.lineWidth = m.radius * (m.isEvolved ? 1.55 : 1.3);
   ctx.beginPath();
   ctx.moveTo(m.prevX, m.prevY);
   ctx.lineTo(m.x, m.y);
@@ -1068,11 +1963,11 @@ function drawHomingMissile(ctx: CanvasRenderingContext2D, m: Missile): void {
   ctx.translate(m.x, m.y);
   ctx.rotate(angle);
 
-  ctx.fillStyle = '#F8FAFC';
+  ctx.fillStyle = m.isEvolved ? '#FACC15' : '#F8FAFC';
   ctx.strokeStyle = OUTLINE_COLOR;
   ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.moveTo(m.radius * 1.6, 0);
+  ctx.moveTo(m.radius * 1.65, 0);
   ctx.lineTo(-m.radius * 0.9, -m.radius * 0.85);
   ctx.lineTo(-m.radius * 0.6, 0);
   ctx.lineTo(-m.radius * 0.9, m.radius * 0.85);
@@ -1080,9 +1975,9 @@ function drawHomingMissile(ctx: CanvasRenderingContext2D, m: Missile): void {
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#EF4444';
+  ctx.fillStyle = m.isEvolved ? '#F97316' : '#EF4444';
   ctx.beginPath();
-  ctx.moveTo(m.radius * 1.5, 0);
+  ctx.moveTo(m.radius * 1.55, 0);
   ctx.lineTo(m.radius * 0.2, -m.radius * 0.5);
   ctx.lineTo(m.radius * 0.2, m.radius * 0.5);
   ctx.closePath();
@@ -1096,9 +1991,9 @@ function drawMortarGroundMarker(
   m: Missile,
   theme: ThemeConfig
 ): void {
-  ctx.strokeStyle = theme.explosions.mortarRing;
+  ctx.strokeStyle = m.isEvolved ? '#F97316' : theme.explosions.mortarRing;
   ctx.globalAlpha = 0.25 + m.arcProgress * 0.35;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = m.isEvolved ? 2.5 : 2;
   ctx.beginPath();
   ctx.arc(m.targetX, m.targetY, m.splashRadius * (0.4 + m.arcProgress * 0.6), 0, Math.PI * 2);
   ctx.stroke();
@@ -1120,7 +2015,7 @@ function drawMortarShell(ctx: CanvasRenderingContext2D, m: Missile, theme: Theme
   ctx.save();
   ctx.translate(m.x, m.y);
 
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = m.isEvolved ? '#B91C1C' : '#334155';
   ctx.strokeStyle = OUTLINE_COLOR;
   ctx.lineWidth = 2.8;
   ctx.beginPath();
@@ -1128,7 +2023,7 @@ function drawMortarShell(ctx: CanvasRenderingContext2D, m: Missile, theme: Theme
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = theme.explosions.mortarCore;
+  ctx.fillStyle = m.isEvolved ? '#FEF08A' : theme.explosions.mortarCore;
   ctx.beginPath();
   ctx.arc(-r * 0.25, -r * 0.25, r * 0.38, 0, Math.PI * 2);
   ctx.fill();

@@ -1,76 +1,64 @@
-import { PlayerState, UpgradeId, UpgradeOption, UpgradeRanks } from './types';
+import {
+  EVOLUTION_POOL,
+  getEmpStats,
+  getMissileStats,
+  getMortarStats,
+  getOrbStats,
+  MAX_UPGRADE_RANK,
+  UPGRADE_POOL,
+} from '../config/weapons';
+import {
+  EvolutionsState,
+  PlayerState,
+  UpgradeId,
+  UpgradeOption,
+  UpgradeRanks,
+} from './types';
 
-export const MAX_UPGRADE_RANK = 5;
+export {
+  EVOLUTION_POOL,
+  getEmpStats,
+  getMissileStats,
+  getMortarStats,
+  getOrbStats,
+  MAX_UPGRADE_RANK,
+  UPGRADE_POOL,
+};
 
-interface UpgradeMeta {
-  id: Exclude<UpgradeId, 'supply_drop'>;
-  title: string;
-  category: 'Weapon' | 'Passive';
-  accentColor: string;
-  newEffect: string;
-  rankEffect: string;
+export function getReadyEvolutions(
+  ranks: UpgradeRanks,
+  evolutions: EvolutionsState
+): UpgradeOption[] {
+  const ready: UpgradeOption[] = [];
+  for (let i = 0; i < EVOLUTION_POOL.length; i++) {
+    const evo = EVOLUTION_POOL[i];
+    if (
+      !evolutions[evo.id] &&
+      ranks[evo.weaponKey] >= MAX_UPGRADE_RANK &&
+      ranks[evo.passiveKey] >= 1
+    ) {
+      ready.push({
+        id: evo.id,
+        title: evo.title,
+        effect: evo.effect,
+        category: 'Evolution',
+        accentColor: '#FACC15',
+        currentRank: MAX_UPGRADE_RANK,
+        nextRank: MAX_UPGRADE_RANK + 1,
+        maxRank: MAX_UPGRADE_RANK + 1,
+        isEvolution: true,
+      });
+    }
+  }
+  return ready;
 }
 
-export const UPGRADE_POOL: UpgradeMeta[] = [
-  {
-    id: 'homing_missiles',
-    title: 'Homing Micro-Missiles',
-    category: 'Weapon',
-    accentColor: '#F43F5E',
-    newEffect: 'Fires mini rockets with smoke trails at nearest enemies.',
-    rankEffect: '+1 missile per volley and faster reload speed.',
-  },
-  {
-    id: 'isotope_orbs',
-    title: 'Orbiting Isotope Orbs',
-    category: 'Weapon',
-    accentColor: '#22C55E',
-    newEffect: 'Glowing green spheres orbit you and knock back foes.',
-    rankEffect: '+1 orbiting sphere and faster rotation speed.',
-  },
-  {
-    id: 'mortar_shells',
-    title: 'Tactical Mortar Shells',
-    category: 'Weapon',
-    accentColor: '#F59E0B',
-    newEffect: 'Lobs shells to nearby spots creating AoE blast rings.',
-    rankEffect: 'Larger blast radius and heavier explosion damage.',
-  },
-  {
-    id: 'emp_pulse',
-    title: 'EMP Shockwave Pulse',
-    category: 'Weapon',
-    accentColor: '#38BDF8',
-    newEffect: 'Emits an electric ring that damages and stuns foes.',
-    rankEffect: 'Wider shockwave ring, longer stun, faster recharge.',
-  },
-  {
-    id: 'combat_boots',
-    title: 'Combat Boots',
-    category: 'Passive',
-    accentColor: '#10B981',
-    newEffect: '+12% movement speed per rank.',
-    rankEffect: '+12% movement speed.',
-  },
-  {
-    id: 'radar_magnet',
-    title: 'Radar Magnet',
-    category: 'Passive',
-    accentColor: '#0EA5E9',
-    newEffect: '+25% XP gem pickup radius per rank.',
-    rankEffect: '+25% XP gem pickup radius.',
-  },
-  {
-    id: 'reactive_plating',
-    title: 'Reactive Plating',
-    category: 'Passive',
-    accentColor: '#FB7185',
-    newEffect: '+15 Max HP and restores 20% HP on pickup.',
-    rankEffect: '+15 Max HP and restores 20% HP.',
-  },
-];
-
-export function pickUpgradeOptions(ranks: UpgradeRanks, count = 3): UpgradeOption[] {
+export function pickUpgradeOptions(
+  ranks: UpgradeRanks,
+  evolutions: EvolutionsState,
+  count = 3
+): UpgradeOption[] {
+  const readyEvos = getReadyEvolutions(ranks, evolutions);
   const available: UpgradeOption[] = [];
 
   for (let i = 0; i < UPGRADE_POOL.length; i++) {
@@ -90,7 +78,6 @@ export function pickUpgradeOptions(ranks: UpgradeRanks, count = 3): UpgradeOptio
     }
   }
 
-  // Fisher-Yates shuffle
   for (let i = available.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     const tmp = available[i];
@@ -98,11 +85,19 @@ export function pickUpgradeOptions(ranks: UpgradeRanks, count = 3): UpgradeOptio
     available[j] = tmp;
   }
 
-  if (available.length > 0) {
-    return available.slice(0, count);
+  // Prioritize ready golden evolution cards at the front
+  const combined: UpgradeOption[] = [];
+  for (let i = 0; i < readyEvos.length && combined.length < count; i++) {
+    combined.push(readyEvos[i]);
+  }
+  for (let i = 0; i < available.length && combined.length < count; i++) {
+    combined.push(available[i]);
   }
 
-  // Fallback only if every weapon and passive is maxed at Lv 5
+  if (combined.length > 0) {
+    return combined;
+  }
+
   return [
     {
       id: 'supply_drop',
@@ -120,6 +115,23 @@ export function pickUpgradeOptions(ranks: UpgradeRanks, count = 3): UpgradeOptio
 export function applyUpgradeToPlayer(player: PlayerState, upgradeId: UpgradeId): void {
   if (upgradeId === 'supply_drop') {
     player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.35));
+    return;
+  }
+
+  if (
+    upgradeId === 'swarm_barrage' ||
+    upgradeId === 'plasma_sawblades' ||
+    upgradeId === 'carpet_bombing'
+  ) {
+    player.evolutions[upgradeId] = true;
+    if (upgradeId === 'plasma_sawblades') {
+      player.orbitRadius = Math.round(104 * player.areaMultiplier);
+      player.orbSize = Math.round(15 * (1 + (player.areaMultiplier - 1) * 0.4));
+    } else if (upgradeId === 'swarm_barrage') {
+      player.missileCooldown = 0.02;
+    } else if (upgradeId === 'carpet_bombing') {
+      player.mortarCooldown = 0.02;
+    }
     return;
   }
 
@@ -147,40 +159,4 @@ export function applyUpgradeToPlayer(player: PlayerState, upgradeId: UpgradeId):
       player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.2));
       break;
   }
-}
-
-// Weapon stat tables by Rank 1..5
-export function getMissileStats(rank: number) {
-  return {
-    count: rank, // 1 -> 2 -> 3 -> 4 -> 5 missiles per volley
-    interval: Math.max(0.32, 0.72 - (rank - 1) * 0.095),
-    damage: 14 + (rank - 1) * 4,
-  };
-}
-
-export function getOrbStats(rank: number) {
-  return {
-    count: rank + 1, // 2 -> 3 -> 4 -> 5 -> 6 orbs
-    spinSpeed: 2.8 + (rank - 1) * 0.55,
-    damage: 15 + (rank - 1) * 5,
-    knockback: 16 + (rank - 1) * 3,
-  };
-}
-
-export function getMortarStats(rank: number) {
-  return {
-    count: rank >= 4 ? 2 : 1, // 1 shell (Lv1-3), 2 shells (Lv4-5)
-    interval: Math.max(0.72, 1.15 - (rank - 1) * 0.09),
-    splashRadius: 58 + (rank - 1) * 15, // 58 -> 73 -> 88 -> 103 -> 118
-    damage: 24 + (rank - 1) * 11,
-  };
-}
-
-export function getEmpStats(rank: number) {
-  return {
-    interval: Math.max(1.9, 3.8 - (rank - 1) * 0.45),
-    radius: 108 + (rank - 1) * 22, // 108 -> 130 -> 152 -> 174 -> 196
-    damage: 18 + (rank - 1) * 7,
-    stunDuration: 0.75 + (rank - 1) * 0.16,
-  };
 }

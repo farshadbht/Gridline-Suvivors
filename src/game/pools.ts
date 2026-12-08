@@ -2,10 +2,14 @@ import {
   DamageNumber,
   Enemy,
   EnemyKind,
+  FireZone,
   Missile,
   MissileKind,
   Particle,
   ParticleKind,
+  Pickup,
+  PickupKind,
+  SupplyCrate,
   XpGem,
 } from './types';
 
@@ -81,7 +85,7 @@ export function createEnemyPool(capacity = 260): ObjectPool<Enemy> {
   }));
 }
 
-export function createMissilePool(capacity = 240): ObjectPool<Missile> {
+export function createMissilePool(capacity = 280): ObjectPool<Missile> {
   return new ObjectPool<Missile>(capacity, () => ({
     x: 0,
     y: 0,
@@ -95,6 +99,8 @@ export function createMissilePool(capacity = 240): ObjectPool<Missile> {
     maxLife: 1.4,
     pierce: 0,
     kind: MissileKind.HOMING,
+    isEvolved: false,
+    leavesFireZone: false,
     startX: 0,
     startY: 0,
     targetX: 0,
@@ -105,7 +111,7 @@ export function createMissilePool(capacity = 240): ObjectPool<Missile> {
   }));
 }
 
-export function createParticlePool(capacity = 520): ObjectPool<Particle> {
+export function createParticlePool(capacity = 560): ObjectPool<Particle> {
   return new ObjectPool<Particle>(capacity, () => ({
     x: 0,
     y: 0,
@@ -142,5 +148,39 @@ export function createXpGemPool(capacity = 360): ObjectPool<XpGem> {
     tier: 0,
     magnetized: false,
     bobPhase: 0,
+  }));
+}
+
+export function createCratePool(capacity = 10): ObjectPool<SupplyCrate> {
+  return new ObjectPool<SupplyCrate>(capacity, () => ({
+    x: 0,
+    y: 0,
+    radius: 20,
+    hp: 40,
+    maxHp: 40,
+    hitFlash: 0,
+    orbHitTimer: 0,
+  }));
+}
+
+export function createPickupPool(capacity = 24): ObjectPool<Pickup> {
+  return new ObjectPool<Pickup>(capacity, () => ({
+    x: 0,
+    y: 0,
+    radius: 14,
+    kind: PickupKind.MEDKIT,
+    bobPhase: 0,
+  }));
+}
+
+export function createFireZonePool(capacity = 36): ObjectPool<FireZone> {
+  return new ObjectPool<FireZone>(capacity, () => ({
+    x: 0,
+    y: 0,
+    radius: 62,
+    damage: 14,
+    life: 0,
+    maxLife: 3.0,
+    tickTimer: 0,
   }));
 }

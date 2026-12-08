@@ -1,3 +1,10 @@
+import type { CharacterId, StartingWeaponId } from '../config/characters';
+import type { GameModeId } from '../config/modes';
+import type { ThemeId } from '../config/themes';
+import type { EvolutionId, UpgradeId } from '../config/weapons';
+
+export type { CharacterId, EvolutionId, GameModeId, StartingWeaponId, ThemeId, UpgradeId };
+
 export type GameState =
   | 'TITLE'
   | 'PLAYING'
@@ -5,20 +12,6 @@ export type GameState =
   | 'LEVEL_UP'
   | 'VICTORY'
   | 'GAME_OVER';
-
-export type CharacterId = 'supreme_leader' | 'field_marshal' | 'nuclear_scientist';
-
-export type WeaponKind = 'homing_missile' | 'mortar' | 'isotope_orb';
-
-export type UpgradeId =
-  | 'homing_missiles'
-  | 'isotope_orbs'
-  | 'mortar_shells'
-  | 'emp_pulse'
-  | 'combat_boots'
-  | 'radar_magnet'
-  | 'reactive_plating'
-  | 'supply_drop';
 
 export interface UpgradeRanks {
   homing_missiles: number;
@@ -28,6 +21,12 @@ export interface UpgradeRanks {
   combat_boots: number;
   radar_magnet: number;
   reactive_plating: number;
+}
+
+export interface EvolutionsState {
+  swarm_barrage: boolean;
+  plasma_sawblades: boolean;
+  carpet_bombing: boolean;
 }
 
 export const enum EnemyKind {
@@ -49,6 +48,13 @@ export const enum ParticleKind {
   EMP_RING = 3,
 }
 
+export const enum PickupKind {
+  MEDKIT = 0,
+  SUPER_MAGNET = 1,
+  TACTICAL_NUKE = 2,
+  BOSS_DROP = 3,
+}
+
 export interface Enemy {
   x: number;
   y: number;
@@ -67,8 +73,7 @@ export interface Enemy {
   wobblePhase: number;
   rotorPhase: number;
   facingAngle: number;
-  // Fighter Jet Boss state machine fields (zero-GC)
-  bossState: number; // 0 = circle arena, 1 = telegraph lane, 2 = swoop bombing run
+  bossState: number;
   bossTimer: number;
   bossOrbitAngle: number;
   laneX1: number;
@@ -91,6 +96,8 @@ export interface Missile {
   maxLife: number;
   pierce: number;
   kind: MissileKind;
+  isEvolved: boolean;
+  leavesFireZone: boolean;
   startX: number;
   startY: number;
   targetX: number;
@@ -134,9 +141,37 @@ export interface XpGem {
   bobPhase: number;
 }
 
+export interface SupplyCrate {
+  x: number;
+  y: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  hitFlash: number;
+  orbHitTimer: number;
+}
+
+export interface Pickup {
+  x: number;
+  y: number;
+  radius: number;
+  kind: PickupKind;
+  bobPhase: number;
+}
+
+export interface FireZone {
+  x: number;
+  y: number;
+  radius: number;
+  damage: number;
+  life: number;
+  maxLife: number;
+  tickTimer: number;
+}
+
 export interface PlayerState {
   characterId: CharacterId;
-  weaponKind: WeaponKind;
+  startingWeapon: StartingWeaponId;
   x: number;
   y: number;
   vx: number;
@@ -153,15 +188,21 @@ export interface PlayerState {
   basePickupRadius: number;
   pickupRadius: number;
   armorMultiplier: number;
+  damageMultiplier: number;
   cooldownMultiplier: number;
   projectileSpeedMultiplier: number;
+  areaMultiplier: number;
+  xpMultiplier: number;
+  extraUpgradeChoices: number;
   missileCooldown: number;
   mortarCooldown: number;
   empCooldown: number;
   orbitAngle: number;
+  bladeSpinAngle: number;
   orbitRadius: number;
   orbSize: number;
   ranks: UpgradeRanks;
+  evolutions: EvolutionsState;
   invulnTimer: number;
   walkPhase: number;
   muzzleFlashTimer: number;
@@ -185,16 +226,91 @@ export interface UpgradeOption {
   id: UpgradeId;
   title: string;
   effect: string;
-  category: 'Weapon' | 'Passive' | 'Supply';
+  category: 'Weapon' | 'Passive' | 'Evolution' | 'Supply';
   accentColor: string;
   currentRank: number;
   nextRank: number;
   maxRank: number;
+  isEvolution?: boolean;
+}
+
+export interface RunMedalReward {
+  combatMedals: number;
+  survivalMedals: number;
+  victoryBonus: number;
+  medalGainMultiplier: number;
+  modeMultiplier: number;
+  totalEarned: number;
+}
+
+export interface RunCompletePayload {
+  reward: RunMedalReward;
+  modeId: GameModeId;
+  characterId: CharacterId;
+  themeId: ThemeId;
+  timeSurvivedSec: number;
+  kills: number;
+  victory: boolean;
+  highestWeaponName: string;
+  highestWeaponLevel: number;
+  highestWeaponEvolved: boolean;
+}
+
+export type MapEventType = 'signal_relay' | 'supply_convoy' | 'danger_airstrike';
+
+export interface AirstrikeCircle {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  fuse: number;
+  maxFuse: number;
+}
+
+export interface ActiveMapEvent {
+  active: boolean;
+  type: MapEventType;
+  label: string;
+  accentColor: string;
+  targetX: number;
+  targetY: number;
+  relayRadius: number;
+  relayProgress: number;
+  relayTimeLeft: number;
+  relaySwarmTimer: number;
+  playerInsideRelay: boolean;
+  convoyStartX: number;
+  convoyStartY: number;
+  convoyEndX: number;
+  convoyEndY: number;
+  convoyX: number;
+  convoyY: number;
+  convoyAngle: number;
+  convoySpeed: number;
+  convoyRadius: number;
+  convoyHp: number;
+  convoyMaxHp: number;
+  convoyHitFlash: number;
+  convoyOrbHitTimer: number;
+  convoySmokeTimer: number;
+  airstrikeWavesLeft: number;
+  airstrikeWaveTimer: number;
+  airstrikeCircles: AirstrikeCircle[];
+}
+
+export interface HudEventSummary {
+  type: MapEventType;
+  label: string;
+  accentColor: string;
+  detail: string;
 }
 
 export interface HudSnapshot {
   gameState: GameState;
+  modeId: GameModeId;
+  gameSpeed: 1 | 2;
   characterId: CharacterId;
+  themeId: ThemeId;
   timeRemainingSec: number;
   timeSurvivedSec: number;
   hp: number;
@@ -204,5 +320,10 @@ export interface HudSnapshot {
   level: number;
   kills: number;
   gemsCollected: number;
+  highestWeaponName: string;
+  highestWeaponLevel: number;
+  highestWeaponEvolved: boolean;
   upgradeChoices: UpgradeOption[];
+  lastRunMedals: RunMedalReward | null;
+  activeEvent: HudEventSummary | null;
 }

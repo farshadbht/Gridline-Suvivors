@@ -1,0 +1,161 @@
+import { Trophy } from 'lucide-react';
+import { CHARACTERS } from '../config/characters';
+import { GAME_MODES } from '../config/modes';
+import { THEMES } from '../config/themes';
+import { BattleRecord, formatRunDuration } from '../game/records';
+import { CharacterIcon } from './CharacterIcon';
+
+interface BattleRecordsModalProps {
+  records: BattleRecord[];
+  endlessBestSec: number;
+  onClose: () => void;
+}
+
+export function BattleRecordsModal({
+  records,
+  endlessBestSec,
+  onClose,
+}: BattleRecordsModalProps) {
+  return (
+    <div
+      className="absolute inset-0 z-30 flex items-center justify-center p-2.5 sm:p-5 bg-slate-950/75"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="records-heading"
+    >
+      <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-2xl bg-slate-900 border-2 border-slate-700 p-3.5 sm:p-5 shadow-2xl">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <Trophy className="w-5 h-5 text-amber-400 shrink-0" aria-hidden="true" />
+            <div>
+              <h2
+                id="records-heading"
+                className="text-xl sm:text-2xl font-bold text-slate-50 leading-tight"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                Battle Records
+              </h2>
+              <p className="text-[11px] sm:text-xs text-slate-400">
+                Top 5 personal deployments saved locally
+                {endlessBestSec > 0 ? ` · Endless Best: ${formatRunDuration(endlessBestSec)}` : ''}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[42px] px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
+          >
+            Done
+          </button>
+        </div>
+
+        {records.length === 0 ? (
+          <div className="my-6 rounded-xl bg-slate-950/70 border border-slate-800 p-6 text-center">
+            <p className="text-sm font-semibold text-slate-200">No battle records yet</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Complete a deployment to record your survival time, defeated count, and top gear.
+            </p>
+          </div>
+        ) : (
+          <ol className="mt-3 flex flex-col gap-2">
+            {records.map((rec, index) => {
+              const charCfg = CHARACTERS[rec.characterId];
+              const themeCfg = THEMES[rec.themeId];
+              const modeCfg = GAME_MODES[rec.modeId];
+              const rankBadgeClass =
+                index === 0
+                  ? 'bg-amber-400 text-slate-950 border-slate-950'
+                  : index === 1
+                    ? 'bg-slate-200 text-slate-950 border-slate-950'
+                    : index === 2
+                      ? 'bg-amber-700 text-amber-100 border-slate-950'
+                      : 'bg-slate-800 text-slate-300 border-slate-700';
+
+              const weaponLabel = rec.highestWeaponEvolved
+                ? `${rec.highestWeaponName} · Evolved`
+                : `${rec.highestWeaponName} · Lv ${rec.highestWeaponLevel}`;
+
+              return (
+                <li
+                  key={rec.id}
+                  className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 rounded-xl bg-slate-950/75 border border-slate-800 px-3 py-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`flex items-center justify-center w-7 h-7 rounded-lg font-mono text-xs font-bold border shrink-0 ${rankBadgeClass}`}
+                    >
+                      #{index + 1}
+                    </span>
+
+                    <CharacterIcon id={rec.characterId} className="w-9 h-9 shrink-0" />
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="text-xs sm:text-sm font-bold text-slate-50 truncate"
+                          style={{ fontFamily: 'var(--font-display)' }}
+                        >
+                          {charCfg.name}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wide ${
+                            rec.victory ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {rec.victory ? 'Cleared' : 'Down'}
+                        </span>
+                        <span className="text-[10px] font-mono font-semibold text-slate-400">
+                          {modeCfg.shortLabel}
+                        </span>
+                      </div>
+
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm border border-slate-950 shrink-0"
+                            style={{ backgroundColor: themeCfg.swatchPrimary }}
+                            aria-hidden="true"
+                          />
+                          <span>{themeCfg.name}</span>
+                        </span>
+                        <span className="text-slate-600" aria-hidden="true">
+                          ·
+                        </span>
+                        <span
+                          className={
+                            rec.highestWeaponEvolved
+                              ? 'text-amber-300 font-semibold'
+                              : 'text-sky-300 font-medium'
+                          }
+                        >
+                          {weaponLabel}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 ml-auto shrink-0 text-right">
+                    <div>
+                      <div className="text-[10px] text-slate-400">Time</div>
+                      <div className="font-mono text-xs sm:text-sm font-bold tabular-nums text-slate-100">
+                        {formatRunDuration(rec.timeSurvivedSec)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">Defeated</div>
+                      <div className="font-mono text-xs sm:text-sm font-bold tabular-nums text-amber-400">
+                        {rec.kills}
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}

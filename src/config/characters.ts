@@ -1,0 +1,168 @@
+/**
+ * Modular Character Configuration
+ * ---------------------------------------------------------------------------
+ * How to add a new playable character in ~10 lines:
+ * 1. Add your character key to the `CharacterId` union type below.
+ * 2. Add a new entry to `CHARACTER_CONFIGS` matching `CharacterConfig`:
+ *      my_hero: {
+ *        id: 'my_hero',
+ *        name: 'The Quartermaster',
+ *        weaponName: 'Tactical Mortar Shells',
+ *        startingWeapon: 'mortar_shells',
+ *        statSummary: '+20% Max HP · +15% Area',
+ *        accentColor: '#38BDF8',
+ *        unlockMedals: 0,
+ *        stats: { maxHp: 125, speed: 190, pickupRadius: 88, armorMultiplier: 1.0,
+ *                 cooldownMultiplier: 1.0, projectileSpeedMultiplier: 1.0,
+ *                 areaMultiplier: 1.15, xpMultiplier: 1.0, extraUpgradeChoices: 0 },
+ *      },
+ * 3. Add its vector portrait to `src/components/CharacterIcon.tsx` and
+ *    top-down sprite branch in `src/game/renderer.ts`.
+ */
+
+export type CharacterId =
+  | 'supreme_leader'
+  | 'field_marshal'
+  | 'nuclear_scientist'
+  | 'admiral'
+  | 'logistics_chief';
+
+export type StartingWeaponId =
+  | 'homing_missiles'
+  | 'isotope_orbs'
+  | 'mortar_shells'
+  | 'emp_pulse';
+
+export interface CharacterStatsConfig {
+  maxHp: number;
+  speed: number;
+  pickupRadius: number;
+  /** Lower is stronger: 0.85 = 15% damage reduction */
+  armorMultiplier: number;
+  /** Lower is faster: 0.85 = 15% cooldown reduction */
+  cooldownMultiplier: number;
+  projectileSpeedMultiplier: number;
+  /** Scales AoE blast radii, EMP wave radius, and orb orbit radius */
+  areaMultiplier: number;
+  /** Scales XP gained from gems */
+  xpMultiplier: number;
+  /** Extra Level-Up upgrade cards shown (0 = 3 cards, 1 = 4 cards) */
+  extraUpgradeChoices: number;
+}
+
+export interface CharacterConfig {
+  id: CharacterId;
+  name: string;
+  weaponName: string;
+  startingWeapon: StartingWeaponId;
+  statSummary: string;
+  accentColor: string;
+  /** Lifetime Tactical Medals required to unlock (0 = unlocked from start) */
+  unlockMedals: number;
+  stats: CharacterStatsConfig;
+}
+
+export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
+  supreme_leader: {
+    id: 'supreme_leader',
+    name: 'The Supreme Leader',
+    weaponName: 'Homing Micro-Missiles',
+    startingWeapon: 'homing_missiles',
+    statSummary: 'High Max HP · +20% XP Magnet',
+    accentColor: '#F43F5E',
+    unlockMedals: 0,
+    stats: {
+      maxHp: 140,
+      speed: 185,
+      pickupRadius: 106,
+      armorMultiplier: 1.0,
+      cooldownMultiplier: 1.0,
+      projectileSpeedMultiplier: 1.0,
+      areaMultiplier: 1.0,
+      xpMultiplier: 1.0,
+      extraUpgradeChoices: 0,
+    },
+  },
+  field_marshal: {
+    id: 'field_marshal',
+    name: 'The Field Marshal',
+    weaponName: 'Tactical Mortar Shells',
+    startingWeapon: 'mortar_shells',
+    statSummary: '+15% Armor · +15% Proj. Speed',
+    accentColor: '#F59E0B',
+    unlockMedals: 100,
+    stats: {
+      maxHp: 110,
+      speed: 180,
+      pickupRadius: 88,
+      armorMultiplier: 0.85,
+      cooldownMultiplier: 1.0,
+      projectileSpeedMultiplier: 1.15,
+      areaMultiplier: 1.0,
+      xpMultiplier: 1.0,
+      extraUpgradeChoices: 0,
+    },
+  },
+  nuclear_scientist: {
+    id: 'nuclear_scientist',
+    name: 'The Nuclear Scientist',
+    weaponName: 'Orbiting Isotope Orbs',
+    startingWeapon: 'isotope_orbs',
+    statSummary: '+20% Move Speed · +15% Cooldown',
+    accentColor: '#22C55E',
+    unlockMedals: 250,
+    stats: {
+      maxHp: 100,
+      speed: 222,
+      pickupRadius: 88,
+      armorMultiplier: 1.0,
+      cooldownMultiplier: 0.85,
+      projectileSpeedMultiplier: 1.0,
+      areaMultiplier: 1.0,
+      xpMultiplier: 1.0,
+      extraUpgradeChoices: 0,
+    },
+  },
+  admiral: {
+    id: 'admiral',
+    name: 'The Admiral',
+    weaponName: 'EMP Shockwave Pulse',
+    startingWeapon: 'emp_pulse',
+    statSummary: '+25% Area of Effect Radius',
+    accentColor: '#38BDF8',
+    unlockMedals: 0,
+    stats: {
+      maxHp: 120,
+      speed: 185,
+      pickupRadius: 90,
+      armorMultiplier: 1.0,
+      cooldownMultiplier: 1.0,
+      projectileSpeedMultiplier: 1.0,
+      areaMultiplier: 1.25,
+      xpMultiplier: 1.0,
+      extraUpgradeChoices: 0,
+    },
+  },
+  logistics_chief: {
+    id: 'logistics_chief',
+    name: 'The Logistics Chief',
+    weaponName: 'Homing Micro-Missiles',
+    startingWeapon: 'homing_missiles',
+    statSummary: '+30% XP Gain · +1 Level Choice',
+    accentColor: '#FACC15',
+    unlockMedals: 0,
+    stats: {
+      maxHp: 115,
+      speed: 192,
+      pickupRadius: 92,
+      armorMultiplier: 1.0,
+      cooldownMultiplier: 1.0,
+      projectileSpeedMultiplier: 1.0,
+      areaMultiplier: 1.0,
+      xpMultiplier: 1.3,
+      extraUpgradeChoices: 1,
+    },
+  },
+};
+
+export const CHARACTER_LIST: CharacterConfig[] = Object.values(CHARACTERS);

@@ -135,48 +135,161 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
     );
   }
 
-  // The Nuclear Scientist
+  if (id === 'nuclear_scientist') {
+    // The Nuclear Scientist
+    return (
+      <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+        {/* Oversized lab coat */}
+        <path
+          d="M12 58 L18 33 L46 33 L52 58 Z"
+          fill="#F8FAFC"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Lab coat collar lapels */}
+        <path d="M23 34 L32 45 L41 34" fill="#38BDF8" stroke="#090D16" strokeWidth="2.4" strokeLinejoin="round" />
+
+        {/* Wild spiky white hair */}
+        <path
+          d="M15 24 L10 16 L19 15 L17 6 L26 11 L32 3 L38 11 L47 6 L45 15 L54 16 L49 24 Z"
+          fill="#F1F5F9"
+          stroke="#090D16"
+          strokeWidth="2.8"
+          strokeLinejoin="round"
+        />
+        {/* Head */}
+        <circle cx="32" cy="24" r="12" fill="#FDE68A" stroke="#090D16" strokeWidth="3" />
+
+        {/* Thick glowing green goggles */}
+        <circle cx="25.5" cy="22" r="7" fill="#334155" stroke="#090D16" strokeWidth="2.6" />
+        <circle cx="38.5" cy="22" r="7" fill="#334155" stroke="#090D16" strokeWidth="2.6" />
+        <circle cx="25.5" cy="22" r="4.5" fill="#4ADE80" stroke="#090D16" strokeWidth="1.6" />
+        <circle cx="38.5" cy="22" r="4.5" fill="#4ADE80" stroke="#090D16" strokeWidth="1.6" />
+        {/* Goggle highlights */}
+        <circle cx="24" cy="20.5" r="1.5" fill="#ECFDF5" />
+        <circle cx="37" cy="20.5" r="1.5" fill="#ECFDF5" />
+
+        {/* Excited grin */}
+        <path
+          d="M27 31 Q32 35 37 31"
+          fill="none"
+          stroke="#090D16"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  if (id === 'admiral') {
+    // The Admiral: Oversized captain's hat, rubber ducky sidekick, and giant binoculars
+    return (
+      <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+        {/* Navy admiral coat */}
+        <path
+          d="M14 58 L19 34 L45 34 L50 58 Z"
+          fill="#1E3A8A"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Gold epaulettes */}
+        <rect x="14" y="34" width="9" height="5" rx="2" fill="#FACC15" stroke="#090D16" strokeWidth="2.2" />
+        <rect x="41" y="34" width="9" height="5" rx="2" fill="#FACC15" stroke="#090D16" strokeWidth="2.2" />
+
+        {/* Face */}
+        <circle cx="32" cy="25" r="11.5" fill="#FED7AA" stroke="#090D16" strokeWidth="3" />
+
+        {/* Oversized white & gold captain's hat */}
+        <path
+          d="M9 17 L17 5 L47 5 L55 17 Z"
+          fill="#F8FAFC"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <rect x="14" y="15" width="36" height="4.5" fill="#1E293B" stroke="#090D16" strokeWidth="2" />
+        <circle cx="32" cy="11" r="3.4" fill="#FACC15" stroke="#090D16" strokeWidth="2" />
+        {/* Hat visor */}
+        <path
+          d="M15 19 Q32 24 49 19 L46 22 Q32 26 18 22 Z"
+          fill="#0F172A"
+          stroke="#090D16"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+
+        {/* Giant binoculars */}
+        <rect x="18" y="23" width="11" height="10" rx="3" fill="#334155" stroke="#090D16" strokeWidth="2.5" />
+        <rect x="35" y="23" width="11" height="10" rx="3" fill="#334155" stroke="#090D16" strokeWidth="2.5" />
+        <rect x="29" y="25" width="6" height="4" fill="#1E293B" stroke="#090D16" strokeWidth="2" />
+        <circle cx="23.5" cy="28" r="3.3" fill="#38BDF8" stroke="#090D16" strokeWidth="1.6" />
+        <circle cx="40.5" cy="28" r="3.3" fill="#38BDF8" stroke="#090D16" strokeWidth="1.6" />
+
+        {/* Rubber ducky sidekick perched on left shoulder */}
+        <circle cx="13" cy="49" r="6.5" fill="#FACC15" stroke="#090D16" strokeWidth="2.4" />
+        <circle cx="15" cy="41.5" r="4.8" fill="#FACC15" stroke="#090D16" strokeWidth="2.4" />
+        <path d="M19 41 L24 42.5 L19 44 Z" fill="#F97316" stroke="#090D16" strokeWidth="1.6" strokeLinejoin="round" />
+        <circle cx="16.5" cy="40.5" r="1.2" fill="#090D16" />
+      </svg>
+    );
+  }
+
+  // The Logistics Chief: Clipboards, coffee mug, and cargo vest
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      {/* Oversized lab coat */}
+      {/* Slate long-sleeve shirt */}
       <path
-        d="M12 58 L18 33 L46 33 L52 58 Z"
-        fill="#F8FAFC"
+        d="M12 58 L17 34 L47 34 L52 58 Z"
+        fill="#475569"
         stroke="#090D16"
         strokeWidth="3"
         strokeLinejoin="round"
       />
-      {/* Lab coat collar lapels */}
-      <path d="M23 34 L32 45 L41 34" fill="#38BDF8" stroke="#090D16" strokeWidth="2.4" strokeLinejoin="round" />
-
-      {/* Wild spiky white hair */}
+      {/* Khaki cargo pocket vest */}
       <path
-        d="M15 24 L10 16 L19 15 L17 6 L26 11 L32 3 L38 11 L47 6 L45 15 L54 16 L49 24 Z"
-        fill="#F1F5F9"
+        d="M18 58 L21 34 L43 34 L46 58 Z"
+        fill="#D97706"
         stroke="#090D16"
         strokeWidth="2.8"
         strokeLinejoin="round"
       />
-      {/* Head */}
-      <circle cx="32" cy="24" r="12" fill="#FDE68A" stroke="#090D16" strokeWidth="3" />
+      <rect x="21" y="44" width="8" height="8" rx="1.5" fill="#F59E0B" stroke="#090D16" strokeWidth="2" />
+      <rect x="35" y="44" width="8" height="8" rx="1.5" fill="#F59E0B" stroke="#090D16" strokeWidth="2" />
 
-      {/* Thick glowing green goggles */}
-      <circle cx="25.5" cy="22" r="7" fill="#334155" stroke="#090D16" strokeWidth="2.6" />
-      <circle cx="38.5" cy="22" r="7" fill="#334155" stroke="#090D16" strokeWidth="2.6" />
-      <circle cx="25.5" cy="22" r="4.5" fill="#4ADE80" stroke="#090D16" strokeWidth="1.6" />
-      <circle cx="38.5" cy="22" r="4.5" fill="#4ADE80" stroke="#090D16" strokeWidth="1.6" />
-      {/* Goggle highlights */}
-      <circle cx="24" cy="20.5" r="1.5" fill="#ECFDF5" />
-      <circle cx="37" cy="20.5" r="1.5" fill="#ECFDF5" />
-
-      {/* Excited grin */}
+      {/* Head & visor cap */}
+      <circle cx="32" cy="24" r="11.5" fill="#FDE68A" stroke="#090D16" strokeWidth="3" />
       <path
-        d="M27 31 Q32 35 37 31"
-        fill="none"
+        d="M19 18 Q32 8 45 18 Z"
+        fill="#0EA5E9"
         stroke="#090D16"
-        strokeWidth="2.4"
-        strokeLinecap="round"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
       />
+      <path
+        d="M21 18 L48 18 L45 21 L21 21 Z"
+        fill="#0284C7"
+        stroke="#090D16"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      {/* Friendly eyes & smile */}
+      <circle cx="28" cy="24.5" r="1.7" fill="#090D16" />
+      <circle cx="36" cy="24.5" r="1.7" fill="#090D16" />
+      <path d="M27.5 29 Q32 32.5 36.5 29" fill="none" stroke="#090D16" strokeWidth="2.2" strokeLinecap="round" />
+
+      {/* Steaming coffee mug (left hand) */}
+      <path d="M12 43 Q15 40 12 37 M16 42 Q18 39 16 36" fill="none" stroke="#E2E8F0" strokeWidth="2" strokeLinecap="round" />
+      <rect x="7" y="44" width="11" height="11" rx="2" fill="#F8FAFC" stroke="#090D16" strokeWidth="2.5" />
+      <path d="M7 47 H4 V52 H7" fill="none" stroke="#090D16" strokeWidth="2.2" strokeLinejoin="round" />
+
+      {/* Clipboard with checklist (right hand) */}
+      <rect x="44" y="38" width="14" height="18" rx="2" fill="#B45309" stroke="#090D16" strokeWidth="2.5" />
+      <rect x="46.5" y="41" width="9" height="12" fill="#F8FAFC" />
+      <rect x="48.5" y="36" width="5" height="4" rx="1" fill="#94A3B8" stroke="#090D16" strokeWidth="1.8" />
+      <line x1="48" y1="45" x2="54" y2="45" stroke="#0EA5E9" strokeWidth="1.8" />
+      <line x1="48" y1="49" x2="54" y2="49" stroke="#0EA5E9" strokeWidth="1.8" />
     </svg>
   );
 }

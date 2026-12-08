@@ -6,10 +6,51 @@ interface UpgradeIconProps {
 }
 
 /**
- * Purely arcade-style, bold-outlined cartoon icons for Level-Up upgrade cards.
+ * Purely arcade-style, bold-outlined cartoon icons for Level-Up and Evolution cards.
  */
 export function UpgradeIcon({ id, className = 'w-9 h-9' }: UpgradeIconProps) {
   switch (id) {
+    case 'swarm_barrage':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <g transform="rotate(-40 24 24)">
+            <rect x="8" y="9" width="16" height="7" rx="3" fill="#FACC15" stroke="#090D16" strokeWidth="2.4" />
+            <path d="M23 9 L30 12.5 L23 16 Z" fill="#EF4444" stroke="#090D16" strokeWidth="2.2" />
+            <rect x="15" y="20" width="18" height="8" rx="3.5" fill="#FEF08A" stroke="#090D16" strokeWidth="2.5" />
+            <path d="M32 20 L40 24 L32 28 Z" fill="#EF4444" stroke="#090D16" strokeWidth="2.3" />
+            <rect x="10" y="32" width="16" height="7" rx="3" fill="#FACC15" stroke="#090D16" strokeWidth="2.4" />
+            <path d="M25 32 L32 35.5 L25 39 Z" fill="#EF4444" stroke="#090D16" strokeWidth="2.2" />
+          </g>
+        </svg>
+      );
+
+    case 'plasma_sawblades':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="18" fill="#38BDF8" fillOpacity="0.2" />
+          <path
+            d="M24 5 L28 13 L37 10 L34 19 L43 24 L34 29 L37 38 L28 35 L24 43 L20 35 L11 38 L14 29 L5 24 L14 19 L11 10 L20 13 Z"
+            fill="#FACC15"
+            stroke="#090D16"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          <circle cx="24" cy="24" r="7" fill="#38BDF8" stroke="#090D16" strokeWidth="2.4" />
+          <circle cx="24" cy="24" r="3" fill="#FEF08A" />
+        </svg>
+      );
+
+    case 'carpet_bombing':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <ellipse cx="24" cy="36" rx="18" ry="6" fill="#F97316" stroke="#090D16" strokeWidth="2.2" />
+          <ellipse cx="24" cy="35" rx="11" ry="3.5" fill="#FACC15" />
+          <circle cx="15" cy="18" r="6" fill="#FACC15" stroke="#090D16" strokeWidth="2.4" />
+          <circle cx="25" cy="12" r="6.5" fill="#FEF08A" stroke="#090D16" strokeWidth="2.4" />
+          <circle cx="34" cy="20" r="6" fill="#FACC15" stroke="#090D16" strokeWidth="2.4" />
+        </svg>
+      );
+
     case 'homing_missiles':
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
@@ -133,7 +174,6 @@ export function UpgradeIcon({ id, className = 'w-9 h-9' }: UpgradeIconProps) {
       );
 
     default:
-      // reactive_plating & supply_drop
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
           <path
