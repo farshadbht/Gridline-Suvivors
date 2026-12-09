@@ -186,6 +186,8 @@ export const enum PickupKind {
   SUPER_MAGNET = 1,
   TACTICAL_NUKE = 2,
   BOSS_DROP = 3,
+  OVERCLOCK_SURGE = 4,
+  BONUS_MEDAL = 5,
 }
 
 export interface Enemy {
@@ -397,10 +399,12 @@ export interface PlayerState {
   ranks: UpgradeRanks;
   evolutions: EvolutionsState;
   invulnTimer: number;
+  overclockTimer: number;
   walkPhase: number;
   muzzleFlashTimer: number;
   kills: number;
   gemsCollected: number;
+  bonusMedals: number;
 }
 
 export interface JoystickState {
@@ -447,6 +451,7 @@ export interface RunMedalReward {
   threatBonusPct: number;
   threatMultiplier: number;
   doctrineBonusPct?: number;
+  bonusMedals?: number;
   totalEarned: number;
 }
 
@@ -569,4 +574,6 @@ export interface HudSnapshot {
   activeEvent: HudEventSummary | null;
   ultimateName: string | null;
   ultimateChargePct: number;
+  overclockSec: number;
+  bonusMedals: number;
 }

@@ -71,6 +71,7 @@ import {
   isPointInArcticIce,
   isPointInDesertSand,
   resolveUrbanBlockCollision,
+  resolveUrbanBlockEnemyCollision,
 } from './zoneHazards';
 import {
   applyUpgradeToPlayer,
@@ -121,6 +122,7 @@ export class SurvivalEngine {
   private shieldBearerTimer = 9.0;
   private flankerRaiderTimer = 7.5;
   private crateTimer = CRATE_INTERVAL_SEC;
+  private fieldPickupTimer = 18;
   private eventTimer = MAP_EVENT_INTERVAL_SEC;
   private eventDeck: MapEventType[] = ['signal_relay', 'supply_convoy', 'danger_airstrike'];
   private eventDeckIdx = 0;
@@ -157,6 +159,7 @@ export class SurvivalEngine {
   private readonly fireZones: ObjectPool<FireZone>;
   private readonly mapEvent: ActiveMapEvent;
   private readonly zoneHazard: ZoneHazardState;
+  private readonly relayPosScratch = { x: 0, y: 0 };
 
   private readonly enemyUids: Int32Array;
   private readonly missileHits: Int32Array;
@@ -206,6 +209,8 @@ export class SurvivalEngine {
   private lastHudKills = -1;
   private lastHudEventKey = '';
   private lastHudUltimatePct = -1;
+  private lastHudOverclockSec = 0;
+  private lastHudBonusMedals = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -346,10 +351,12 @@ export class SurvivalEngine {
         autonomous_bastion: false,
       },
       invulnTimer: 0,
+      overclockTimer: 0,
       walkPhase: 0,
       muzzleFlashTimer: 0,
       kills: 0,
       gemsCollected: 0,
+      bonusMedals: 0,
     };
   }
 
@@ -491,6 +498,7 @@ export class SurvivalEngine {
     this.shieldBearerTimer = 8.0;
     this.flankerRaiderTimer = 6.5;
     this.crateTimer = CRATE_INTERVAL_SEC;
+    this.fieldPickupTimer = 18;
     this.eventTimer = MAP_EVENT_INTERVAL_SEC;
     this.resetEventDeck();
     this.clearMapEvent();
@@ -654,6 +662,7 @@ export class SurvivalEngine {
     this.elapsedSec = 0;
     this.gameSpeed = 1;
     this.timeRemaining = GAME_MODES[this.modeId].durationSec ?? 0;
+    this.fieldPickupTimer = 18;
     this.eventTimer = MAP_EVENT_INTERVAL_SEC;
     this.clearMapEvent();
     this.resetZoneHazard();
@@ -845,6 +854,9 @@ export class SurvivalEngine {
         const angle = p.aimAngle + (k / ringCount) * Math.PI * 2;
         t.x = p.x + Math.cos(angle) * dropRadius;
         t.y = p.y + Math.sin(angle) * dropRadius;
+        if (this.theme.zoneMechanic === 'urban_blocks') {
+          resolveUrbanBlockCollision(t, 16);
+        }
         t.aimAngle = angle;
         t.maxLife = 8.5 * p.turretDurationMultiplier;
         t.life = t.maxLife;
@@ -1089,7 +1101,7 @@ export class SurvivalEngine {
     let shakeX = 0;
     let shakeY = 0;
     if (this.shakeTimer > 0 && this.gameState === 'PLAYING') {
-      const mag = this.shakeIntensity * (this.shakeTimer / 0.38);
+      const mag = this.shakeIntensity * Math.min(1, this.shakeTimer / 0.22);
       shakeX = (Math.random() - 0.5) * 2 * mag;
       shakeY = (Math.random() - 0.5) * 2 * mag;
     }
@@ -1173,8 +1185,13 @@ export class SurvivalEngine {
       moveY /= mag;
     }
 
-    const targetVx = moveX * p.speed;
-    const targetVy = moveY * p.speed;
+    if (p.overclockTimer > 0) {
+      p.overclockTimer = Math.max(0, p.overclockTimer - dt);
+    }
+    const overclockActive = p.overclockTimer > 0;
+    const activeMoveSpeed = overclockActive ? p.speed * 1.2 : p.speed;
+    const targetVx = moveX * activeMoveSpeed;
+    const targetVy = moveY * activeMoveSpeed;
     const mechanic = this.theme.zoneMechanic;
     this.zoneHazard.playerOnIce = mechanic === 'arctic_ice' && isPointInArcticIce(p.x, p.y);
     this.zoneHazard.playerInSand = mechanic === 'desert_gust' && isPointInDesertSand(p.x, p.y);
@@ -1212,7 +1229,10 @@ export class SurvivalEngine {
     }
 
     if (mag > 0.05) {
-      p.walkPhase += dt * 13;
+      p.walkPhase += dt * (overclockActive ? 16 : 13);
+      if (overclockActive && !this.lowFpsMode && Math.random() < 0.3) {
+        this.spawnHitSparks(p.x - moveX * p.radius * 0.7, p.y - moveY * p.radius * 0.7, '#22D3EE', 1);
+      }
     }
 
     this.camX = p.x;
@@ -1224,7 +1244,7 @@ export class SurvivalEngine {
       p.ultimateCharge = Math.min(1, p.ultimateCharge + dt / Math.max(1, p.ultimateCooldownSec));
     }
 
-    // Wave Director, 35s Tactical Supply Crates, & 90s Dynamic Map Events
+    // Wave Director, 35s Tactical Supply Crates, Low-Frequency Field Pickups & 90s Map Events
     this.updateWaveDirector(dt);
 
     this.crateTimer -= dt;
@@ -1232,6 +1252,8 @@ export class SurvivalEngine {
       this.crateTimer = CRATE_INTERVAL_SEC;
       this.spawnSupplyCrate();
     }
+
+    this.updateFieldPickups(dt);
 
     this.eventTimer -= dt;
     if (this.eventTimer <= 0) {
@@ -1265,9 +1287,11 @@ export class SurvivalEngine {
       p.aimAngle = Math.atan2(moveY, moveX);
     }
 
+    const weaponDt = overclockActive ? dt * 1.38 : dt;
+
     // 1. Homing Micro-Missiles / Evolved Swarm Barrage
     if (p.ranks.homing_missiles > 0) {
-      p.missileCooldown -= dt;
+      p.missileCooldown -= weaponDt;
       if (
         p.missileCooldown <= 0 &&
         (nearestIdx !== -1 || convoyTargetActive || nearestCrateIdx !== -1)
@@ -1284,7 +1308,7 @@ export class SurvivalEngine {
     if (p.ranks.isotope_orbs > 0) {
       const evolved = p.evolutions.plasma_sawblades;
       const stats = getOrbStats(p.ranks.isotope_orbs, evolved);
-      p.orbitAngle += stats.spinSpeed * dt;
+      p.orbitAngle += stats.spinSpeed * (overclockActive ? 1.32 : 1) * dt;
       if (evolved) {
         p.bladeSpinAngle += 14 * dt;
       }
@@ -1294,7 +1318,7 @@ export class SurvivalEngine {
 
     // 3. Tactical Mortar Shells / Evolved Carpet Bombing
     if (p.ranks.mortar_shells > 0) {
-      p.mortarCooldown -= dt;
+      p.mortarCooldown -= weaponDt;
       if (p.mortarCooldown <= 0) {
         const evolved = p.evolutions.carpet_bombing;
         const stats = getMortarStats(p.ranks.mortar_shells, evolved);
@@ -1309,7 +1333,7 @@ export class SurvivalEngine {
     if (p.ranks.emp_pulse > 0) {
       const evolved = p.evolutions.ion_storm;
       const stats = getEmpStats(p.ranks.emp_pulse, evolved);
-      p.empCooldown -= dt;
+      p.empCooldown -= weaponDt;
       if (p.empCooldown <= 0) {
         const dmg = Math.round(stats.damage * p.damageMultiplier);
         const radius = Math.round(stats.radius * p.areaMultiplier);
@@ -1317,7 +1341,7 @@ export class SurvivalEngine {
         p.empCooldown = stats.interval * p.cooldownMultiplier;
       }
       if (evolved) {
-        p.ionArcCooldown -= dt;
+        p.ionArcCooldown -= weaponDt;
         if (p.ionArcCooldown <= 0) {
           const arcDmg = Math.round(stats.chainDamage * p.damageMultiplier);
           this.triggerIonChainLightning(
@@ -1332,7 +1356,7 @@ export class SurvivalEngine {
 
     // 5. Ricochet Gauss Slug / Evolved Railgun Lance
     if (p.ranks.gauss_slug > 0) {
-      p.gaussCooldown -= dt;
+      p.gaussCooldown -= weaponDt;
       if (
         p.gaussCooldown <= 0 &&
         (nearestIdx !== -1 || convoyTargetActive || nearestCrateIdx !== -1)
@@ -1355,7 +1379,7 @@ export class SurvivalEngine {
 
     // 6. Deployable Sentry Turret / Evolved Autonomous Bastion
     if (p.ranks.sentry_turret > 0) {
-      p.turretCooldown -= dt;
+      p.turretCooldown -= weaponDt;
       if (p.turretCooldown <= 0) {
         const evolved = p.evolutions.autonomous_bastion;
         const stats = getTurretStats(p.ranks.sentry_turret, evolved);
@@ -1512,8 +1536,9 @@ export class SurvivalEngine {
       return;
     }
 
-    // Endless Mode: Boss every 4:00 (240s) + continuous per-minute wave pressure scaling
-    const mins = Math.floor(elapsed / 60);
+    // Endless Mode: Boss every 4:00 (240s) + continuous wave pressure scaling
+    const minsFloat = elapsed / 60;
+    const wholeMins = Math.floor(minsFloat);
 
     while (elapsed >= this.nextEndlessBossSec) {
       const tier = this.nextEndlessBossSec >= 480 ? 2 : 1;
@@ -1524,16 +1549,16 @@ export class SurvivalEngine {
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = Math.max(0.72, 2.35 - mins * 0.14);
-      const groupSize = Math.min(7, 3 + Math.floor(mins / 2));
+      this.spawnTimer = Math.max(0.72, 2.35 - minsFloat * 0.14);
+      const groupSize = Math.min(7, 3 + Math.floor(wholeMins / 2));
       this.spawnTrooperGroup(this.applySwarmCount(groupSize));
     }
 
     if (elapsed >= 60) {
       this.droneTimer -= dt;
       if (this.droneTimer <= 0) {
-        this.droneTimer = Math.max(1.4, 4.2 - mins * 0.22);
-        const lineCount = Math.min(6, 3 + Math.floor(Math.max(0, mins - 1) / 2));
+        this.droneTimer = Math.max(1.4, 4.2 - minsFloat * 0.22);
+        const lineCount = Math.min(6, 3 + Math.floor(Math.max(0, wholeMins - 1) / 2));
         this.spawnDroneDiagonalSquad(this.applySwarmCount(lineCount));
       }
     }
@@ -1541,8 +1566,8 @@ export class SurvivalEngine {
     if (elapsed >= 120) {
       this.juggTimer -= dt;
       if (this.juggTimer <= 0) {
-        this.juggTimer = Math.max(2.2, 6.8 - mins * 0.35);
-        const baseCount = Math.min(3, 1 + Math.floor(Math.max(0, mins - 2) / 3));
+        this.juggTimer = Math.max(2.2, 6.8 - minsFloat * 0.35);
+        const baseCount = Math.min(3, 1 + Math.floor(Math.max(0, wholeMins - 2) / 3));
         const count = this.applySwarmCount(baseCount);
         for (let i = 0; i < count; i++) {
           this.spawnJuggernaut();
@@ -1620,15 +1645,15 @@ export class SurvivalEngine {
     }
 
     if (this.modeId === 'operation') {
-      // Three 5-minute phases (0-5m, 5-10m, 10-15m)
-      const phaseIndex = Math.min(2, Math.floor(elapsed / 300));
+      // Three 5-minute phases (0-5m, 5-10m, 10-15m) with smooth continuous ramp
+      const phaseRamp = Math.min(2, elapsed / 300);
       const progress = Math.min(1, elapsed / 900);
       return {
-        trooperHp: (1 + progress * 2.8 + phaseIndex * 0.25) * hpMult,
-        droneHp: (1 + progress * 2.3 + phaseIndex * 0.2) * hpMult,
-        juggHp: (1 + progress * 3.0 + phaseIndex * 0.3) * hpMult,
-        shieldHp: (1 + progress * 3.1 + phaseIndex * 0.32) * hpMult,
-        flankerHp: (1 + progress * 2.5 + phaseIndex * 0.24) * hpMult,
+        trooperHp: (1 + progress * 2.8 + phaseRamp * 0.25) * hpMult,
+        droneHp: (1 + progress * 2.3 + phaseRamp * 0.2) * hpMult,
+        juggHp: (1 + progress * 3.0 + phaseRamp * 0.3) * hpMult,
+        shieldHp: (1 + progress * 3.1 + phaseRamp * 0.32) * hpMult,
+        flankerHp: (1 + progress * 2.5 + phaseRamp * 0.24) * hpMult,
         trooperSpeed: Math.round((82 + Math.min(34, elapsed * 0.038)) * speedMult),
         droneSpeed: Math.round((178 + Math.min(54, elapsed * 0.06)) * speedMult),
         juggSpeed: Math.round((62 + Math.min(22, elapsed * 0.025)) * speedMult),
@@ -1637,8 +1662,8 @@ export class SurvivalEngine {
       };
     }
 
-    // Endless Mode: continuous HP & speed scaling every minute
-    const mins = Math.floor(elapsed / 60);
+    // Endless Mode: smooth continuous HP & speed scaling
+    const mins = elapsed / 60;
     const hpScale = 1 + mins * 0.32 + Math.max(0, mins - 5) * 0.12;
     const speedScale = Math.min(2.15, 1 + mins * 0.055) * speedMult;
     return {
@@ -1982,6 +2007,48 @@ export class SurvivalEngine {
     }
   }
 
+  private updateFieldPickups(dt: number): void {
+    this.fieldPickupTimer -= dt;
+    if (this.fieldPickupTimer > 0) return;
+
+    if (this.lowFpsMode) {
+      this.fieldPickupTimer = 42 + Math.random() * 10;
+      if (this.pickups.activeCount >= 4) return;
+    } else {
+      this.fieldPickupTimer = 22 + Math.random() * 7;
+      if (this.pickups.activeCount >= 8) return;
+    }
+
+    this.spawnFieldPickup();
+  }
+
+  private spawnFieldPickup(): void {
+    const pk = this.pickups.acquire();
+    if (!pk) return;
+
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 230 + Math.random() * 150;
+    pk.x = this.player.x + Math.cos(angle) * dist;
+    pk.y = this.player.y + Math.sin(angle) * dist;
+    pk.radius = 13.5;
+    pk.bobPhase = Math.random() * Math.PI * 2;
+
+    const roll = Math.random();
+    if (roll < 0.28) {
+      pk.kind = PickupKind.MEDKIT;
+    } else if (roll < 0.52) {
+      pk.kind = PickupKind.SUPER_MAGNET;
+    } else if (roll < 0.78) {
+      pk.kind = PickupKind.OVERCLOCK_SURGE;
+    } else {
+      pk.kind = PickupKind.BONUS_MEDAL;
+    }
+
+    if (this.theme.zoneMechanic === 'urban_blocks') {
+      resolveUrbanBlockCollision(pk, pk.radius + 3);
+    }
+  }
+
   private createInitialMapEvent(): ActiveMapEvent {
     const circles: AirstrikeCircle[] = [];
     for (let i = 0; i < 12; i++) {
@@ -2078,6 +2145,13 @@ export class SurvivalEngine {
     ev.accentColor = '#38BDF8';
     ev.targetX = this.player.x + Math.cos(angle) * dist;
     ev.targetY = this.player.y + Math.sin(angle) * dist;
+    if (this.theme.zoneMechanic === 'urban_blocks') {
+      this.relayPosScratch.x = ev.targetX;
+      this.relayPosScratch.y = ev.targetY;
+      resolveUrbanBlockCollision(this.relayPosScratch, 24);
+      ev.targetX = this.relayPosScratch.x;
+      ev.targetY = this.relayPosScratch.y;
+    }
     ev.relayRadius = 86;
     ev.relayProgress = 0;
     ev.relayTimeLeft = 45;
@@ -2699,6 +2773,14 @@ export class SurvivalEngine {
       this.spawnBeamSegment(srcX, srcY, tx, ty, BeamKind.LIGHTNING, 0.16, 3.2, 0, '#38BDF8');
       this.spawnHitSparks(tx, ty, '#7DD3FC', 4);
 
+      if (target.kind !== EnemyKind.BOSS_JET) {
+        const kdx = tx - srcX;
+        const kdy = ty - srcY;
+        const kd = Math.hypot(kdx, kdy) || 1;
+        target.x += (kdx / kd) * 6;
+        target.y += (kdy / kd) * 6;
+      }
+
       const dmg = this.rollCritDamage(damage);
       this.damageEnemyAt(bestIdx, dmg, this.lastCritHit ? '#FACC15' : '#7DD3FC');
       if (bestIdx < this.enemies.activeCount && this.enemies.items[bestIdx] === target) {
@@ -3148,6 +3230,8 @@ export class SurvivalEngine {
   private triggerEmpPulse(radius: number, damage: number, stunDuration: number): void {
     const p = this.player;
     this.spawnEmpRing(p.x, p.y, radius);
+    this.shakeTimer = Math.max(this.shakeTimer, 0.11);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 2.4);
     soundEngine.playEmpPulse();
 
     for (let j = this.enemies.activeCount - 1; j >= 0; j--) {
@@ -3155,7 +3239,13 @@ export class SurvivalEngine {
       const dx = e.x - p.x;
       const dy = e.y - p.y;
       const hitR = radius + e.radius;
-      if (dx * dx + dy * dy <= hitR * hitR) {
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= hitR * hitR) {
+        if (e.kind !== EnemyKind.BOSS_JET) {
+          const d = Math.sqrt(dSq) || 1;
+          e.x += (dx / d) * 16;
+          e.y += (dy / d) * 16;
+        }
         const dmg = this.rollCritDamage(damage);
         this.damageEnemyAt(j, dmg, this.lastCritHit ? '#FACC15' : '#38BDF8');
         if (j < this.enemies.activeCount && this.enemies.items[j] === e) {
@@ -3277,17 +3367,24 @@ export class SurvivalEngine {
 
       const pk = this.pickups.acquire();
       if (pk) {
-        const roll = Math.floor(Math.random() * 3);
+        const roll = Math.random();
         pk.x = cx;
         pk.y = cy;
         pk.radius = 14;
         pk.kind =
-          roll === 0
+          roll < 0.28
             ? PickupKind.MEDKIT
-            : roll === 1
+            : roll < 0.54
               ? PickupKind.SUPER_MAGNET
-              : PickupKind.TACTICAL_NUKE;
+              : roll < 0.74
+                ? PickupKind.OVERCLOCK_SURGE
+                : roll < 0.9
+                  ? PickupKind.BONUS_MEDAL
+                  : PickupKind.TACTICAL_NUKE;
         pk.bobPhase = 0;
+        if (this.theme.zoneMechanic === 'urban_blocks') {
+          resolveUrbanBlockCollision(pk, pk.radius + 2);
+        }
       }
 
       this.crates.release(index);
@@ -3322,6 +3419,15 @@ export class SurvivalEngine {
   }
 
   private updateMissiles(dt: number): void {
+    const sandWindActive =
+      this.theme.zoneMechanic === 'desert_gust' && this.zoneHazard.phase === 'active';
+    const windDriftVx = sandWindActive
+      ? this.zoneHazard.dirX * 30 * this.zoneHazard.strength
+      : 0;
+    const windDriftVy = sandWindActive
+      ? this.zoneHazard.dirY * 30 * this.zoneHazard.strength
+      : 0;
+
     for (let i = this.missiles.activeCount - 1; i >= 0; i--) {
       const m = this.missiles.items[i];
       m.prevX = m.x;
@@ -3329,6 +3435,10 @@ export class SurvivalEngine {
 
       if (m.kind === MissileKind.MORTAR) {
         m.life -= dt;
+        if (sandWindActive) {
+          m.targetX += windDriftVx * 0.45 * dt;
+          m.targetY += windDriftVy * 0.45 * dt;
+        }
         const progress = Math.min(1, 1 - m.life / m.maxLife);
         m.arcProgress = progress;
         const groundX = m.startX + (m.targetX - m.startX) * progress;
@@ -3394,8 +3504,15 @@ export class SurvivalEngine {
         }
       }
 
-      m.x += m.vx * dt;
-      m.y += m.vy * dt;
+      if (sandWindActive) {
+        const windScale =
+          m.kind === MissileKind.GAUSS_SLUG || m.kind === MissileKind.RAILGUN_LANCE ? 0.4 : 1;
+        m.x += (m.vx + windDriftVx * windScale) * dt;
+        m.y += (m.vy + windDriftVy * windScale) * dt;
+      } else {
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+      }
       m.life -= dt;
 
       if (m.kind === MissileKind.RAILGUN_LANCE) {
@@ -3490,6 +3607,11 @@ export class SurvivalEngine {
             soundEngine.playOrbZap();
           } else if (m.kind === MissileKind.HOMING || m.kind === MissileKind.TURRET_ROCKET) {
             soundEngine.playExplosion(false);
+            if (m.kind === MissileKind.TURRET_ROCKET || m.isEvolved) {
+              soundEngine.vibrateImpact(false);
+            }
+          } else if (m.kind === MissileKind.RAILGUN_LANCE) {
+            soundEngine.vibrateImpact(false);
           }
 
           let dmg = this.rollCritDamage(m.damage);
@@ -3633,8 +3755,11 @@ export class SurvivalEngine {
     leavesFireZone: boolean
   ): void {
     this.spawnRing(bx, by, leavesFireZone ? '#F97316' : this.theme.explosions.mortarRing, radius);
-    this.spawnHitSparks(bx, by, this.theme.explosions.mortarCore, 10);
+    this.spawnHitSparks(bx, by, this.theme.explosions.mortarCore, this.lowFpsMode ? 5 : 10);
+    this.shakeTimer = Math.max(this.shakeTimer, leavesFireZone ? 0.13 : 0.085);
+    this.shakeIntensity = Math.max(this.shakeIntensity, leavesFireZone ? 3.2 : 1.9);
     soundEngine.playExplosion(false);
+    soundEngine.vibrateImpact(leavesFireZone);
 
     if (leavesFireZone) {
       const fz = this.fireZones.acquire();
@@ -3744,15 +3869,37 @@ export class SurvivalEngine {
           const healAmt = Math.round(p.maxHp * 0.35);
           p.hp = Math.min(p.maxHp, p.hp + healAmt);
           this.spawnRing(p.x, p.y, '#10B981', 48);
-          this.spawnHitSparks(p.x, p.y, '#4ADE80', 10);
+          if (!this.lowFpsMode) {
+            this.spawnHitSparks(p.x, p.y, '#4ADE80', 10);
+          }
           soundEngine.playSupplyPickup(false);
         } else if (kind === PickupKind.SUPER_MAGNET) {
           for (let gIdx = 0; gIdx < this.gems.activeCount; gIdx++) {
             this.gems.items[gIdx].magnetized = true;
           }
           this.spawnRing(p.x, p.y, '#38BDF8', 85);
-          this.spawnHitSparks(p.x, p.y, '#38BDF8', 12);
+          if (!this.lowFpsMode) {
+            this.spawnHitSparks(p.x, p.y, '#38BDF8', 12);
+          }
           soundEngine.playSupplyPickup(false);
+        } else if (kind === PickupKind.OVERCLOCK_SURGE) {
+          p.overclockTimer = Math.max(p.overclockTimer, 8.0);
+          this.shakeTimer = Math.max(this.shakeTimer, 0.1);
+          this.shakeIntensity = Math.max(this.shakeIntensity, 2.2);
+          this.spawnRing(p.x, p.y, '#22D3EE', 58);
+          if (!this.lowFpsMode) {
+            this.spawnHitSparks(p.x, p.y, '#FACC15', 10);
+          }
+          soundEngine.playOverclockPickup();
+          this.emitHud(true);
+        } else if (kind === PickupKind.BONUS_MEDAL) {
+          p.bonusMedals += 5;
+          this.spawnRing(p.x, p.y, '#FACC15', 52);
+          if (!this.lowFpsMode) {
+            this.spawnHitSparks(p.x, p.y, '#FDE047', 10);
+          }
+          soundEngine.playBonusMedalPickup();
+          this.emitHud(true);
         } else if (kind === PickupKind.TACTICAL_NUKE) {
           this.nukeFlashTimer = 0.38;
           this.shakeTimer = 0.32;
@@ -3838,6 +3985,9 @@ export class SurvivalEngine {
         pk.radius = 15;
         pk.kind = PickupKind.BOSS_DROP;
         pk.bobPhase = 0;
+        if (this.theme.zoneMechanic === 'urban_blocks') {
+          resolveUrbanBlockCollision(pk, pk.radius + 2);
+        }
       }
     } else {
       const burstColor =
@@ -3858,12 +4008,14 @@ export class SurvivalEngine {
             ? 9
             : 7;
       this.spawnHitSparks(ex, ey, burstColor, sparkCount);
-      if (kind === EnemyKind.SHIELD_BEARER) {
-        this.spawnRing(ex, ey, '#38BDF8', 42);
-      } else if (kind === EnemyKind.FLANKER_RAIDER) {
-        this.spawnRing(ex, ey, '#FB7185', 28);
-      } else if (kind === EnemyKind.JUGGERNAUT) {
-        this.spawnRing(ex, ey, exPalette.juggernautSpark, 36);
+      if (!this.lowFpsMode) {
+        if (kind === EnemyKind.SHIELD_BEARER) {
+          this.spawnRing(ex, ey, '#38BDF8', 42);
+        } else if (kind === EnemyKind.FLANKER_RAIDER) {
+          this.spawnRing(ex, ey, '#FB7185', 28);
+        } else if (kind === EnemyKind.JUGGERNAUT) {
+          this.spawnRing(ex, ey, exPalette.juggernautSpark, 36);
+        }
       }
 
       if (this.gems.activeCount >= this.gems.items.length - 3) {
@@ -3893,6 +4045,9 @@ export class SurvivalEngine {
             pk.radius = 12;
             pk.kind = Math.random() < 0.65 ? PickupKind.MEDKIT : PickupKind.SUPER_MAGNET;
             pk.bobPhase = Math.random() * Math.PI * 2;
+            if (this.theme.zoneMechanic === 'urban_blocks') {
+              resolveUrbanBlockCollision(pk, pk.radius + 2);
+            }
           }
         }
       } else {
@@ -3980,7 +4135,10 @@ export class SurvivalEngine {
           continue;
         }
       } else {
-        const groundSpeedMult = sandActive && isPointInDesertSand(e.x, e.y) ? 0.78 : 1;
+        const inSand = sandActive && isPointInDesertSand(e.x, e.y);
+        const isHeavyGround =
+          e.kind === EnemyKind.JUGGERNAUT || e.kind === EnemyKind.SHIELD_BEARER;
+        const groundSpeedMult = inSand ? (isHeavyGround ? 0.72 : 0.92) : 1;
 
         if (e.kind === EnemyKind.FLANKER_RAIDER) {
           // Flanker Raider: lateral weave + telegraphed flank dash burst, speeds up vs stationary player
@@ -4125,7 +4283,7 @@ export class SurvivalEngine {
         }
       }
       if (urbanBlocksActive) {
-        resolveUrbanBlockCollision(a, a.radius);
+        resolveUrbanBlockEnemyCollision(a, a.radius, p.x, p.y, a.speed * 0.75 * dt);
       }
     }
   }
@@ -4250,7 +4408,8 @@ export class SurvivalEngine {
       this.armoryRanks.medalGain,
       modeCfg.victoryMedalMultiplier,
       threatBonusPct,
-      doc.medalBonusPct
+      doc.medalBonusPct,
+      this.player.bonusMedals
     );
     const highestWeapon = getHighestWeaponSummary(this.player.ranks, this.player.evolutions);
     this.lastRunMedals = reward;
@@ -4375,14 +4534,24 @@ export class SurvivalEngine {
     const pickupSq = p.pickupRadius * p.pickupRadius;
     const collectR = p.radius + 10;
     const collectSq = collectR * collectR;
+    const mechanic = this.theme.zoneMechanic;
+    let gemDriftVx = 0;
+    let gemDriftVy = 0;
+    if (
+      this.zoneHazard.phase === 'active' &&
+      (mechanic === 'desert_gust' || mechanic === 'naval_swell')
+    ) {
+      gemDriftVx = this.zoneHazard.dirX * 14 * this.zoneHazard.strength;
+      gemDriftVy = this.zoneHazard.dirY * 14 * this.zoneHazard.strength;
+    }
 
     for (let i = this.gems.activeCount - 1; i >= 0; i--) {
       const g = this.gems.items[i];
       g.bobPhase += dt * 5;
 
       if (!g.magnetized) {
-        g.x += g.vx * dt;
-        g.y += g.vy * dt;
+        g.x += (g.vx + gemDriftVx) * dt;
+        g.y += (g.vy + gemDriftVy) * dt;
         g.vx *= 0.88;
         g.vy *= 0.88;
       }
@@ -4508,7 +4677,8 @@ export class SurvivalEngine {
   }
 
   private spawnHitSparks(x: number, y: number, color: string, count: number): void {
-    for (let i = 0; i < count; i++) {
+    const effectiveCount = this.lowFpsMode ? Math.max(1, Math.ceil(count * 0.4)) : count;
+    for (let i = 0; i < effectiveCount; i++) {
       const pt = this.particles.acquire();
       if (!pt) break;
       const angle = Math.random() * Math.PI * 2;
@@ -4678,6 +4848,7 @@ export class SurvivalEngine {
             const dyP = p.y - v.y;
             if (dxP * dxP + dyP * dyP <= hitR * hitR && p.invulnTimer <= 0) {
               this.applyPlayerDamage(12);
+              if (this.gameState === 'GAME_OVER') return;
             }
 
             // Thermal burst also scorches enemies standing over the vent
@@ -4816,6 +4987,9 @@ export class SurvivalEngine {
     const ultimateChargePct = this.player.ultimateName
       ? Math.min(100, Math.floor(this.player.ultimateCharge * 100))
       : 0;
+    const overclockSec =
+      this.player.overclockTimer > 0 ? Math.ceil(this.player.overclockTimer) : 0;
+    const bonusMedals = this.player.bonusMedals;
 
     if (
       !force &&
@@ -4832,7 +5006,9 @@ export class SurvivalEngine {
       level === this.lastHudLevel &&
       kills === this.lastHudKills &&
       eventKey === this.lastHudEventKey &&
-      ultimateChargePct === this.lastHudUltimatePct
+      ultimateChargePct === this.lastHudUltimatePct &&
+      overclockSec === this.lastHudOverclockSec &&
+      bonusMedals === this.lastHudBonusMedals
     ) {
       return;
     }
@@ -4851,6 +5027,8 @@ export class SurvivalEngine {
     this.lastHudKills = kills;
     this.lastHudEventKey = eventKey;
     this.lastHudUltimatePct = ultimateChargePct;
+    this.lastHudOverclockSec = overclockSec;
+    this.lastHudBonusMedals = bonusMedals;
 
     const highestWeapon = getHighestWeaponSummary(this.player.ranks, this.player.evolutions);
 
@@ -4884,6 +5062,8 @@ export class SurvivalEngine {
       activeEvent,
       ultimateName: this.player.ultimateName,
       ultimateChargePct,
+      overclockSec,
+      bonusMedals,
     });
   }
 }

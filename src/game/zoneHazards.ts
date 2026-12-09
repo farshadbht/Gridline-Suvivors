@@ -250,3 +250,88 @@ export function resolveUrbanBlockCollision(entity: CirclePos, radius: number): b
   }
   return true;
 }
+
+/**
+ * Smooth circle-vs-AABB push-out with tangential crowd funneling for ground enemies.
+ * Prevents swarms from stalling head-on against flat Urban toy-block faces.
+ */
+export function resolveUrbanBlockEnemyCollision(
+  entity: CirclePos,
+  radius: number,
+  targetX: number,
+  targetY: number,
+  slideStep: number
+): boolean {
+  const sxIdx = Math.floor(entity.x / ZONE_SECTOR_SIZE);
+  const syIdx = Math.floor(entity.y / ZONE_SECTOR_SIZE);
+  if (!getUrbanBlockInSector(sxIdx, syIdx, SCRATCH_BLOCK)) {
+    return false;
+  }
+
+  const rx = SCRATCH_BLOCK.x;
+  const ry = SCRATCH_BLOCK.y;
+  const rw = SCRATCH_BLOCK.w;
+  const rh = SCRATCH_BLOCK.h;
+
+  let closestX = entity.x < rx ? rx : entity.x > rx + rw ? rx + rw : entity.x;
+  let closestY = entity.y < ry ? ry : entity.y > ry + rh ? ry + rh : entity.y;
+  let dx = entity.x - closestX;
+  let dy = entity.y - closestY;
+  let distSq = dx * dx + dy * dy;
+
+  if (distSq >= radius * radius) {
+    return false;
+  }
+
+  if (distSq > 0.0001) {
+    const dist = Math.sqrt(distSq);
+    const overlap = radius - dist;
+    entity.x += (dx / dist) * overlap;
+    entity.y += (dy / dist) * overlap;
+
+    // Steer tangentially around the block face toward the player/nearer corner
+    if (Math.abs(dy) >= Math.abs(dx)) {
+      const blockCx = rx + rw * 0.5;
+      const steerBias = Math.abs(targetX - blockCx) > 8 ? targetX - blockCx : entity.x - blockCx;
+      const dir = steerBias >= 0 ? 1 : -1;
+      entity.x += dir * slideStep;
+    } else {
+      const blockCy = ry + rh * 0.5;
+      const steerBias = Math.abs(targetY - blockCy) > 8 ? targetY - blockCy : entity.y - blockCy;
+      const dir = steerBias >= 0 ? 1 : -1;
+      entity.y += dir * slideStep;
+    }
+
+    // Re-clamp after tangential nudge so entity remains outside AABB
+    closestX = entity.x < rx ? rx : entity.x > rx + rw ? rx + rw : entity.x;
+    closestY = entity.y < ry ? ry : entity.y > ry + rh ? ry + rh : entity.y;
+    dx = entity.x - closestX;
+    dy = entity.y - closestY;
+    distSq = dx * dx + dy * dy;
+    if (distSq > 0.0001 && distSq < radius * radius) {
+      const d2 = Math.sqrt(distSq);
+      const ov2 = radius - d2;
+      entity.x += (dx / d2) * ov2;
+      entity.y += (dy / d2) * ov2;
+    }
+    return true;
+  }
+
+  const leftPen = entity.x - rx;
+  const rightPen = rx + rw - entity.x;
+  const topPen = entity.y - ry;
+  const bottomPen = ry + rh - entity.y;
+  const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+
+  if (minPen === leftPen) {
+    entity.x = rx - radius;
+  } else if (minPen === rightPen) {
+    entity.x = rx + rw + radius;
+  } else if (minPen === topPen) {
+    entity.y = ry - radius;
+  } else {
+    entity.y = ry + rh + radius;
+  }
+  return true;
+}
+

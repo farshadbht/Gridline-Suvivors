@@ -149,6 +149,8 @@ const INITIAL_HUD: HudSnapshot = {
   activeEvent: null,
   ultimateName: null,
   ultimateChargePct: 0,
+  overclockSec: 0,
+  bonusMedals: 0,
 };
 
 function formatClock(totalSeconds: number): string {
@@ -290,6 +292,9 @@ export default function App() {
     createDefaultThreatModifiers()
   );
   const [muted, setMuted] = useState(false);
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() =>
+    soundEngine.isHapticsEnabled()
+  );
   const [fullscreenSupported] = useState<boolean>(() => canUseBrowserFullscreen());
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isDocumentFullscreen());
   const [isPortrait, setIsPortrait] = useState<boolean>(() =>
@@ -649,6 +654,13 @@ export default function App() {
     setMuted(next);
   }, []);
 
+  const handleToggleHaptics = useCallback(() => {
+    soundEngine.unlock();
+    const next = !soundEngine.isHapticsEnabled();
+    soundEngine.setHapticsEnabled(next);
+    setHapticsEnabled(next);
+  }, []);
+
   const handleRerollUpgrades = useCallback(() => {
     soundEngine.unlock();
     setBanishMode(false);
@@ -872,6 +884,20 @@ export default function App() {
                   {hud.xp}/{hud.xpToNext} XP
                 </span>
               </div>
+
+              {hud.overclockSec > 0 && (
+                <div className="flex items-center gap-1 bg-cyan-950/90 border border-cyan-400/80 rounded-lg px-2 py-1 text-[10px] sm:text-[11px] font-mono font-bold tabular-nums text-cyan-300 whitespace-nowrap shadow-sm">
+                  <Zap className="w-3 h-3 text-amber-300 fill-current shrink-0" aria-hidden="true" />
+                  <span>SURGE {hud.overclockSec}s</span>
+                </div>
+              )}
+
+              {hud.bonusMedals > 0 && (
+                <div className="hidden sm:flex items-center gap-1 bg-amber-950/85 border border-amber-500/70 rounded-lg px-1.5 py-1 text-[10px] sm:text-[11px] font-mono font-bold tabular-nums text-amber-300 whitespace-nowrap">
+                  <Award className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>+{hud.bonusMedals}</span>
+                </div>
+              )}
             </div>
 
             {/* Center: Countdown Timer (or Endless Count-Up Timer) */}
@@ -2052,45 +2078,92 @@ export default function App() {
         </div>
       )}
 
-      {/* Pause Modal */}
+      {/* Compact Landscape Pause Menu (centered clear of left joystick & right ultimate zones) */}
       {hud.gameState === 'PAUSED' && !isPortrait && (
-        <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-3 bg-slate-950/70">
-          <section className="w-full max-w-sm rounded-xl bg-slate-900 border-2 border-slate-700 p-4 text-center shadow-2xl">
-            <h2
-              className="text-xl font-bold text-slate-50"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              Paused
-            </h2>
-            <p className="mt-1 text-xs text-slate-400 font-mono tabular-nums">
-              {hud.modeId === 'endless'
-                ? `${formatClock(hud.timeSurvivedSec)} survived · Endless`
-                : `${formatClock(hud.timeRemainingSec)} remaining · ${GAME_MODES[hud.modeId].shortLabel}`}{' '}
-              · Lv {hud.level}
-            </p>
-
-            {hud.doctrineId !== 'standard' && (
-              <p
-                className="mt-1 text-[11px] font-mono tabular-nums"
-                style={{ color: activeDoctrine.accentColor }}
+        <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center px-16 py-2 bg-slate-950/70">
+          <section
+            className="w-full max-w-[360px] max-h-[90dvh] overflow-y-auto rounded-xl bg-slate-900/95 border-2 border-slate-700 p-3 text-center shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pause-heading"
+          >
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
+              <h2
+                id="pause-heading"
+                className="text-lg font-bold text-slate-50 leading-none"
+                style={{ fontFamily: 'var(--font-display)' }}
               >
-                Doctrine: {activeDoctrine.name} ({activeDoctrine.effectSummary})
+                Paused
+              </h2>
+              <p className="text-[11px] text-slate-400 font-mono tabular-nums whitespace-nowrap">
+                {hud.modeId === 'endless'
+                  ? `${formatClock(hud.timeSurvivedSec)} · Endless`
+                  : `${formatClock(hud.timeRemainingSec)} · ${GAME_MODES[hud.modeId].shortLabel}`}{' '}
+                · Lv {hud.level}
               </p>
+            </div>
+
+            {(hud.doctrineId !== 'standard' || getThreatMedalBonusPct(hud.threatModifiers) > 0) && (
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums">
+                {hud.doctrineId !== 'standard' && (
+                  <span style={{ color: activeDoctrine.accentColor }}>
+                    {activeDoctrine.name}
+                  </span>
+                )}
+                {getThreatMedalBonusPct(hud.threatModifiers) > 0 && (
+                  <span className="text-amber-300">
+                    {getActiveThreatModifiers(hud.threatModifiers)
+                      .map((m) => m.name)
+                      .join(' · ')}{' '}
+                    (+{getThreatMedalBonusPct(hud.threatModifiers)}%)
+                  </span>
+                )}
+              </div>
             )}
 
-            {getThreatMedalBonusPct(hud.threatModifiers) > 0 && (
-              <p className="mt-1 text-[11px] font-mono text-amber-300 tabular-nums">
-                Threat:{' '}
-                {getActiveThreatModifiers(hud.threatModifiers)
-                  .map((m) => m.name)
-                  .join(' · ')}{' '}
-                (+{getThreatMedalBonusPct(hud.threatModifiers)}%)
-              </p>
-            )}
+            {/* Quick Toggles: Sound & Haptics */}
+            <div className="mt-2 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                aria-pressed={!muted}
+                className={`min-h-[34px] flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors duration-150 whitespace-nowrap ${
+                  !muted
+                    ? 'bg-slate-800/95 border-sky-400/60 text-slate-100 hover:bg-slate-800'
+                    : 'bg-slate-950/85 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {muted ? (
+                  <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                )}
+                <span>Sound: {muted ? 'Off' : 'On'}</span>
+              </button>
 
-            {/* Camera Zoom Selector */}
-            <div className="mt-3 rounded-lg bg-slate-950/75 border border-slate-800 p-2">
-              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5 px-0.5">
+              <button
+                type="button"
+                onClick={handleToggleHaptics}
+                aria-pressed={hapticsEnabled}
+                className={`min-h-[34px] flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors duration-150 whitespace-nowrap ${
+                  hapticsEnabled
+                    ? 'bg-slate-800/95 border-emerald-400/60 text-slate-100 hover:bg-slate-800'
+                    : 'bg-slate-950/85 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Smartphone
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    hapticsEnabled ? 'text-emerald-400' : 'text-slate-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Haptics: {hapticsEnabled ? 'On' : 'Off'}</span>
+              </button>
+            </div>
+
+            {/* Camera Zoom Quick Selector */}
+            <div className="mt-2 rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
+              <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1 px-0.5">
                 <span className="font-semibold text-slate-300">Camera Zoom</span>
                 <span className="font-mono font-bold tabular-nums text-sky-400">
                   {hud.cameraZoom}x · {getCameraZoomLabel(hud.cameraZoom)}
@@ -2110,7 +2183,7 @@ export default function App() {
                       role="radio"
                       aria-checked={active}
                       onClick={() => handleSetZoom(z)}
-                      className={`min-h-[34px] px-2 py-1 rounded-md font-mono text-[11px] font-bold tabular-nums transition-colors duration-150 whitespace-nowrap ${
+                      className={`min-h-[30px] px-1.5 py-1 rounded-md font-mono text-[10px] font-bold tabular-nums transition-colors duration-150 whitespace-nowrap ${
                         active
                           ? 'bg-sky-400 text-slate-950 shadow-sm'
                           : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
@@ -2123,28 +2196,29 @@ export default function App() {
               </div>
             </div>
 
-            <div className="mt-3.5 flex flex-col gap-2">
+            <div className="mt-2.5 flex flex-col gap-1.5">
               <button
                 type="button"
                 onClick={handleTogglePause}
-                className="min-h-[40px] w-full px-4 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm border-2 border-slate-950 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
+                className="min-h-[36px] w-full px-4 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm border-2 border-slate-950 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
               >
                 Resume
               </button>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={handleStart}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
+                  className="min-h-[34px] flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
                 >
-                  Restart
+                  <RefreshCw className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+                  <span>Instant Restart</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleReturnToTitle}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
+                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
                 >
-                  Title Screen
+                  Return to Menu
                 </button>
               </div>
             </div>
@@ -2214,6 +2288,9 @@ export default function App() {
                     : ''}
                   {(hud.lastRunMedals.doctrineBonusPct ?? 0) > 0
                     ? ` · +${hud.lastRunMedals.doctrineBonusPct}% Doctrine`
+                    : ''}
+                  {(hud.lastRunMedals.bonusMedals ?? 0) > 0
+                    ? ` · Pickups +${hud.lastRunMedals.bonusMedals}`
                     : ''}
                 </div>
                 <div className="mt-1 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-300">

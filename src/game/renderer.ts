@@ -1026,7 +1026,16 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, theme: ThemeConfig):
     ctx.rotate(e.facingAngle);
 
     if (e.elitePhase === 1) {
-      // Forward telegraph chevron
+      // Forward dash trajectory telegraph line + chevron
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(r + 4, 0);
+      ctx.lineTo(r + 28, 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
       ctx.strokeStyle = '#FACC15';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
@@ -1823,6 +1832,91 @@ function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup): void {
       ctx.closePath();
       ctx.fill();
     }
+  } else if (pk.kind === PickupKind.OVERCLOCK_SURGE) {
+    // Electric cyan surge aura
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.3)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hexagonal power core
+    ctx.fillStyle = '#0891B2';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 - Math.PI * 0.5;
+      const vx = Math.cos(a) * r;
+      const vy = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // High-contrast golden lightning bolt inside
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(2, -r * 0.62);
+    ctx.lineTo(-r * 0.38, r * 0.05);
+    ctx.lineTo(-0.5, r * 0.05);
+    ctx.lineTo(-2, r * 0.62);
+    ctx.lineTo(r * 0.38, -r * 0.05);
+    ctx.lineTo(0.5, -r * 0.05);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (pk.kind === PickupKind.BONUS_MEDAL) {
+    // Warm gold medallion aura
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.48, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crimson/sky tactical ribbon crown
+    ctx.fillStyle = '#E11D48';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.55, -r * 0.55);
+    ctx.lineTo(-r * 0.7, -r * 1.08);
+    ctx.lineTo(0, -r * 0.85);
+    ctx.lineTo(r * 0.7, -r * 1.08);
+    ctx.lineTo(r * 0.55, -r * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold coin medallion body
+    ctx.fillStyle = '#F59E0B';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, r * 0.08, r * 0.86, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.08, r * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp 5-point star emblem
+    ctx.fillStyle = '#78350F';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI) / 5 - Math.PI * 0.5;
+      const rad = i % 2 === 0 ? r * 0.44 : r * 0.19;
+      const sx = Math.cos(a) * rad;
+      const sy = r * 0.08 + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill();
   } else {
     // BOSS_DROP: Golden winged supply pod
     ctx.fillStyle = 'rgba(250, 204, 21, 0.38)';
@@ -1895,6 +1989,19 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
       ctx.arc(p.x + Math.cos(a) * (r + 10), p.y + Math.sin(a) * (r + 10), 2.3, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  if (p.overclockTimer > 0) {
+    const spin = p.walkPhase * 0.6 + p.overclockTimer * 6;
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.78)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 6.5, spin, spin + Math.PI * 0.78);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 6.5, spin + Math.PI, spin + Math.PI * 1.78);
+    ctx.stroke();
   }
 
   if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 18) % 2 === 1) {

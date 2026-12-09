@@ -329,20 +329,23 @@ export function calculateRunMedals(
   medalGainRank: number,
   modeVictoryMultiplier = 1.0,
   threatBonusPct = 0,
-  doctrineBonusPct = 0
+  doctrineBonusPct = 0,
+  bonusMedals = 0
 ): RunMedalReward {
   const combatMedals = Math.floor(kills * 0.35) + bossKills * 15;
   const survivalMedals = Math.floor(Math.max(0, timeSurvivedSec) / 10) * 2;
   const victoryBonus = victory ? 40 : 0;
+  const pickupMedals = Math.max(0, Math.round(bonusMedals));
   const baseTotal = combatMedals + survivalMedals + victoryBonus;
   const medalGainMultiplier = 1 + medalGainRank * 0.1;
   const modeMultiplier = victory ? modeVictoryMultiplier : 1.0;
   const threatMultiplier = 1 + Math.max(0, threatBonusPct) / 100;
   const doctrineMultiplier = 1 + Math.max(0, doctrineBonusPct) / 100;
 
-  let totalEarned = Math.round(
-    baseTotal * medalGainMultiplier * modeMultiplier * threatMultiplier * doctrineMultiplier
-  );
+  let totalEarned =
+    Math.round(
+      baseTotal * medalGainMultiplier * modeMultiplier * threatMultiplier * doctrineMultiplier
+    ) + pickupMedals;
   if (totalEarned === 0 && (kills > 0 || timeSurvivedSec >= 10)) {
     totalEarned = 5;
   }
@@ -356,6 +359,7 @@ export function calculateRunMedals(
     threatBonusPct: Math.max(0, threatBonusPct),
     threatMultiplier,
     doctrineBonusPct: Math.max(0, doctrineBonusPct),
+    bonusMedals: pickupMedals,
     totalEarned,
   };
 }

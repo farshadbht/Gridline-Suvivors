@@ -3,10 +3,13 @@
  * Pre-allocates a reusable noise buffer and throttles high-frequency events
  * so rapid combat remains crisp and non-fatiguing on mid-range Android phones.
  */
+const HAPTICS_STORAGE_KEY = 'gridline_survivor_haptics_v1';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private hapticsEnabled = SoundEngine.loadInitialHaptics();
   private autoUnlockBound = false;
 
   private lastShootAt = 0;
@@ -23,9 +26,20 @@ class SoundEngine {
   private lastTurretDeployAt = 0;
   private lastTurretShotAt = 0;
   private lastZoneCueAt = 0;
+  private lastImpactVibrateAt = 0;
 
   private gemCombo = 0;
   private lastGemComboAt = 0;
+
+  private static loadInitialHaptics(): boolean {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    try {
+      const val = window.localStorage.getItem(HAPTICS_STORAGE_KEY);
+      return val !== '0';
+    } catch {
+      return true;
+    }
+  }
 
   public bindAutoUnlock(): () => void {
     if (typeof window === 'undefined' || this.autoUnlockBound) {
@@ -100,7 +114,26 @@ class SoundEngine {
     return this.muted;
   }
 
+  public setHapticsEnabled(enabled: boolean): void {
+    this.hapticsEnabled = enabled;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(HAPTICS_STORAGE_KEY, enabled ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (enabled) {
+      this.vibrate(12);
+    }
+  }
+
+  public isHapticsEnabled(): boolean {
+    return this.hapticsEnabled;
+  }
+
   private vibrate(durationMs: number): void {
+    if (!this.hapticsEnabled) return;
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(durationMs);
@@ -108,6 +141,15 @@ class SoundEngine {
         // Ignore in unsupported or restricted environments
       }
     }
+  }
+
+  public vibrateImpact(heavy = false): void {
+    if (!this.hapticsEnabled) return;
+    const nowMs = performance.now();
+    const minInterval = heavy ? 160 : 230;
+    if (nowMs - this.lastImpactVibrateAt < minInterval) return;
+    this.lastImpactVibrateAt = nowMs;
+    this.vibrate(heavy ? 18 : 10);
   }
 
   public vibratePlayerDamage(): void {
@@ -235,6 +277,7 @@ class SoundEngine {
   }
 
   public playEmpPulse(): void {
+    this.vibrateImpact(false);
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const nowMs = performance.now();
     if (nowMs - this.lastEmpAt < 180) return;
@@ -528,6 +571,7 @@ class SoundEngine {
       this.vibrate(80);
       return;
     }
+    this.vibrate(12);
     if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
     const notes = [587.33, 880];
@@ -543,6 +587,47 @@ class SoundEngine {
       gain.connect(this.ctx.destination);
       osc.start(start);
       osc.stop(start + 0.15);
+    }
+  }
+
+  public playOverclockPickup(): void {
+    this.vibrate(16);
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const notes = [440, 659.25, 880, 1174.66];
+    for (let i = 0; i < notes.length; i++) {
+      const start = t + i * 0.038;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sawtooth';
+      osc.frequency.setValueAtTime(notes[i], start);
+      osc.frequency.exponentialRampToValueAtTime(notes[i] * 1.08, start + 0.11);
+      gain.gain.setValueAtTime(i % 2 === 0 ? 0.055 : 0.032, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.14);
+    }
+  }
+
+  public playBonusMedalPickup(): void {
+    this.vibrate(14);
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const notes = [987.77, 1318.51, 1567.98];
+    for (let i = 0; i < notes.length; i++) {
+      const start = t + i * 0.045;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], start);
+      gain.gain.setValueAtTime(0.055, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.15);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.16);
     }
   }
 

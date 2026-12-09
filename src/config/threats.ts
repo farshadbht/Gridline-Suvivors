@@ -85,14 +85,15 @@ export function getPhaseElitePacing(
   }
 
   // Endless Mode
-  const mins = Math.floor(elapsedSec / 60);
+  const minsFloat = elapsedSec / 60;
+  const wholeMins = Math.floor(minsFloat);
   return {
     flankerUnlocked: elapsedSec >= 45,
     shieldUnlocked: elapsedSec >= 85,
-    flankerIntervalSec: Math.max(3.4, 9.0 - mins * 0.42) * fpsCooldownScale,
-    shieldIntervalSec: Math.max(4.4, 10.4 - mins * 0.44) * fpsCooldownScale,
-    flankerBatchCount: lowFpsMode ? 1 : Math.min(4, 1 + Math.floor(mins / 3)),
-    shieldBatchCount: lowFpsMode ? 1 : Math.min(3, 1 + Math.floor(Math.max(0, mins - 1) / 4)),
+    flankerIntervalSec: Math.max(3.4, 9.0 - minsFloat * 0.42) * fpsCooldownScale,
+    shieldIntervalSec: Math.max(4.4, 10.4 - minsFloat * 0.44) * fpsCooldownScale,
+    flankerBatchCount: lowFpsMode ? 1 : Math.min(4, 1 + Math.floor(wholeMins / 3)),
+    shieldBatchCount: lowFpsMode ? 1 : Math.min(3, 1 + Math.floor(Math.max(0, wholeMins - 1) / 4)),
   };
 }
 
