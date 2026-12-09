@@ -1,3 +1,5 @@
+import type { GameModeId } from './modes';
+
 export type ThreatModifierId = 'double_swarm' | 'hyper_speed' | 'twin_air_wing';
 
 export interface ThreatModifiersState {
@@ -13,6 +15,85 @@ export interface ThreatModifierConfig {
   medalBonusPct: number;
   effectSummary: string;
   accentColor: string;
+}
+
+export type EliteArchetypeId = 'shield_bearer' | 'flanker_raider';
+
+export interface EliteArchetypeConfig {
+  id: EliteArchetypeId;
+  name: string;
+  shortLabel: string;
+  accentColor: string;
+  roleSummary: string;
+}
+
+export const ELITE_ARCHETYPES: EliteArchetypeConfig[] = [
+  {
+    id: 'shield_bearer',
+    name: 'Vanguard Shield-Bearer',
+    shortLabel: 'Shield',
+    accentColor: '#38BDF8',
+    roleSummary: 'Frontal armor arc · High XP drop',
+  },
+  {
+    id: 'flanker_raider',
+    name: 'Flanker Raider',
+    shortLabel: 'Flanker',
+    accentColor: '#F43F5E',
+    roleSummary: 'Telegraphed lateral dash · Anti-camp',
+  },
+];
+
+export interface PhaseElitePacing {
+  shieldUnlocked: boolean;
+  flankerUnlocked: boolean;
+  shieldIntervalSec: number;
+  flankerIntervalSec: number;
+  shieldBatchCount: number;
+  flankerBatchCount: number;
+}
+
+export function getPhaseElitePacing(
+  modeId: GameModeId,
+  elapsedSec: number,
+  lowFpsMode: boolean
+): PhaseElitePacing {
+  const fpsCooldownScale = lowFpsMode ? 1.25 : 1;
+
+  if (modeId === 'blitz') {
+    const progress = Math.min(1, elapsedSec / 300);
+    return {
+      flankerUnlocked: elapsedSec >= 40,
+      shieldUnlocked: elapsedSec >= 75,
+      flankerIntervalSec: Math.max(4.6, 8.8 - progress * 3.8) * fpsCooldownScale,
+      shieldIntervalSec: Math.max(5.8, 10.2 - progress * 4.0) * fpsCooldownScale,
+      flankerBatchCount: lowFpsMode ? 1 : elapsedSec >= 195 ? 3 : elapsedSec >= 105 ? 2 : 1,
+      shieldBatchCount: lowFpsMode ? 1 : elapsedSec >= 210 ? 2 : 1,
+    };
+  }
+
+  if (modeId === 'operation') {
+    const phaseProgress = Math.min(1, elapsedSec / 900);
+    return {
+      flankerUnlocked: elapsedSec >= 45,
+      shieldUnlocked: elapsedSec >= 90,
+      flankerIntervalSec: Math.max(3.9, 9.2 - phaseProgress * 5.1) * fpsCooldownScale,
+      shieldIntervalSec: Math.max(4.8, 10.6 - phaseProgress * 5.6) * fpsCooldownScale,
+      flankerBatchCount: lowFpsMode ? 1 : elapsedSec >= 600 ? 3 : elapsedSec >= 270 ? 2 : 1,
+      shieldBatchCount: lowFpsMode ? 1 : elapsedSec >= 660 ? 3 : elapsedSec >= 330 ? 2 : 1,
+    };
+  }
+
+  // Endless Mode
+  const mins = Math.floor(elapsedSec / 60);
+  return {
+    flankerUnlocked: elapsedSec >= 45,
+    shieldUnlocked: elapsedSec >= 85,
+    flankerIntervalSec: Math.max(3.4, 9.0 - mins * 0.42) * fpsCooldownScale,
+    shieldIntervalSec: Math.max(4.4, 10.4 - mins * 0.44) * fpsCooldownScale,
+    flankerBatchCount: lowFpsMode ? 1 : Math.min(4, 1 + Math.floor(mins / 3)),
+    shieldBatchCount: lowFpsMode ? 1 : Math.min(3, 1 + Math.floor(Math.max(0, mins - 1) / 4)),
+  };
 }
 
 export const THREAT_MODIFIERS: ThreatModifierConfig[] = [

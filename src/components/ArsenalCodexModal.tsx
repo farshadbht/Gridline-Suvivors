@@ -35,7 +35,7 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
       aria-modal="true"
       aria-labelledby="arsenal-heading"
     >
-      <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
+      <section className="w-full max-w-4xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
           <div className="flex items-center gap-2">
@@ -112,7 +112,7 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 min-[520px]:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[740px]:grid-cols-3 gap-2">
               {EVOLUTION_POOL.map((evo) => {
                 const weapon = UPGRADE_BY_ID[evo.weaponKey];
                 const passive = UPGRADE_BY_ID[evo.passiveKey];
@@ -169,7 +169,7 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
               Weapons
             </h3>
 
-            <div className="grid grid-cols-1 min-[520px]:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[740px]:grid-cols-3 gap-2">
               {WEAPONS.map((weapon) => {
                 const evo = EVOLUTION_BY_WEAPON[weapon.id as WeaponUpgradeId];
                 const partner = evo ? UPGRADE_BY_ID[evo.passiveKey] : null;
@@ -204,22 +204,18 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                       </div>
                     </div>
 
-                    <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center gap-1 text-[10px] text-slate-400">
-                      {evo && partner ? (
-                        <>
-                          <UpgradeIcon id={partner.id} className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            Pairs with <strong className="text-slate-200">{partner.title}</strong>
-                          </span>
-                          <span className="text-slate-600" aria-hidden="true">
-                            →
-                          </span>
-                          <span className="text-amber-300 font-semibold truncate">{evo.title}</span>
-                        </>
-                      ) : (
-                        <span className="text-slate-500">Standalone crowd-control pulse · No evolution</span>
-                      )}
-                    </div>
+                    {evo && partner && (
+                      <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center gap-1 text-[10px] text-slate-400">
+                        <UpgradeIcon id={partner.id} className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          + <strong className="text-slate-200">{partner.title}</strong>
+                        </span>
+                        <span className="text-slate-600 shrink-0" aria-hidden="true">
+                          →
+                        </span>
+                        <span className="text-amber-300 font-semibold truncate">{evo.title}</span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -237,7 +233,7 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
               Passives
             </h3>
 
-            <div className="grid grid-cols-1 min-[520px]:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[740px]:grid-cols-3 gap-2">
               {PASSIVES.map((passive) => {
                 const evo = EVOLUTION_BY_PASSIVE[passive.id as PassiveUpgradeId];
                 const partner = evo ? UPGRADE_BY_ID[evo.weaponKey] : null;

@@ -12,14 +12,18 @@ export type ArmoryUpgradeId =
   | 'damage'
   | 'moveSpeed'
   | 'medalGain'
-  | 'tacticalTokens';
+  | 'rerollTokens'
+  | 'banishTokens'
+  | 'emergencySupply';
 
 export interface ArmoryRanks {
   maxHp: number;
   damage: number;
   moveSpeed: number;
   medalGain: number;
-  tacticalTokens: number;
+  rerollTokens: number;
+  banishTokens: number;
+  emergencySupply: number;
 }
 
 export interface MetaProgression {
@@ -78,15 +82,46 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     bonusPerRankPct: 10,
   },
   {
-    id: 'tacticalTokens',
-    title: 'Tactical Logistics',
-    perRankLabel: '+1 Reroll & +1 Banish',
+    id: 'rerollTokens',
+    title: 'Tactical Reroll',
+    perRankLabel: '+1 Start Reroll',
     accentColor: '#22D3EE',
-    maxRank: 1,
-    costs: [65],
+    maxRank: ARMORY_MAX_RANK,
+    costs: [35, 65, 105, 155, 220],
+    bonusPerRankPct: 0,
+  },
+  {
+    id: 'banishTokens',
+    title: 'Arsenal Banish',
+    perRankLabel: '+1 Start Banish',
+    accentColor: '#FB7185',
+    maxRank: ARMORY_MAX_RANK,
+    costs: [35, 65, 105, 155, 220],
+    bonusPerRankPct: 0,
+  },
+  {
+    id: 'emergencySupply',
+    title: 'Emergency Supply Drop',
+    perRankLabel: '+1 Reroll & Banish / Boss',
+    accentColor: '#F59E0B',
+    maxRank: 3,
+    costs: [75, 140, 225],
     bonusPerRankPct: 0,
   },
 ];
+
+export function getArmoryActiveLabel(cfg: ArmoryUpgradeConfig, rank: number): string {
+  if (cfg.id === 'rerollTokens') {
+    return rank > 0 ? `+${rank} Start Reroll` : 'Inactive';
+  }
+  if (cfg.id === 'banishTokens') {
+    return rank > 0 ? `+${rank} Start Banish` : 'Inactive';
+  }
+  if (cfg.id === 'emergencySupply') {
+    return rank > 0 ? `+${rank} Each / Boss` : 'Inactive';
+  }
+  return `Active +${rank * cfg.bonusPerRankPct}%`;
+}
 
 export const CHARACTER_MEDAL_MILESTONES: Record<CharacterId, number> = CHARACTER_LIST.reduce(
   (acc, cfg) => {
@@ -107,15 +142,50 @@ export function createDefaultMeta(): MetaProgression {
       damage: 0,
       moveSpeed: 0,
       medalGain: 0,
-      tacticalTokens: 0,
+      rerollTokens: 0,
+      banishTokens: 0,
+      emergencySupply: 0,
     },
   };
 }
 
 function clampRank(val: unknown, maxRank = ARMORY_MAX_RANK): number {
+  if (typeof val === 'boolean') return val ? 1 : 0;
   if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
   return Math.max(0, Math.min(maxRank, Math.floor(val)));
 }
+
+function resolveRankFromSources(
+  sources: unknown[],
+  maxRank = ARMORY_MAX_RANK,
+  fallbackRank = 0
+): number {
+  for (let i = 0; i < sources.length; i++) {
+    const val = sources[i];
+    if (typeof val === 'boolean' || (typeof val === 'number' && Number.isFinite(val))) {
+      return clampRank(val, maxRank);
+    }
+  }
+  return fallbackRank;
+}
+
+type LegacyArmoryRanks = Partial<Record<keyof ArmoryRanks, unknown>> & {
+  tacticalTokens?: unknown;
+  reroll?: unknown;
+  banish?: unknown;
+  tacticalReroll?: unknown;
+  arsenalBanish?: unknown;
+  rerollUnlocked?: unknown;
+  banishUnlocked?: unknown;
+};
+
+type LegacyMetaRoot = Partial<MetaProgression> & {
+  tacticalTokens?: unknown;
+  rerollUnlocked?: unknown;
+  banishUnlocked?: unknown;
+  tacticalReroll?: unknown;
+  arsenalBanish?: unknown;
+};
 
 export function loadMetaProgression(): MetaProgression {
   const fallback = createDefaultMeta();
@@ -125,7 +195,7 @@ export function loadMetaProgression(): MetaProgression {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<MetaProgression>;
+    const parsed = JSON.parse(raw) as LegacyMetaRoot;
     const medals =
       typeof parsed.medals === 'number' && Number.isFinite(parsed.medals)
         ? Math.max(0, Math.floor(parsed.medals))
@@ -134,16 +204,46 @@ export function loadMetaProgression(): MetaProgression {
       typeof parsed.totalMedalsEarned === 'number' && Number.isFinite(parsed.totalMedalsEarned)
         ? Math.max(medals, Math.floor(parsed.totalMedalsEarned))
         : medals;
-    const ranks = parsed.armoryRanks ?? {};
+    const ranks = (parsed.armoryRanks ?? {}) as LegacyArmoryRanks;
+    const legacyTactical = resolveRankFromSources(
+      [ranks.tacticalTokens, parsed.tacticalTokens],
+      1,
+      0
+    );
+
     return {
       medals,
       totalMedalsEarned,
       armoryRanks: {
-        maxHp: clampRank((ranks as Partial<ArmoryRanks>).maxHp),
-        damage: clampRank((ranks as Partial<ArmoryRanks>).damage),
-        moveSpeed: clampRank((ranks as Partial<ArmoryRanks>).moveSpeed),
-        medalGain: clampRank((ranks as Partial<ArmoryRanks>).medalGain),
-        tacticalTokens: clampRank((ranks as Partial<ArmoryRanks>).tacticalTokens, 1),
+        maxHp: clampRank(ranks.maxHp),
+        damage: clampRank(ranks.damage),
+        moveSpeed: clampRank(ranks.moveSpeed),
+        medalGain: clampRank(ranks.medalGain),
+        rerollTokens: resolveRankFromSources(
+          [
+            ranks.rerollTokens,
+            ranks.tacticalReroll,
+            ranks.reroll,
+            ranks.rerollUnlocked,
+            parsed.tacticalReroll,
+            parsed.rerollUnlocked,
+          ],
+          ARMORY_MAX_RANK,
+          legacyTactical
+        ),
+        banishTokens: resolveRankFromSources(
+          [
+            ranks.banishTokens,
+            ranks.arsenalBanish,
+            ranks.banish,
+            ranks.banishUnlocked,
+            parsed.arsenalBanish,
+            parsed.banishUnlocked,
+          ],
+          ARMORY_MAX_RANK,
+          legacyTactical
+        ),
+        emergencySupply: clampRank(ranks.emergencySupply, 3),
       },
     };
   } catch {
@@ -228,7 +328,8 @@ export function calculateRunMedals(
   victory: boolean,
   medalGainRank: number,
   modeVictoryMultiplier = 1.0,
-  threatBonusPct = 0
+  threatBonusPct = 0,
+  doctrineBonusPct = 0
 ): RunMedalReward {
   const combatMedals = Math.floor(kills * 0.35) + bossKills * 15;
   const survivalMedals = Math.floor(Math.max(0, timeSurvivedSec) / 10) * 2;
@@ -237,9 +338,10 @@ export function calculateRunMedals(
   const medalGainMultiplier = 1 + medalGainRank * 0.1;
   const modeMultiplier = victory ? modeVictoryMultiplier : 1.0;
   const threatMultiplier = 1 + Math.max(0, threatBonusPct) / 100;
+  const doctrineMultiplier = 1 + Math.max(0, doctrineBonusPct) / 100;
 
   let totalEarned = Math.round(
-    baseTotal * medalGainMultiplier * modeMultiplier * threatMultiplier
+    baseTotal * medalGainMultiplier * modeMultiplier * threatMultiplier * doctrineMultiplier
   );
   if (totalEarned === 0 && (kills > 0 || timeSurvivedSec >= 10)) {
     totalEarned = 5;
@@ -253,6 +355,7 @@ export function calculateRunMedals(
     modeMultiplier,
     threatBonusPct: Math.max(0, threatBonusPct),
     threatMultiplier,
+    doctrineBonusPct: Math.max(0, doctrineBonusPct),
     totalEarned,
   };
 }

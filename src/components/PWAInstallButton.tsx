@@ -64,16 +64,16 @@ export function PWAInstallButton() {
         type="button"
         onClick={handleClick}
         aria-expanded={!isInstallable ? showGuide : undefined}
-        className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold text-xs sm:text-sm border border-slate-700 hover:border-sky-400/60 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+        className="min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold text-xs border border-slate-700 hover:border-sky-400/60 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
       >
-        <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Install App</span>
       </button>
 
       {showGuide && !isInstallable && (
         <div
           role="tooltip"
-          className="absolute bottom-full right-0 mb-2 z-40 w-64 rounded-xl bg-slate-950 border border-slate-700 p-3 text-left shadow-2xl"
+          className="absolute bottom-full left-0 sm:right-0 sm:left-auto mb-2 z-40 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-slate-950 border border-slate-700 p-3 text-left shadow-2xl"
         >
           <div className="flex items-start justify-between gap-2">
             <div

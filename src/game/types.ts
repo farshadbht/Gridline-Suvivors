@@ -1,6 +1,6 @@
 import type { CharacterId, StartingWeaponId } from '../config/characters';
 import type { GameModeId } from '../config/modes';
-import type { ThemeId } from '../config/themes';
+import type { ThemeId, ThemeZoneMechanicId } from '../config/themes';
 import type { ThreatModifierId, ThreatModifiersState } from '../config/threats';
 import type { BaseUpgradeId, EvolutionId, UpgradeId } from '../config/weapons';
 
@@ -26,20 +26,127 @@ export type GameState =
 
 export type CameraZoomLevel = 0.55 | 0.65 | 0.85;
 
+export type TacticalDoctrineId =
+  | 'standard'
+  | 'vanguard_tempo'
+  | 'bastion_logistics'
+  | 'high_stakes';
+
+export interface TacticalDoctrineConfig {
+  id: TacticalDoctrineId;
+  name: string;
+  shortLabel: string;
+  effectSummary: string;
+  accentColor: string;
+  damageMult: number;
+  cooldownMult: number;
+  armorMult: number;
+  maxHpMult: number;
+  pickupRadiusMult: number;
+  xpMult: number;
+  enemyHpMult: number;
+  enemySpeedMult: number;
+  medalBonusPct: number;
+}
+
+export const TACTICAL_DOCTRINES: TacticalDoctrineConfig[] = [
+  {
+    id: 'standard',
+    name: 'Standard Issue',
+    shortLabel: 'Standard',
+    effectSummary: 'Balanced baseline ops spec',
+    accentColor: '#94A3B8',
+    damageMult: 1.0,
+    cooldownMult: 1.0,
+    armorMult: 1.0,
+    maxHpMult: 1.0,
+    pickupRadiusMult: 1.0,
+    xpMult: 1.0,
+    enemyHpMult: 1.0,
+    enemySpeedMult: 1.0,
+    medalBonusPct: 0,
+  },
+  {
+    id: 'vanguard_tempo',
+    name: 'Blitz Tempo',
+    shortLabel: 'Blitz',
+    effectSummary: '+18% DMG, +12% Fire Rate · -15% Max HP',
+    accentColor: '#F97316',
+    damageMult: 1.18,
+    cooldownMult: 0.88,
+    armorMult: 1.0,
+    maxHpMult: 0.85,
+    pickupRadiusMult: 1.0,
+    xpMult: 1.0,
+    enemyHpMult: 1.0,
+    enemySpeedMult: 1.0,
+    medalBonusPct: 0,
+  },
+  {
+    id: 'bastion_logistics',
+    name: 'Iron Logistics',
+    shortLabel: 'Iron',
+    effectSummary: '+20% HP, -12% Taken, +35% Mag · -10% DMG',
+    accentColor: '#10B981',
+    damageMult: 0.9,
+    cooldownMult: 1.0,
+    armorMult: 0.88,
+    maxHpMult: 1.2,
+    pickupRadiusMult: 1.35,
+    xpMult: 1.0,
+    enemyHpMult: 1.0,
+    enemySpeedMult: 1.0,
+    medalBonusPct: 0,
+  },
+  {
+    id: 'high_stakes',
+    name: 'Overclock Hazard',
+    shortLabel: 'Overclock',
+    effectSummary: '+30% XP & +15% Medals · Foes +20% HP, +12% Spd',
+    accentColor: '#F43F5E',
+    damageMult: 1.05,
+    cooldownMult: 0.95,
+    armorMult: 1.0,
+    maxHpMult: 1.0,
+    pickupRadiusMult: 1.15,
+    xpMult: 1.3,
+    enemyHpMult: 1.2,
+    enemySpeedMult: 1.12,
+    medalBonusPct: 15,
+  },
+];
+
+export const TACTICAL_DOCTRINE_MAP: Record<TacticalDoctrineId, TacticalDoctrineConfig> =
+  TACTICAL_DOCTRINES.reduce(
+    (acc, doc) => {
+      acc[doc.id] = doc;
+      return acc;
+    },
+    {} as Record<TacticalDoctrineId, TacticalDoctrineConfig>
+  );
+
 export interface UpgradeRanks {
   homing_missiles: number;
   isotope_orbs: number;
   mortar_shells: number;
   emp_pulse: number;
+  gauss_slug: number;
+  sentry_turret: number;
   combat_boots: number;
   radar_magnet: number;
   reactive_plating: number;
+  capacitor_coil: number;
+  gyro_stabilizer: number;
+  targeting_optics: number;
 }
 
 export interface EvolutionsState {
   swarm_barrage: boolean;
   plasma_sawblades: boolean;
   carpet_bombing: boolean;
+  ion_storm: boolean;
+  railgun_lance: boolean;
+  autonomous_bastion: boolean;
 }
 
 export const enum EnemyKind {
@@ -47,11 +154,23 @@ export const enum EnemyKind {
   DRONE = 1,
   JUGGERNAUT = 2,
   BOSS_JET = 3,
+  SHIELD_BEARER = 4,
+  FLANKER_RAIDER = 5,
 }
 
 export const enum MissileKind {
   HOMING = 0,
   MORTAR = 1,
+  GAUSS_SLUG = 2,
+  RAILGUN_LANCE = 3,
+  TURRET_BULLET = 4,
+  TURRET_ROCKET = 5,
+}
+
+export const enum BeamKind {
+  LIGHTNING = 0,
+  RAIL_BEAM = 1,
+  ELECTRIC_TRAIL = 2,
 }
 
 export const enum ParticleKind {
@@ -59,6 +178,7 @@ export const enum ParticleKind {
   RING = 1,
   SMOKE = 2,
   EMP_RING = 3,
+  WIND_STREAK = 4,
 }
 
 export const enum PickupKind {
@@ -94,6 +214,10 @@ export interface Enemy {
   laneX2: number;
   laneY2: number;
   bombTimer: number;
+  eliteTimer: number;
+  elitePhase: number;
+  strafeSign: number;
+  shieldFlash: number;
 }
 
 export interface Missile {
@@ -108,6 +232,9 @@ export interface Missile {
   life: number;
   maxLife: number;
   pierce: number;
+  bouncesLeft: number;
+  canSplit: boolean;
+  trailTimer: number;
   kind: MissileKind;
   isEvolved: boolean;
   leavesFireZone: boolean;
@@ -118,6 +245,41 @@ export interface Missile {
   splashRadius: number;
   arcProgress: number;
   smokeTimer: number;
+}
+
+export interface BeamSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  life: number;
+  maxLife: number;
+  width: number;
+  damage: number;
+  tickTimer: number;
+  color: string;
+  kind: BeamKind;
+  seed: number;
+}
+
+export interface SentryTurret {
+  x: number;
+  y: number;
+  aimAngle: number;
+  life: number;
+  maxLife: number;
+  fireTimer: number;
+  burstLeft: number;
+  burstTimer: number;
+  rocketTimer: number;
+  shieldTimer: number;
+  muzzleFlashTimer: number;
+  recoil: number;
+  range: number;
+  damage: number;
+  isEvolved: boolean;
+  isUltimate: boolean;
+  deployAnim: number;
 }
 
 export interface Particle {
@@ -202,14 +364,32 @@ export interface PlayerState {
   pickupRadius: number;
   armorMultiplier: number;
   damageMultiplier: number;
+  baseCooldownMultiplier: number;
   cooldownMultiplier: number;
+  baseProjectileSpeedMultiplier: number;
   projectileSpeedMultiplier: number;
+  baseAreaMultiplier: number;
   areaMultiplier: number;
+  baseBonusPierce: number;
+  bonusPierce: number;
+  ricochetRangeMultiplier: number;
+  turretDeploySpeedMultiplier: number;
+  turretDurationMultiplier: number;
+  turretFireRateMultiplier: number;
+  turretMaxActiveBonus: number;
+  critChance: number;
+  rangeMultiplier: number;
   xpMultiplier: number;
   extraUpgradeChoices: number;
+  ultimateName: string | null;
+  ultimateCharge: number;
+  ultimateCooldownSec: number;
   missileCooldown: number;
   mortarCooldown: number;
   empCooldown: number;
+  ionArcCooldown: number;
+  gaussCooldown: number;
+  turretCooldown: number;
   orbitAngle: number;
   bladeSpinAngle: number;
   orbitRadius: number;
@@ -266,6 +446,7 @@ export interface RunMedalReward {
   modeMultiplier: number;
   threatBonusPct: number;
   threatMultiplier: number;
+  doctrineBonusPct?: number;
   totalEarned: number;
 }
 
@@ -274,6 +455,7 @@ export interface RunCompletePayload {
   modeId: GameModeId;
   characterId: CharacterId;
   themeId: ThemeId;
+  doctrineId: TacticalDoctrineId;
   threatModifiers: ThreatModifiersState;
   timeSurvivedSec: number;
   kills: number;
@@ -325,6 +507,31 @@ export interface ActiveMapEvent {
   airstrikeCircles: AirstrikeCircle[];
 }
 
+export interface ThermalVent {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  timer: number;
+  maxTimer: number;
+  eruptTimer: number;
+}
+
+export interface ZoneHazardState {
+  mechanic: ThemeZoneMechanicId;
+  phase: 'idle' | 'telegraph' | 'active';
+  timer: number;
+  maxTimer: number;
+  cooldown: number;
+  dirX: number;
+  dirY: number;
+  strength: number;
+  streakTimer: number;
+  playerOnIce: boolean;
+  playerInSand: boolean;
+  vents: ThermalVent[];
+}
+
 export interface HudEventSummary {
   type: MapEventType;
   label: string;
@@ -339,6 +546,7 @@ export interface HudSnapshot {
   cameraZoom: CameraZoomLevel;
   characterId: CharacterId;
   themeId: ThemeId;
+  doctrineId: TacticalDoctrineId;
   timeRemainingSec: number;
   timeSurvivedSec: number;
   hp: number;
@@ -351,10 +559,14 @@ export interface HudSnapshot {
   highestWeaponName: string;
   highestWeaponLevel: number;
   highestWeaponEvolved: boolean;
+  ranks: UpgradeRanks;
+  evolutions: EvolutionsState;
   upgradeChoices: UpgradeOption[];
   rerollsRemaining: number;
   banishesRemaining: number;
   threatModifiers: ThreatModifiersState;
   lastRunMedals: RunMedalReward | null;
   activeEvent: HudEventSummary | null;
+  ultimateName: string | null;
+  ultimateChargePct: number;
 }

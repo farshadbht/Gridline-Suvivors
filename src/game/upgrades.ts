@@ -4,9 +4,12 @@ import {
   EVOLUTION_BY_WEAPON,
   EVOLUTION_POOL,
   getEmpStats,
+  getGaussStats,
   getMissileStats,
   getMortarStats,
   getOrbStats,
+  getTurretStats,
+  isEvolutionId,
   MAX_UPGRADE_RANK,
   PassiveUpgradeId,
   UPGRADE_BY_ID,
@@ -25,9 +28,12 @@ import {
 export {
   EVOLUTION_POOL,
   getEmpStats,
+  getGaussStats,
   getMissileStats,
   getMortarStats,
   getOrbStats,
+  getTurretStats,
+  isEvolutionId,
   MAX_UPGRADE_RANK,
   UPGRADE_POOL,
 };
@@ -252,11 +258,7 @@ export function applyUpgradeToPlayer(player: PlayerState, upgradeId: UpgradeId):
     return;
   }
 
-  if (
-    upgradeId === 'swarm_barrage' ||
-    upgradeId === 'plasma_sawblades' ||
-    upgradeId === 'carpet_bombing'
-  ) {
+  if (isEvolutionId(upgradeId)) {
     player.evolutions[upgradeId] = true;
     if (upgradeId === 'plasma_sawblades') {
       player.orbitRadius = Math.round(104 * player.areaMultiplier);
@@ -265,6 +267,13 @@ export function applyUpgradeToPlayer(player: PlayerState, upgradeId: UpgradeId):
       player.missileCooldown = 0.02;
     } else if (upgradeId === 'carpet_bombing') {
       player.mortarCooldown = 0.02;
+    } else if (upgradeId === 'ion_storm') {
+      player.empCooldown = 0.02;
+      player.ionArcCooldown = 0.02;
+    } else if (upgradeId === 'railgun_lance') {
+      player.gaussCooldown = 0.02;
+    } else if (upgradeId === 'autonomous_bastion') {
+      player.turretCooldown = 0.02;
     }
     return;
   }
@@ -282,6 +291,12 @@ export function applyUpgradeToPlayer(player: PlayerState, upgradeId: UpgradeId):
     case 'emp_pulse':
       if (nextRank === 1) player.empCooldown = 0.05;
       break;
+    case 'gauss_slug':
+      if (nextRank === 1) player.gaussCooldown = 0.05;
+      break;
+    case 'sentry_turret':
+      if (nextRank === 1) player.turretCooldown = 0.05;
+      break;
     case 'combat_boots':
       player.speed = Math.round(player.baseSpeed * (1 + 0.12 * nextRank));
       break;
@@ -291,6 +306,24 @@ export function applyUpgradeToPlayer(player: PlayerState, upgradeId: UpgradeId):
     case 'reactive_plating':
       player.maxHp += 15;
       player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.2));
+      break;
+    case 'capacitor_coil': {
+      player.cooldownMultiplier = player.baseCooldownMultiplier * Math.max(0.5, 1 - 0.07 * nextRank);
+      player.areaMultiplier = player.baseAreaMultiplier * (1 + 0.08 * nextRank);
+      const orbBaseRadius = player.evolutions.plasma_sawblades ? 104 : 76;
+      const orbBaseSize = player.evolutions.plasma_sawblades ? 15 : 11;
+      player.orbitRadius = Math.round(orbBaseRadius * player.areaMultiplier);
+      player.orbSize = Math.round(orbBaseSize * (1 + (player.areaMultiplier - 1) * 0.4));
+      break;
+    }
+    case 'gyro_stabilizer':
+      player.projectileSpeedMultiplier =
+        player.baseProjectileSpeedMultiplier * (1 + 0.12 * nextRank);
+      player.bonusPierce = player.baseBonusPierce + nextRank;
+      break;
+    case 'targeting_optics':
+      player.critChance = 0.07 * nextRank;
+      player.rangeMultiplier = 1 + 0.1 * nextRank;
       break;
   }
 }

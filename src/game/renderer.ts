@@ -3,6 +3,8 @@ import { ObjectPool } from './pools';
 import {
   ActiveMapEvent,
   AirstrikeCircle,
+  BeamKind,
+  BeamSegment,
   DamageNumber,
   Enemy,
   EnemyKind,
@@ -15,10 +17,38 @@ import {
   Pickup,
   PickupKind,
   PlayerState,
+  SentryTurret,
   SupplyCrate,
+  ThermalVent,
   XpGem,
+  ZoneHazardState,
 } from './types';
 import { getOrbStats } from './upgrades';
+import {
+  getArcticIceInSector,
+  getDesertSandInSector,
+  getUrbanBlockInSector,
+  SectorBlockObstacle,
+  SectorEllipsePatch,
+} from './zoneHazards';
+
+const RENDER_PATCH_SCRATCH: SectorEllipsePatch = {
+  active: false,
+  cx: 0,
+  cy: 0,
+  rx: 0,
+  ry: 0,
+  rot: 0,
+};
+
+const RENDER_BLOCK_SCRATCH: SectorBlockObstacle = {
+  active: false,
+  x: 0,
+  y: 0,
+  w: 0,
+  h: 0,
+  horizontal: true,
+};
 
 const OUTLINE_COLOR = '#090D16';
 const SHADOW_COLOR = 'rgba(9, 13, 22, 0.28)';
@@ -40,6 +70,8 @@ export interface RenderContext {
   player: PlayerState;
   enemies: ObjectPool<Enemy>;
   missiles: ObjectPool<Missile>;
+  beams: ObjectPool<BeamSegment>;
+  turrets: ObjectPool<SentryTurret>;
   particles: ObjectPool<Particle>;
   damageNumbers: ObjectPool<DamageNumber>;
   gems: ObjectPool<XpGem>;
@@ -47,6 +79,7 @@ export interface RenderContext {
   pickups: ObjectPool<Pickup>;
   fireZones: ObjectPool<FireZone>;
   mapEvent: ActiveMapEvent;
+  zoneHazard: ZoneHazardState;
   joystick: JoystickState;
 }
 
@@ -65,6 +98,8 @@ export function renderFrame(rc: RenderContext): void {
     player,
     enemies,
     missiles,
+    beams,
+    turrets,
     particles,
     damageNumbers,
     gems,
@@ -72,6 +107,7 @@ export function renderFrame(rc: RenderContext): void {
     pickups,
     fireZones,
     mapEvent,
+    zoneHazard,
     joystick,
   } = rc;
 
@@ -106,13 +142,24 @@ export function renderFrame(rc: RenderContext): void {
     }
   }
 
-  // 2b. Carpet Bombing Lingering Fire Zones (ground layer)
+  // 2b. Carpet Bombing Lingering Fire Zones & Railgun Lance Electrified Ground Trails
   for (let i = 0; i < fireZones.activeCount; i++) {
     const fz = fireZones.items[i];
     if (fz.x + fz.radius < viewLeft || fz.x - fz.radius > viewRight || fz.y + fz.radius < viewTop || fz.y - fz.radius > viewBottom) {
       continue;
     }
     drawFireZone(ctx, fz);
+  }
+
+  for (let i = 0; i < beams.activeCount; i++) {
+    const b = beams.items[i];
+    if (b.kind !== BeamKind.ELECTRIC_TRAIL) continue;
+    const minX = Math.min(b.x1, b.x2) - 24;
+    const maxX = Math.max(b.x1, b.x2) + 24;
+    const minY = Math.min(b.y1, b.y2) - 24;
+    const maxY = Math.max(b.y1, b.y2) + 24;
+    if (maxX < viewLeft || minX > viewRight || maxY < viewTop || minY > viewBottom) continue;
+    drawElectricTrail(ctx, b);
   }
 
   // 2c. Dynamic Map Event Ground Layer (Signal Relay Zone, Convoy Route, or Danger Zone Airstrike Circles)
@@ -127,6 +174,23 @@ export function renderFrame(rc: RenderContext): void {
         if (!ac.active) continue;
         drawDangerAirstrikeCircle(ctx, ac);
       }
+    }
+  }
+
+  // 2d. Zone-Specific Ground Hazards (Arctic Thermal Vent Telegraphs & Bursts)
+  if (zoneHazard.mechanic === 'arctic_ice') {
+    for (let i = 0; i < zoneHazard.vents.length; i++) {
+      const v = zoneHazard.vents[i];
+      if (!v.active) continue;
+      if (
+        v.x + v.radius < viewLeft ||
+        v.x - v.radius > viewRight ||
+        v.y + v.radius < viewTop ||
+        v.y - v.radius > viewBottom
+      ) {
+        continue;
+      }
+      drawThermalVent(ctx, v);
     }
   }
 
@@ -223,7 +287,33 @@ export function renderFrame(rc: RenderContext): void {
     drawSupplyConvoyTruck(ctx, mapEvent);
   }
 
-  // 7. Player Operative
+  // 6b. Deployable Sentry Turrets & Autonomous Bastions
+  for (let i = 0; i < turrets.activeCount; i++) {
+    const t = turrets.items[i];
+    if (t.x < viewLeft - 40 || t.x > viewRight + 40 || t.y < viewTop - 40 || t.y > viewBottom + 40) {
+      continue;
+    }
+    drawSentryTurret(ctx, t);
+  }
+
+  // 7. Player Operative (with subtle traction/sand ground ring when active)
+  if (zoneHazard.playerOnIce) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(player.x, player.y + player.radius * 0.92, player.radius * 1.25, player.radius * 0.56, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (zoneHazard.playerInSand) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(player.x, player.y + player.radius * 0.92, player.radius * 1.18, player.radius * 0.52, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   drawPlayer(ctx, player);
 
   // 8. Orbiting Isotope Orbs
@@ -231,14 +321,40 @@ export function renderFrame(rc: RenderContext): void {
     drawOrbitingIsotopes(ctx, player);
   }
 
-  // 9. Missiles & Arcing Mortar Shells
+  // 9. Missiles, Gauss Slugs, Railgun Lances, Turret Rounds & Arcing Mortar Shells
   for (let i = 0; i < missiles.activeCount; i++) {
     const m = missiles.items[i];
     if (m.kind === MissileKind.MORTAR) {
       drawMortarShell(ctx, m, theme);
     } else {
       if (m.x < viewLeft || m.x > viewRight || m.y < viewTop || m.y > viewBottom) continue;
-      drawHomingMissile(ctx, m);
+      if (m.kind === MissileKind.GAUSS_SLUG) {
+        drawGaussSlug(ctx, m);
+      } else if (m.kind === MissileKind.RAILGUN_LANCE) {
+        drawRailgunLance(ctx, m);
+      } else if (m.kind === MissileKind.TURRET_BULLET) {
+        drawTurretBullet(ctx, m);
+      } else if (m.kind === MissileKind.TURRET_ROCKET) {
+        drawTurretRocket(ctx, m);
+      } else {
+        drawHomingMissile(ctx, m);
+      }
+    }
+  }
+
+  // 9b. Active Chain Lightning Arcs & Railgun Beams
+  for (let i = 0; i < beams.activeCount; i++) {
+    const b = beams.items[i];
+    if (b.kind === BeamKind.ELECTRIC_TRAIL) continue;
+    const minX = Math.min(b.x1, b.x2) - 40;
+    const maxX = Math.max(b.x1, b.x2) + 40;
+    const minY = Math.min(b.y1, b.y2) - 40;
+    const maxY = Math.max(b.y1, b.y2) + 40;
+    if (maxX < viewLeft || minX > viewRight || maxY < viewTop || minY > viewBottom) continue;
+    if (b.kind === BeamKind.RAIL_BEAM) {
+      drawRailBeam(ctx, b);
+    } else {
+      drawLightningArc(ctx, b);
     }
   }
 
@@ -265,6 +381,26 @@ export function renderFrame(rc: RenderContext): void {
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // 11b. Directional Wind / Sand / Sea-Spray Streaks (pooled)
+  for (let i = 0; i < particles.activeCount; i++) {
+    const p = particles.items[i];
+    if (p.kind !== ParticleKind.WIND_STREAK) continue;
+    if (p.x < viewLeft || p.x > viewRight || p.y < viewTop || p.y > viewBottom) continue;
+    const t = p.life / p.maxLife;
+    const vLen = Math.hypot(p.vx, p.vy) || 1;
+    const nx = p.vx / vLen;
+    const ny = p.vy / vLen;
+    const segLen = p.size * (0.65 + t * 0.55);
+    ctx.globalAlpha = Math.min(0.68, t * 0.85);
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(p.x - nx * segLen * 0.5, p.y - ny * segLen * 0.5);
+    ctx.lineTo(p.x + nx * segLen * 0.5, p.y + ny * segLen * 0.5);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -341,6 +477,14 @@ export function renderFrame(rc: RenderContext): void {
         `${distMeters}m`
       );
     }
+  }
+
+  // 13c. Screen-space Zone Telegraph & Active Gust/Roll Indicator
+  if (
+    zoneHazard.phase !== 'idle' &&
+    (zoneHazard.mechanic === 'desert_gust' || zoneHazard.mechanic === 'naval_swell')
+  ) {
+    drawZoneDirectionalCue(ctx, width, height, zoneHazard);
   }
 
   // 14. Screen-space Floating Virtual Joystick
@@ -487,6 +631,155 @@ function drawTacticalGrid(
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
+  }
+
+  // Optional Urban Proving Ground concrete lanes, hazard curbs & low toy-block cover accents
+  if (g.laneMarking) {
+    const avenueSpacing = SECTOR_SIZE * 2;
+    const startAvX = Math.floor(left / avenueSpacing);
+    const endAvX = Math.ceil(right / avenueSpacing);
+    const startAvY = Math.floor(top / avenueSpacing);
+    const endAvY = Math.ceil(bottom / avenueSpacing);
+    const dashPeriod = 42;
+    const dashStartX = Math.floor(left / dashPeriod) * dashPeriod;
+    const dashStartY = Math.floor(top / dashPeriod) * dashPeriod;
+
+    ctx.strokeStyle = g.laneMarking;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([18, 24]);
+    ctx.lineDashOffset = 0;
+    ctx.beginPath();
+    for (let ay = startAvY; ay <= endAvY; ay++) {
+      const cy = ay * avenueSpacing + SECTOR_SIZE * 0.5;
+      ctx.moveTo(dashStartX, cy);
+      ctx.lineTo(right, cy);
+    }
+    for (let ax = startAvX; ax <= endAvX; ax++) {
+      const cx = ax * avenueSpacing + SECTOR_SIZE * 0.5;
+      ctx.moveTo(cx, dashStartY);
+      ctx.lineTo(cx, bottom);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
+
+  if (g.hazardStripe) {
+    ctx.strokeStyle = g.hazardStripe;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        if (((sxIdx + syIdx) & 1) !== 0) continue;
+        const sx = sxIdx * SECTOR_SIZE;
+        const sy = syIdx * SECTOR_SIZE;
+        const inset = 14;
+        const leg = 22;
+        // Top-left & bottom-right concrete pad hazard corner brackets
+        ctx.moveTo(sx + inset, sy + inset + leg);
+        ctx.lineTo(sx + inset, sy + inset);
+        ctx.lineTo(sx + inset + leg, sy + inset);
+
+        ctx.moveTo(sx + SECTOR_SIZE - inset - leg, sy + SECTOR_SIZE - inset);
+        ctx.lineTo(sx + SECTOR_SIZE - inset, sy + SECTOR_SIZE - inset);
+        ctx.lineTo(sx + SECTOR_SIZE - inset, sy + SECTOR_SIZE - inset - leg);
+      }
+    }
+    ctx.stroke();
+  }
+
+  if (theme.zoneMechanic === 'desert_gust') {
+    for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        if (!getDesertSandInSector(sxIdx, syIdx, RENDER_PATCH_SCRATCH)) continue;
+        const { cx, cy, rx, ry, rot } = RENDER_PATCH_SCRATCH;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.fillStyle = 'rgba(180, 128, 62, 0.34)';
+        ctx.strokeStyle = 'rgba(146, 98, 42, 0.36)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Subtle dune ripple lines
+        ctx.strokeStyle = 'rgba(245, 214, 158, 0.36)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, ry * 0.12, rx * 0.55, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.moveTo(-rx * 0.35, ry * 0.25);
+        ctx.quadraticCurveTo(0, ry * 0.08, rx * 0.35, ry * 0.25);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  } else if (theme.zoneMechanic === 'arctic_ice') {
+    for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        if (!getArcticIceInSector(sxIdx, syIdx, RENDER_PATCH_SCRATCH)) continue;
+        const { cx, cy, rx, ry, rot } = RENDER_PATCH_SCRATCH;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.45)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp specular ice sheen streaks
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.65)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-rx * 0.42, -ry * 0.12);
+        ctx.lineTo(-rx * 0.08, -ry * 0.42);
+        ctx.moveTo(-rx * 0.14, ry * 0.18);
+        ctx.lineTo(rx * 0.28, -ry * 0.22);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  if (g.coverBlockFill && g.coverBlockTrim && g.coverBlockStud) {
+    for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        if (!getUrbanBlockInSector(sxIdx, syIdx, RENDER_BLOCK_SCRATCH)) continue;
+        const { x: bx, y: by, w: bw, h: bh, horizontal } = RENDER_BLOCK_SCRATCH;
+
+        // Low concrete toy-block tactical cover obstacle (matches O(1) sector collision)
+        ctx.fillStyle = 'rgba(9, 13, 22, 0.34)';
+        ctx.fillRect(bx + 4, by + 4, bw, bh);
+
+        ctx.fillStyle = g.coverBlockFill;
+        ctx.strokeStyle = OUTLINE_COLOR;
+        ctx.lineWidth = 2.4;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeRect(bx, by, bw, bh);
+
+        ctx.strokeStyle = g.coverBlockTrim;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(bx + 2.5, by + 2.5, bw - 5, bh - 5);
+
+        // Toy-brick stud circles along block top
+        ctx.fillStyle = g.coverBlockStud;
+        ctx.beginPath();
+        if (horizontal) {
+          ctx.arc(bx + 15, by + bh * 0.5, 4.4, 0, Math.PI * 2);
+          ctx.moveTo(bx + bw - 10.6, by + bh * 0.5);
+          ctx.arc(bx + bw - 15, by + bh * 0.5, 4.4, 0, Math.PI * 2);
+        } else {
+          ctx.arc(bx + bw * 0.5, by + 15, 4.4, 0, Math.PI * 2);
+          ctx.moveTo(bx + bw * 0.5 + 4.4, by + bh - 15);
+          ctx.arc(bx + bw * 0.5, by + bh - 15, 4.4, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+    }
   }
 }
 
@@ -644,6 +937,147 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, theme: ThemeConfig):
     drawRotor(ctx, armOffset, -armOffset, rotorR, -e.rotorPhase + 0.8);
     drawRotor(ctx, -armOffset, armOffset, rotorR, -e.rotorPhase + 1.4);
     drawRotor(ctx, armOffset, armOffset, rotorR, e.rotorPhase + 2.1);
+  } else if (e.kind === EnemyKind.SHIELD_BEARER) {
+    // Vanguard Shield-Bearer: Armored elite with curved frontal blast shield
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.scale(wobble, 2 - wobble);
+
+    // Heavy armored shoulders
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : ep.juggernautBody;
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3.2;
+    traceRoundRect(ctx, -r * 0.96, -r * 0.56, r * 1.92, r * 1.12, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Helmet dome + elite gold crest
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : ep.juggernautPlate;
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, -1, r * 0.64, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (!isFlashing) {
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.moveTo(-4, -r * 0.45);
+      ctx.lineTo(0, -r * 0.68);
+      ctx.lineTo(4, -r * 0.45);
+      ctx.lineTo(0, -r * 0.3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Rotated frontal curved riot/blast shield
+    ctx.save();
+    ctx.rotate(e.facingAngle);
+    const shieldR = r * 1.08;
+    const shieldArc = 1.02;
+
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(0, 0, shieldR, -shieldArc, shieldArc);
+    ctx.stroke();
+
+    ctx.strokeStyle = e.shieldFlash > 0 ? '#7DD3FC' : '#94A3B8';
+    ctx.lineWidth = 5.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, shieldR, -shieldArc, shieldArc);
+    ctx.stroke();
+
+    // Amber hazard centerline chevron on shield
+    ctx.strokeStyle = e.shieldFlash > 0 ? '#FFFFFF' : '#FACC15';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, shieldR, -0.34, 0.34);
+    ctx.stroke();
+
+    if (e.shieldFlash > 0) {
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.9)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR + 4.5, -shieldArc * 1.05, shieldArc * 1.05);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (e.kind === EnemyKind.FLANKER_RAIDER) {
+    // Flanker Raider: Sleek swept recon-raider with dash telegraph & speed streaks
+    if (e.elitePhase === 1) {
+      // Dash wind-up telegraph ring & arrow
+      ctx.strokeStyle = '#FB7185';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.rotate(e.facingAngle);
+
+    if (e.elitePhase === 1) {
+      // Forward telegraph chevron
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(r + 6, -7);
+      ctx.lineTo(r + 14, 0);
+      ctx.lineTo(r + 6, 7);
+      ctx.stroke();
+    } else if (e.elitePhase === 2) {
+      // Twin flank dash speed trails
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.7, -r * 0.55);
+      ctx.lineTo(-r * 1.75, -r * 0.72);
+      ctx.moveTo(-r * 0.7, r * 0.55);
+      ctx.lineTo(-r * 1.75, r * 0.72);
+      ctx.stroke();
+    }
+
+    // Swept chevron chassis
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#1E293B';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.28, 0);
+    ctx.lineTo(-r * 0.55, -r * 0.98);
+    ctx.lineTo(-r * 0.25, -r * 0.28);
+    ctx.lineTo(-r * 0.95, 0);
+    ctx.lineTo(-r * 0.25, r * 0.28);
+    ctx.lineTo(-r * 0.55, r * 0.98);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (!isFlashing) {
+      // Crimson wing fins + glowing amber visor
+      ctx.fillStyle = e.elitePhase >= 1 ? '#FB7185' : '#F43F5E';
+      ctx.beginPath();
+      ctx.moveTo(r * 0.35, 0);
+      ctx.lineTo(-r * 0.42, -r * 0.62);
+      ctx.lineTo(-r * 0.22, 0);
+      ctx.lineTo(-r * 0.42, r * 0.62);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(r * 0.42, 0, r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   } else if (e.kind === EnemyKind.JUGGERNAUT) {
     // Heavy Juggernaut: Bulky armored square silhouette
     ctx.scale(wobble, 2 - wobble);
@@ -1446,6 +1880,23 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
   ctx.ellipse(p.x, p.y + r * 0.95, r * 1.1, r * 0.48, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  if (p.evolutions.ion_storm) {
+    const pulse = 0.5 + 0.5 * Math.sin(p.ionArcCooldown * 18 + p.orbitAngle * 3);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 9 + pulse * 3, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FEF08A';
+    for (let k = 0; k < 3; k++) {
+      const a = p.orbitAngle * 2.2 + k * ((Math.PI * 2) / 3);
+      ctx.beginPath();
+      ctx.arc(p.x + Math.cos(a) * (r + 10), p.y + Math.sin(a) * (r + 10), 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 18) % 2 === 1) {
     ctx.globalAlpha = 0.55;
   }
@@ -1921,6 +2372,135 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.arc(12, -10, 3.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  } else if (p.characterId === 'ballistics_engineer') {
+    // The Ballistics Engineer: Cyan tech jacket, railgun carbine & dual cyan visor helmet
+    drawBoots(ctx, r, stride);
+
+    // Sleek coil rail-carbine held toward aimAngle
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    traceRoundRect(ctx, r * 0.25, -4.5, r * 1.1, 9, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22D3EE';
+    ctx.fillRect(r * 0.65, -3, 3.5, 6);
+    ctx.fillRect(r * 0.95, -3, 3.5, 6);
+    if (p.muzzleFlashTimer > 0) {
+      ctx.fillStyle = '#ECFEFF';
+      ctx.strokeStyle = '#22D3EE';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(r * 1.48, 0, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Cyan tech torso & dark slate chest plate
+    ctx.fillStyle = '#0E7490';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#1E293B';
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, -9, -2, 18, 13, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Engineer dome helmet & dual cyan optic visor
+    ctx.fillStyle = '#334155';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, -2, r * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    ctx.lineWidth = 1.8;
+    traceRoundRect(ctx, -2.5, -11, 5, 6, 1.5);
+    ctx.fill();
+    ctx.stroke();
+
+    const gx = Math.cos(p.aimAngle) * 2.4;
+    const gy = Math.sin(p.aimAngle) * 1.8;
+    ctx.fillStyle = '#0F172A';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.8;
+    traceRoundRect(ctx, gx - 8.5, gy - 4.5, 17, 6.5, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22D3EE';
+    ctx.beginPath();
+    ctx.arc(gx - 4, gy - 1.2, 2.2, 0, Math.PI * 2);
+    ctx.arc(gx + 4, gy - 1.2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.characterId === 'fortification_officer') {
+    // The Fortification Officer: Emerald armored vest, metallic pads, amber hard-hat & turret beacon
+    drawBoots(ctx, r, stride);
+
+    // Compact turret-deployer transceiver pod held toward aimAngle
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    traceRoundRect(ctx, r * 0.35, -6, r * 0.72, 12, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#34D399';
+    ctx.beginPath();
+    ctx.arc(r * 0.78, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Emerald pioneer vest
+    ctx.fillStyle = '#047857';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 2, r * 0.96, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Metallic shoulder pads
+    ctx.fillStyle = '#94A3B8';
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -r * 0.94, -3, 7, 7, 2);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, r * 0.94 - 7, -3, 7, 7, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bright amber hard-hat with brim
+    ctx.fillStyle = '#F59E0B';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, -2, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FEF08A';
+    ctx.lineWidth = 1.8;
+    traceRoundRect(ctx, -2.5, -10.5, 5, 6, 1.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Shoulder beacon antenna
+    ctx.fillStyle = '#34D399';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(-11, -9, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else {
     // The Logistics Chief: Clipboards, steaming coffee mug, and cargo vest
     drawBoots(ctx, r, stride);
@@ -2135,6 +2715,407 @@ function drawHomingMissile(ctx: CanvasRenderingContext2D, m: Missile): void {
   ctx.restore();
 }
 
+function drawGaussSlug(ctx: CanvasRenderingContext2D, m: Missile): void {
+  const angle = Math.atan2(m.vy, m.vx);
+
+  ctx.strokeStyle = 'rgba(34, 211, 238, 0.65)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(m.prevX, m.prevY);
+  ctx.lineTo(m.x, m.y);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = '#22D3EE';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(11, 0);
+  ctx.lineTo(-3, -4.5);
+  ctx.lineTo(-9, 0);
+  ctx.lineTo(-3, 4.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.beginPath();
+  ctx.moveTo(8, 0);
+  ctx.lineTo(-2, -2);
+  ctx.lineTo(-4, 0);
+  ctx.lineTo(-2, 2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawRailgunLance(ctx: CanvasRenderingContext2D, m: Missile): void {
+  const angle = Math.atan2(m.vy, m.vx);
+
+  ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(m.prevX, m.prevY);
+  ctx.lineTo(m.x, m.y);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(m.prevX, m.prevY);
+  ctx.lineTo(m.x, m.y);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = '#38BDF8';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(16, 0);
+  ctx.lineTo(-4, -5.5);
+  ctx.lineTo(-14, 0);
+  ctx.lineTo(-4, 5.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#FEF08A';
+  ctx.beginPath();
+  ctx.moveTo(12, 0);
+  ctx.lineTo(-3, -2.5);
+  ctx.lineTo(-9, 0);
+  ctx.lineTo(-3, 2.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawTurretBullet(ctx: CanvasRenderingContext2D, m: Missile): void {
+  const angle = Math.atan2(m.vy, m.vx);
+
+  ctx.strokeStyle = m.isEvolved ? 'rgba(250, 204, 21, 0.65)' : 'rgba(52, 211, 153, 0.55)';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(m.prevX, m.prevY);
+  ctx.lineTo(m.x, m.y);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = m.isEvolved ? '#FACC15' : '#A7F3D0';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2;
+  traceRoundRect(ctx, -6, -2.8, 13, 5.6, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawTurretRocket(ctx: CanvasRenderingContext2D, m: Missile): void {
+  const angle = Math.atan2(m.vy, m.vx);
+
+  ctx.strokeStyle = 'rgba(249, 115, 22, 0.72)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(m.prevX, m.prevY);
+  ctx.lineTo(m.x, m.y);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = '#FACC15';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.2;
+  traceRoundRect(ctx, -7, -3.5, 13, 7, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#EF4444';
+  ctx.beginPath();
+  ctx.moveTo(9.5, 0);
+  ctx.lineTo(3, -3.5);
+  ctx.lineTo(3, 3.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawElectricTrail(ctx: CanvasRenderingContext2D, b: BeamSegment): void {
+  const alpha = Math.max(0, Math.min(1, b.life / b.maxLife));
+  ctx.save();
+
+  ctx.globalAlpha = alpha * 0.36;
+  ctx.strokeStyle = '#22D3EE';
+  ctx.lineWidth = b.width;
+  ctx.beginPath();
+  ctx.moveTo(b.x1, b.y1);
+  ctx.lineTo(b.x2, b.y2);
+  ctx.stroke();
+
+  // Zero-GC deterministic electric spark spine
+  const dx = b.x2 - b.x1;
+  const dy = b.y2 - b.y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const flicker = b.life * 28 + b.seed;
+
+  ctx.globalAlpha = alpha * 0.92;
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(b.x1, b.y1);
+  for (let s = 1; s <= 3; s++) {
+    const t = s / 4;
+    const jitter = Math.sin(flicker + s * 2.7) * 5.5;
+    ctx.lineTo(b.x1 + dx * t + nx * jitter, b.y1 + dy * t + ny * jitter);
+  }
+  ctx.lineTo(b.x2, b.y2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawLightningArc(ctx: CanvasRenderingContext2D, b: BeamSegment): void {
+  const alpha = Math.max(0, Math.min(1, b.life / b.maxLife));
+  const dx = b.x2 - b.x1;
+  const dy = b.y2 - b.y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const steps = Math.max(4, Math.min(8, Math.round(len / 28)));
+  const jitterAmp = Math.min(16, len * 0.12);
+  const flicker = b.life * 45 + b.seed;
+
+  ctx.save();
+
+  // Outer electric cyan glow
+  ctx.globalAlpha = alpha * 0.55;
+  ctx.strokeStyle = b.color || '#38BDF8';
+  ctx.lineWidth = b.width * 2.2;
+  ctx.beginPath();
+  ctx.moveTo(b.x1, b.y1);
+  for (let s = 1; s < steps; s++) {
+    const t = s / steps;
+    const off = Math.sin(flicker + s * 3.1) * jitterAmp;
+    ctx.lineTo(b.x1 + dx * t + nx * off, b.y1 + dy * t + ny * off);
+  }
+  ctx.lineTo(b.x2, b.y2);
+  ctx.stroke();
+
+  // Crisp bright core arc
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = Math.max(1.8, b.width * 0.7);
+  ctx.beginPath();
+  ctx.moveTo(b.x1, b.y1);
+  for (let s = 1; s < steps; s++) {
+    const t = s / steps;
+    const off = Math.sin(flicker + s * 3.1) * jitterAmp;
+    ctx.lineTo(b.x1 + dx * t + nx * off, b.y1 + dy * t + ny * off);
+  }
+  ctx.lineTo(b.x2, b.y2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawRailBeam(ctx: CanvasRenderingContext2D, b: BeamSegment): void {
+  const alpha = Math.max(0, Math.min(1, b.life / b.maxLife));
+  ctx.save();
+
+  // Outer hyper-velocity cyan bloom
+  ctx.globalAlpha = alpha * 0.45;
+  ctx.strokeStyle = b.color || '#22D3EE';
+  ctx.lineWidth = b.width * 2.5 * alpha;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(b.x1, b.y1);
+  ctx.lineTo(b.x2, b.y2);
+  ctx.stroke();
+
+  // Crisp bright lance core
+  ctx.globalAlpha = alpha * 0.95;
+  ctx.strokeStyle = '#ECFEFF';
+  ctx.lineWidth = Math.max(1.8, b.width * 0.65 * alpha);
+  ctx.beginPath();
+  ctx.moveTo(b.x1, b.y1);
+  ctx.lineTo(b.x2, b.y2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawSentryTurret(ctx: CanvasRenderingContext2D, t: SentryTurret): void {
+  const pop = t.deployAnim < 1 ? 0.55 + Math.sin(t.deployAnim * Math.PI * 0.5) * 0.45 : 1;
+  const fade = t.life < 0.7 ? Math.max(0.25, t.life / 0.7) : 1;
+
+  // Perimeter Bastion Drop ring aura for Ultimate-deployed turrets
+  if (t.isUltimate) {
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, 23 * pop, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Faint range/shield aura for Autonomous Bastion
+  if (t.isEvolved) {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.07)';
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, 92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, 92, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Ground shadow
+  ctx.fillStyle = SHADOW_COLOR;
+  ctx.beginPath();
+  ctx.ellipse(t.x, t.y + 11, 16 * pop, 7 * pop, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.translate(t.x, t.y);
+  ctx.scale(pop, pop);
+
+  // Tripod / armored base legs
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  for (let k = 0; k < 3; k++) {
+    const la = -Math.PI * 0.5 + k * ((Math.PI * 2) / 3);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(la) * 14, Math.sin(la) * 14);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = t.isEvolved ? '#D97706' : '#475569';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  for (let k = 0; k < 3; k++) {
+    const la = -Math.PI * 0.5 + k * ((Math.PI * 2) / 3);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(la) * 14, Math.sin(la) * 14);
+  }
+  ctx.stroke();
+
+  // Base chassis pad
+  ctx.fillStyle = t.isEvolved ? '#F59E0B' : '#334155';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, t.isEvolved ? 12 : 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Rotating turret head & barrel(s)
+  ctx.save();
+  ctx.rotate(t.aimAngle);
+  const rec = -t.recoil;
+
+  if (t.isEvolved) {
+    // Twin heavy barrels
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, 4 + rec, -7.5, 16, 4.5, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, 4 + rec, 3, 16, 4.5, 1.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Side micro-rocket pods
+    ctx.fillStyle = '#EF4444';
+    traceRoundRect(ctx, -6, -12, 10, 4.5, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -6, 7.5, 10, 4.5, 1.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bastion armored dome
+    ctx.fillStyle = '#FACC15';
+    traceRoundRect(ctx, -9 + rec * 0.4, -8, 16, 16, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.arc(1 + rec * 0.4, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (t.muzzleFlashTimer > 0) {
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(21 + rec, -5.2, 4.5, 0, Math.PI * 2);
+      ctx.arc(21 + rec, 5.2, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Single rapid-fire barrel
+    ctx.fillStyle = '#94A3B8';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, 4 + rec, -3, 15, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Olive/emerald toy-soldier turret housing
+    ctx.fillStyle = '#10B981';
+    traceRoundRect(ctx, -8 + rec * 0.4, -7, 15, 14, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ECFDF5';
+    ctx.beginPath();
+    ctx.arc(rec * 0.4, 0, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (t.muzzleFlashTimer > 0) {
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(21 + rec, 0, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  ctx.restore();
+
+  // Compact duration timer bar below turret
+  const bw = t.isEvolved ? 30 : 24;
+  const bh = 3.5;
+  const bx = t.x - bw * 0.5;
+  const by = t.y + 15;
+  const pct = Math.max(0, Math.min(1, t.life / t.maxLife));
+  ctx.fillStyle = OUTLINE_COLOR;
+  ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = t.isEvolved ? '#FACC15' : '#34D399';
+  ctx.fillRect(bx, by, bw * pct, bh);
+}
+
 function drawMortarGroundMarker(
   ctx: CanvasRenderingContext2D,
   m: Missile,
@@ -2225,6 +3206,114 @@ function drawJoystick(ctx: CanvasRenderingContext2D, joy: JoystickState): void {
   ctx.arc(currentX - 5, currentY - 5, 6, 0, Math.PI * 2);
   ctx.fill();
 
+  ctx.restore();
+}
+
+function drawThermalVent(ctx: CanvasRenderingContext2D, v: ThermalVent): void {
+  ctx.save();
+  if (v.timer > 0) {
+    const progress = Math.max(0, Math.min(1, 1 - v.timer / v.maxTimer));
+    const pulse = 0.14 + Math.sin(progress * Math.PI * 6) * 0.05;
+
+    ctx.fillStyle = `rgba(249, 115, 22, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(251, 146, 60, 0.34)';
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, v.radius * progress, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#EA580C';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Glowing thermal vent fissure at center
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#9A3412';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, 7 + progress * 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (v.eruptTimer > 0) {
+    const fade = Math.max(0, Math.min(1, v.eruptTimer / 0.45));
+    ctx.globalAlpha = fade * 0.55;
+    ctx.fillStyle = '#FB923C';
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = fade * 0.85;
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, v.radius * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawZoneDirectionalCue(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  zh: ZoneHazardState
+): void {
+  const isWind = zh.mechanic === 'desert_gust';
+  const isTelegraph = zh.phase === 'telegraph';
+  const angle = Math.atan2(zh.dirY, zh.dirX);
+  const accent = isWind ? '#F59E0B' : '#38BDF8';
+  const label = isWind
+    ? isTelegraph
+      ? 'SAND GUST INBOUND'
+      : 'SAND GUST'
+    : isTelegraph
+      ? 'DECK ROLL INBOUND'
+      : 'DECK ROLL';
+
+  const pulse = isTelegraph
+    ? 0.55 + Math.sin((zh.timer / Math.max(0.1, zh.maxTimer)) * Math.PI * 8) * 0.3
+    : 0.45 + zh.strength * 0.4;
+
+  // Compact top-center indicator badge below HUD timer bar
+  const boxW = 152;
+  const boxH = 22;
+  const cx = width * 0.5;
+  const cy = Math.min(height * 0.22, 86);
+
+  ctx.save();
+  ctx.globalAlpha = Math.min(0.92, pulse + 0.2);
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.82)';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.6;
+  traceRoundRect(ctx, cx - boxW * 0.5, cy - boxH * 0.5, boxW, boxH, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Directional arrow glyph inside badge
+  ctx.save();
+  ctx.translate(cx - boxW * 0.5 + 16, cy);
+  ctx.rotate(angle);
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.moveTo(6, 0);
+  ctx.lineTo(-4, -4.5);
+  ctx.lineTo(-2, 0);
+  ctx.lineTo(-4, 4.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.font = '700 10px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#F8FAFC';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, cx + 8, cy + 0.5);
   ctx.restore();
 }
 

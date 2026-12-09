@@ -37,10 +37,11 @@
   .overflow-y-auto {
     touch-action: pan-y;
     overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .hud-safe-top {
-    padding-top: env(safe-area-inset-top);
+    padding-top: max(0px, env(safe-area-inset-top));
   }
 
   .hud-safe-x {
@@ -57,6 +58,11 @@
 
   .safe-bottom-left {
     bottom: max(0.375rem, env(safe-area-inset-bottom));
-    left: max(0.5rem, env(safe-area-inset-left));
+    left: max(0.75rem, env(safe-area-inset-left));
+  }
+
+  .safe-bottom-right {
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    right: max(0.75rem, env(safe-area-inset-right));
   }
 }

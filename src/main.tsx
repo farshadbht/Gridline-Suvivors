@@ -12,6 +12,21 @@ import '@fontsource/plus-jakarta-sans/700.css';
 import App from './App.tsx';
 import './index.css';
 
-registerSW({immediate: true});
+function isPackagedNativeContext(): boolean {
+  if (typeof window === 'undefined') return false;
+  const win = window as unknown as { Capacitor?: unknown; cordova?: unknown };
+  const proto = window.location?.protocol ?? '';
+  return (
+    Boolean(win.Capacitor || win.cordova) ||
+    proto === 'file:' ||
+    proto === 'capacitor:' ||
+    proto === 'app:' ||
+    document.referrer.startsWith('android-app://')
+  );
+}
+
+if ('serviceWorker' in navigator && !isPackagedNativeContext()) {
+  registerSW({immediate: true});
+}
 
 createRoot(document.getElementById('root')!).render(<App />);

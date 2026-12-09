@@ -29,13 +29,17 @@ export type CharacterId =
   | 'admiral'
   | 'logistics_chief'
   | 'artillery_ace'
-  | 'cyber_commando';
+  | 'cyber_commando'
+  | 'ballistics_engineer'
+  | 'fortification_officer';
 
 export type StartingWeaponId =
   | 'homing_missiles'
   | 'isotope_orbs'
   | 'mortar_shells'
-  | 'emp_pulse';
+  | 'emp_pulse'
+  | 'gauss_slug'
+  | 'sentry_turret';
 
 export interface CharacterStatsConfig {
   maxHp: number;
@@ -52,6 +56,24 @@ export interface CharacterStatsConfig {
   xpMultiplier: number;
   /** Extra Level-Up upgrade cards shown (0 = 3 cards, 1 = 4 cards) */
   extraUpgradeChoices: number;
+  /** Optional innate projectile pierce & bounce bonus */
+  bonusPierce?: number;
+  /** Optional ricochet target-acquisition range multiplier */
+  ricochetRangeMultiplier?: number;
+  /** Optional deploy cadence multiplier for Sentry Turrets (lower = faster) */
+  turretDeploySpeedMultiplier?: number;
+  /** Optional active uptime multiplier for Sentry Turrets */
+  turretDurationMultiplier?: number;
+  /** Optional fire-rate multiplier for Sentry Turrets (lower = faster) */
+  turretFireRateMultiplier?: number;
+  /** Optional bonus active regular turret capacity */
+  turretMaxActiveBonus?: number;
+}
+
+export interface CharacterUltimateConfig {
+  name: string;
+  description: string;
+  cooldownSec: number;
 }
 
 export interface CharacterConfig {
@@ -65,6 +87,8 @@ export interface CharacterConfig {
   unlockMedals: number;
   /** Optional milestone required in Unlocks before selecting this operative */
   unlockMilestoneId?: MilestoneId;
+  /** Optional active Signature Ultimate ability */
+  ultimate?: CharacterUltimateConfig;
   stats: CharacterStatsConfig;
 }
 
@@ -209,6 +233,62 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
       areaMultiplier: 1.1,
       xpMultiplier: 1.05,
       extraUpgradeChoices: 0,
+    },
+  },
+  ballistics_engineer: {
+    id: 'ballistics_engineer',
+    name: 'The Ballistics Engineer',
+    weaponName: 'Ricochet Gauss Slug',
+    startingWeapon: 'gauss_slug',
+    statSummary: '+1 Pierce/Bounce · +20% Proj. Speed',
+    accentColor: '#22D3EE',
+    unlockMedals: 0,
+    ultimate: {
+      name: 'Overcharged Rail-Salvo',
+      description: 'Fires a piercing fan of hyper-velocity rail slugs',
+      cooldownSec: 16,
+    },
+    stats: {
+      maxHp: 115,
+      speed: 196,
+      pickupRadius: 92,
+      armorMultiplier: 1.0,
+      cooldownMultiplier: 0.95,
+      projectileSpeedMultiplier: 1.2,
+      areaMultiplier: 1.0,
+      xpMultiplier: 1.0,
+      extraUpgradeChoices: 0,
+      bonusPierce: 1,
+      ricochetRangeMultiplier: 1.35,
+    },
+  },
+  fortification_officer: {
+    id: 'fortification_officer',
+    name: 'The Fortification Officer',
+    weaponName: 'Deployable Sentry Turret',
+    startingWeapon: 'sentry_turret',
+    statSummary: '+25% Turret Uptime · +20% Turret Rate',
+    accentColor: '#34D399',
+    unlockMedals: 0,
+    ultimate: {
+      name: 'Perimeter Bastion Drop',
+      description: 'Deploys a ring of 4 auto-turrets + protective shockwave',
+      cooldownSec: 18,
+    },
+    stats: {
+      maxHp: 130,
+      speed: 184,
+      pickupRadius: 94,
+      armorMultiplier: 0.9,
+      cooldownMultiplier: 1.0,
+      projectileSpeedMultiplier: 1.0,
+      areaMultiplier: 1.1,
+      xpMultiplier: 1.0,
+      extraUpgradeChoices: 0,
+      turretDeploySpeedMultiplier: 0.8,
+      turretDurationMultiplier: 1.25,
+      turretFireRateMultiplier: 0.8,
+      turretMaxActiveBonus: 1,
     },
   },
 };

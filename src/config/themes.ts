@@ -18,7 +18,14 @@
 
 import type { MilestoneId } from './milestones';
 
-export type ThemeId = 'desert' | 'arctic' | 'naval' | 'jungle' | 'volcanic';
+export type ThemeId = 'desert' | 'arctic' | 'naval' | 'urban' | 'jungle' | 'volcanic';
+
+export type ThemeZoneMechanicId =
+  | 'desert_gust'
+  | 'arctic_ice'
+  | 'naval_swell'
+  | 'urban_blocks'
+  | 'none';
 
 export interface ThemeGroundConfig {
   base: string;
@@ -31,6 +38,16 @@ export interface ThemeGroundConfig {
   runwayDash?: string;
   /** Optional runway deck edge stripe color */
   runwayEdge?: string;
+  /** Optional dashed concrete street lane markings */
+  laneMarking?: string;
+  /** Optional safety-amber hazard lane/curb striping */
+  hazardStripe?: string;
+  /** Optional low toy-block cover base fill */
+  coverBlockFill?: string;
+  /** Optional low toy-block cover bevel trim */
+  coverBlockTrim?: string;
+  /** Optional low toy-block stud accent color */
+  coverBlockStud?: string;
 }
 
 export interface ThemeEnemiesConfig {
@@ -68,6 +85,7 @@ export interface ThemeConfig {
   id: ThemeId;
   name: string;
   subtitle: string;
+  zoneMechanic: ThemeZoneMechanicId;
   swatchPrimary: string;
   swatchSecondary: string;
   /** Optional milestone required in Unlocks before selecting this theme */
@@ -82,7 +100,8 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   desert: {
     id: 'desert',
     name: 'Desert Proving Ground',
-    subtitle: 'Sunbaked sand & dusty range sectors',
+    subtitle: 'Directional sand gusts & slow sand dunes',
+    zoneMechanic: 'desert_gust',
     swatchPrimary: '#D8B886',
     swatchSecondary: '#EA580C',
     ground: {
@@ -125,7 +144,8 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   arctic: {
     id: 'arctic',
     name: 'Arctic Test Range',
-    subtitle: 'Crisp slate-blue ice & snow grid',
+    subtitle: 'Slick low-traction ice & thermal vent bursts',
+    zoneMechanic: 'arctic_ice',
     swatchPrimary: '#DCE8F5',
     swatchSecondary: '#0284C7',
     ground: {
@@ -168,7 +188,8 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   naval: {
     id: 'naval',
     name: 'Naval Carrier Deck',
-    subtitle: 'Deep ocean slate & crisp white runway markings',
+    subtitle: 'Crosswind roll waves & crisp runway markings',
+    zoneMechanic: 'naval_swell',
     swatchPrimary: '#1E293B',
     swatchSecondary: '#F8FAFC',
     ground: {
@@ -210,10 +231,60 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
       tier2Facet: '#FEF9C3',
     },
   },
+  urban: {
+    id: 'urban',
+    name: 'Urban Proving Ground',
+    subtitle: 'Toy-block cover lanes & hazard markers',
+    zoneMechanic: 'urban_blocks',
+    swatchPrimary: '#334155',
+    swatchSecondary: '#F59E0B',
+    ground: {
+      base: '#283240',
+      tileAlt: '#2E3A4A',
+      minorGrid: '#394659',
+      majorGrid: '#4B5B73',
+      crosshair: '#F59E0B',
+      rangeRing: 'rgba(245, 158, 11, 0.22)',
+      laneMarking: 'rgba(226, 232, 240, 0.24)',
+      hazardStripe: 'rgba(245, 158, 11, 0.34)',
+      coverBlockFill: '#3B4758',
+      coverBlockTrim: '#4F5E73',
+      coverBlockStud: '#64748B',
+    },
+    enemies: {
+      trooperUniform: '#F43F5E',
+      trooperHelmet: '#9F1239',
+      droneBody: '#FB923C',
+      droneCore: '#FEF08A',
+      juggernautBody: '#4338CA',
+      juggernautPlate: '#6366F1',
+      juggernautVisor: '#22D3EE',
+      bossJetBody: '#CBD5E1',
+      bossJetWing: '#F8FAFC',
+    },
+    explosions: {
+      trooperSpark: '#F59E0B',
+      droneSpark: '#38BDF8',
+      juggernautSpark: '#F43F5E',
+      bossSpark: '#FB923C',
+      mortarRing: '#F97316',
+      mortarCore: '#FEF08A',
+      hitSpark: '#FDE68A',
+    },
+    gems: {
+      tier0Fill: '#38BDF8',
+      tier0Facet: '#E0F2FE',
+      tier1Fill: '#34D399',
+      tier1Facet: '#D1FAE5',
+      tier2Fill: '#FACC15',
+      tier2Facet: '#FEF9C3',
+    },
+  },
   jungle: {
     id: 'jungle',
     name: 'Jungle Proving Ground',
     subtitle: 'Mossy canopy clearings & tactical mud grid',
+    zoneMechanic: 'none',
     swatchPrimary: '#3F6212',
     swatchSecondary: '#BEF264',
     unlockMilestoneId: 'master_tactician',
@@ -258,6 +329,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
     id: 'volcanic',
     name: 'Volcanic Test Crater',
     subtitle: 'Charred basalt grid & glowing magma fissures',
+    zoneMechanic: 'none',
     swatchPrimary: '#291D1C',
     swatchSecondary: '#FB923C',
     unlockMilestoneId: 'ace_interceptor',

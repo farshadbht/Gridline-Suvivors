@@ -3,6 +3,7 @@ import { CHARACTERS } from '../config/characters';
 import { GAME_MODES } from '../config/modes';
 import { THEMES } from '../config/themes';
 import { BattleRecord, formatRunDuration } from '../game/records';
+import { TACTICAL_DOCTRINE_MAP } from '../game/types';
 import { CharacterIcon } from './CharacterIcon';
 
 interface BattleRecordsModalProps {
@@ -109,6 +110,14 @@ export function BattleRecordsModal({
                         <span className="text-[10px] font-mono font-semibold text-slate-400">
                           {modeCfg.shortLabel}
                         </span>
+                        {rec.doctrineId && rec.doctrineId !== 'standard' && (
+                          <span
+                            className="text-[10px] font-mono font-bold"
+                            style={{ color: TACTICAL_DOCTRINE_MAP[rec.doctrineId].accentColor }}
+                          >
+                            · {TACTICAL_DOCTRINE_MAP[rec.doctrineId].shortLabel}
+                          </span>
+                        )}
                       </div>
 
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-400">

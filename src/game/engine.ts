@@ -3,6 +3,7 @@ import { GAME_MODES, GameModeId } from '../config/modes';
 import { ThemeConfig, ThemeId, THEMES } from '../config/themes';
 import {
   createDefaultThreatModifiers,
+  getPhaseElitePacing,
   getThreatMedalBonusPct,
   ThreatModifiersState,
 } from '../config/threats';
@@ -16,6 +17,7 @@ import {
 } from './meta';
 import type { LiveMilestoneProgressDelta } from './unlocks';
 import {
+  createBeamPool,
   createCratePool,
   createDamageNumberPool,
   createEnemyPool,
@@ -23,6 +25,7 @@ import {
   createMissilePool,
   createParticlePool,
   createPickupPool,
+  createTurretPool,
   createXpGemPool,
   ObjectPool,
 } from './pools';
@@ -32,6 +35,8 @@ import {
   ActiveMapEvent,
   AirstrikeCircle,
   BaseUpgradeId,
+  BeamKind,
+  BeamSegment,
   CameraZoomLevel,
   CharacterId,
   DamageNumber,
@@ -52,17 +57,30 @@ import {
   PlayerState,
   RunCompletePayload,
   RunMedalReward,
+  SentryTurret,
   SupplyCrate,
+  TACTICAL_DOCTRINE_MAP,
+  TacticalDoctrineId,
+  ThermalVent,
   UpgradeId,
   UpgradeOption,
   XpGem,
+  ZoneHazardState,
 } from './types';
+import {
+  isPointInArcticIce,
+  isPointInDesertSand,
+  resolveUrbanBlockCollision,
+} from './zoneHazards';
 import {
   applyUpgradeToPlayer,
   getEmpStats,
+  getGaussStats,
   getMissileStats,
   getMortarStats,
   getOrbStats,
+  getTurretStats,
+  isEvolutionId,
   pickUpgradeOptions,
   replaceBanishedUpgradeOption,
 } from './upgrades';
@@ -91,6 +109,7 @@ export class SurvivalEngine {
   private gameSpeed: 1 | 2 = 1;
   private cameraZoom: CameraZoomLevel = loadCameraZoom();
   private threatModifiers: ThreatModifiersState = createDefaultThreatModifiers();
+  private selectedDoctrineId: TacticalDoctrineId = 'standard';
 
   private gameState: GameState = 'TITLE';
   private pausedBeforePortrait = false;
@@ -99,6 +118,8 @@ export class SurvivalEngine {
   private spawnTimer = 0.6;
   private droneTimer = 4.5;
   private juggTimer = 8.0;
+  private shieldBearerTimer = 9.0;
+  private flankerRaiderTimer = 7.5;
   private crateTimer = CRATE_INTERVAL_SEC;
   private eventTimer = MAP_EVENT_INTERVAL_SEC;
   private eventDeck: MapEventType[] = ['signal_relay', 'supply_convoy', 'danger_airstrike'];
@@ -126,6 +147,8 @@ export class SurvivalEngine {
 
   private readonly enemies: ObjectPool<Enemy>;
   private readonly missiles: ObjectPool<Missile>;
+  private readonly beams: ObjectPool<BeamSegment>;
+  private readonly turrets: ObjectPool<SentryTurret>;
   private readonly particles: ObjectPool<Particle>;
   private readonly damageNumbers: ObjectPool<DamageNumber>;
   private readonly gems: ObjectPool<XpGem>;
@@ -133,11 +156,12 @@ export class SurvivalEngine {
   private readonly pickups: ObjectPool<Pickup>;
   private readonly fireZones: ObjectPool<FireZone>;
   private readonly mapEvent: ActiveMapEvent;
+  private readonly zoneHazard: ZoneHazardState;
 
   private readonly enemyUids: Int32Array;
-  private readonly missileHit1: Int32Array;
-  private readonly missileHit2: Int32Array;
-  private readonly missileHit3: Int32Array;
+  private readonly missileHits: Int32Array;
+  private readonly chainHitUids = new Int32Array(8);
+  private lastCritHit = false;
 
   private upgradeChoices: UpgradeOption[] = [];
   private rerollsRemaining = 2;
@@ -153,7 +177,9 @@ export class SurvivalEngine {
     damage: 0,
     moveSpeed: 0,
     medalGain: 0,
-    tacticalTokens: 0,
+    rerollTokens: 0,
+    banishTokens: 0,
+    emergencySupply: 0,
   };
 
   // 30-frame rolling FPS safeguard for budget mobile devices
@@ -171,6 +197,7 @@ export class SurvivalEngine {
   private lastHudGameSpeed: 1 | 2 = 1;
   private lastHudZoom: CameraZoomLevel = 0.65;
   private lastHudChar: CharacterId = 'supreme_leader';
+  private lastHudDoctrine: TacticalDoctrineId = 'standard';
   private lastHudSec = -1;
   private lastHudHp = -1;
   private lastHudMaxHp = -1;
@@ -178,6 +205,7 @@ export class SurvivalEngine {
   private lastHudLevel = -1;
   private lastHudKills = -1;
   private lastHudEventKey = '';
+  private lastHudUltimatePct = -1;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -200,7 +228,9 @@ export class SurvivalEngine {
     }
 
     this.enemies = createEnemyPool(360);
-    this.missiles = createMissilePool(280);
+    this.missiles = createMissilePool(420);
+    this.beams = createBeamPool(160);
+    this.turrets = createTurretPool(16);
     this.particles = createParticlePool(560);
     this.damageNumbers = createDamageNumberPool(25);
     this.gems = createXpGemPool(360);
@@ -209,12 +239,11 @@ export class SurvivalEngine {
     this.fireZones = createFireZonePool(36);
 
     this.enemyUids = new Int32Array(360);
-    this.missileHit1 = new Int32Array(280);
-    this.missileHit2 = new Int32Array(280);
-    this.missileHit3 = new Int32Array(280);
+    this.missileHits = new Int32Array(420 * 6);
 
     this.player = this.createPlayerForCharacter(this.selectedCharacterId);
     this.mapEvent = this.createInitialMapEvent();
+    this.zoneHazard = this.createInitialZoneHazard();
     this.joystick = {
       active: false,
       pointerId: -1,
@@ -234,10 +263,14 @@ export class SurvivalEngine {
 
   private createPlayerForCharacter(charId: CharacterId): PlayerState {
     const cfg = CHARACTERS[charId];
-    const maxHp = Math.round(cfg.stats.maxHp * (1 + this.armoryRanks.maxHp * 0.05));
+    const doc = TACTICAL_DOCTRINE_MAP[this.selectedDoctrineId];
+    const maxHp = Math.round(cfg.stats.maxHp * (1 + this.armoryRanks.maxHp * 0.05) * doc.maxHpMult);
     const speed = Math.round(cfg.stats.speed * (1 + this.armoryRanks.moveSpeed * 0.05));
-    const damageMultiplier = 1 + this.armoryRanks.damage * 0.05;
+    const damageMultiplier = (1 + this.armoryRanks.damage * 0.05) * doc.damageMult;
     const areaMultiplier = cfg.stats.areaMultiplier;
+    const baseBonusPierce = cfg.stats.bonusPierce ?? 0;
+    const basePickupRadius = Math.round(cfg.stats.pickupRadius * doc.pickupRadiusMult);
+    const baseCooldownMultiplier = cfg.stats.cooldownMultiplier * doc.cooldownMult;
 
     return {
       characterId: cfg.id,
@@ -255,18 +288,37 @@ export class SurvivalEngine {
       level: 1,
       baseSpeed: speed,
       speed,
-      basePickupRadius: cfg.stats.pickupRadius,
-      pickupRadius: cfg.stats.pickupRadius,
-      armorMultiplier: cfg.stats.armorMultiplier,
+      basePickupRadius,
+      pickupRadius: basePickupRadius,
+      armorMultiplier: cfg.stats.armorMultiplier * doc.armorMult,
       damageMultiplier,
-      cooldownMultiplier: cfg.stats.cooldownMultiplier,
+      baseCooldownMultiplier,
+      cooldownMultiplier: baseCooldownMultiplier,
+      baseProjectileSpeedMultiplier: cfg.stats.projectileSpeedMultiplier,
       projectileSpeedMultiplier: cfg.stats.projectileSpeedMultiplier,
+      baseAreaMultiplier: areaMultiplier,
       areaMultiplier,
-      xpMultiplier: cfg.stats.xpMultiplier * (this.threatModifiers.hyper_speed ? 1.15 : 1),
+      baseBonusPierce,
+      bonusPierce: baseBonusPierce,
+      ricochetRangeMultiplier: cfg.stats.ricochetRangeMultiplier ?? 1,
+      turretDeploySpeedMultiplier: cfg.stats.turretDeploySpeedMultiplier ?? 1,
+      turretDurationMultiplier: cfg.stats.turretDurationMultiplier ?? 1,
+      turretFireRateMultiplier: cfg.stats.turretFireRateMultiplier ?? 1,
+      turretMaxActiveBonus: cfg.stats.turretMaxActiveBonus ?? 0,
+      critChance: 0,
+      rangeMultiplier: 1,
+      xpMultiplier:
+        cfg.stats.xpMultiplier * (this.threatModifiers.hyper_speed ? 1.15 : 1) * doc.xpMult,
       extraUpgradeChoices: cfg.stats.extraUpgradeChoices,
+      ultimateName: cfg.ultimate?.name ?? null,
+      ultimateCharge: cfg.ultimate ? 1 : 0,
+      ultimateCooldownSec: cfg.ultimate?.cooldownSec ?? 16,
       missileCooldown: 0.15,
       mortarCooldown: 0.25,
       empCooldown: cfg.startingWeapon === 'emp_pulse' ? 0.2 : 0.4,
+      ionArcCooldown: 0.15,
+      gaussCooldown: cfg.startingWeapon === 'gauss_slug' ? 0.12 : 0.2,
+      turretCooldown: cfg.startingWeapon === 'sentry_turret' ? 0.15 : 0.25,
       orbitAngle: 0,
       bladeSpinAngle: 0,
       orbitRadius: Math.round(76 * areaMultiplier),
@@ -276,14 +328,22 @@ export class SurvivalEngine {
         isotope_orbs: cfg.startingWeapon === 'isotope_orbs' ? 1 : 0,
         mortar_shells: cfg.startingWeapon === 'mortar_shells' ? 1 : 0,
         emp_pulse: cfg.startingWeapon === 'emp_pulse' ? 1 : 0,
+        gauss_slug: cfg.startingWeapon === 'gauss_slug' ? 1 : 0,
+        sentry_turret: cfg.startingWeapon === 'sentry_turret' ? 1 : 0,
         combat_boots: 0,
         radar_magnet: 0,
         reactive_plating: 0,
+        capacitor_coil: 0,
+        gyro_stabilizer: 0,
+        targeting_optics: 0,
       },
       evolutions: {
         swarm_barrage: false,
         plasma_sawblades: false,
         carpet_bombing: false,
+        ion_storm: false,
+        railgun_lance: false,
+        autonomous_bastion: false,
       },
       invulnTimer: 0,
       walkPhase: 0,
@@ -295,6 +355,7 @@ export class SurvivalEngine {
 
   public setTheme(themeId: ThemeId): void {
     this.theme = THEMES[themeId];
+    this.resetZoneHazard();
   }
 
   public setMode(modeId: GameModeId): void {
@@ -343,6 +404,20 @@ export class SurvivalEngine {
     }
   }
 
+  public setDoctrine(doctrineId: TacticalDoctrineId): void {
+    this.selectedDoctrineId = doctrineId;
+    if (this.gameState === 'TITLE') {
+      const cx = this.player.x;
+      const cy = this.player.y;
+      const aim = this.player.aimAngle;
+      Object.assign(this.player, this.createPlayerForCharacter(this.selectedCharacterId));
+      this.player.x = cx;
+      this.player.y = cy;
+      this.player.aimAngle = aim;
+      this.emitHud(true);
+    }
+  }
+
   public setArmoryRanks(ranks: ArmoryRanks): void {
     this.armoryRanks = { ...ranks };
     if (this.gameState === 'TITLE') {
@@ -353,6 +428,8 @@ export class SurvivalEngine {
       this.player.x = cx;
       this.player.y = cy;
       this.player.aimAngle = aim;
+      this.rerollsRemaining = 2 + this.armoryRanks.rerollTokens;
+      this.banishesRemaining = 2 + this.armoryRanks.banishTokens;
       this.emitHud(true);
     }
   }
@@ -388,6 +465,8 @@ export class SurvivalEngine {
     soundEngine.unlock();
     this.enemies.clear();
     this.missiles.clear();
+    this.beams.clear();
+    this.turrets.clear();
     this.particles.clear();
     this.damageNumbers.clear();
     this.gems.clear();
@@ -409,6 +488,8 @@ export class SurvivalEngine {
     this.spawnTimer = 0.4;
     this.droneTimer = 3.0;
     this.juggTimer = 5.0;
+    this.shieldBearerTimer = 8.0;
+    this.flankerRaiderTimer = 6.5;
     this.crateTimer = CRATE_INTERVAL_SEC;
     this.eventTimer = MAP_EVENT_INTERVAL_SEC;
     this.resetEventDeck();
@@ -424,11 +505,11 @@ export class SurvivalEngine {
     this.lastRunMedals = null;
     this.upgradeChoices = [];
     this.banishedUpgrades.clear();
-    const extraTokens = this.armoryRanks.tacticalTokens;
-    this.rerollsRemaining = 2 + extraTokens;
-    this.banishesRemaining = 2 + extraTokens;
+    this.rerollsRemaining = 2 + this.armoryRanks.rerollTokens;
+    this.banishesRemaining = 2 + this.armoryRanks.banishTokens;
     this.activeSmokeCount = 0;
     this.resetFpsMonitor();
+    this.resetZoneHazard();
     this.clearJoystick();
 
     this.gameState = 'PLAYING';
@@ -474,14 +555,25 @@ export class SurvivalEngine {
 
   public selectUpgrade(upgradeId: UpgradeId): void {
     if (this.gameState !== 'LEVEL_UP') return;
-    const isEvo =
-      upgradeId === 'swarm_barrage' ||
-      upgradeId === 'plasma_sawblades' ||
-      upgradeId === 'carpet_bombing';
+    const isEvo = isEvolutionId(upgradeId);
     applyUpgradeToPlayer(this.player, upgradeId);
     if (isEvo) {
       soundEngine.playEvolution();
       this.spawnRing(this.player.x, this.player.y, '#FACC15', 75);
+      if (upgradeId === 'autonomous_bastion') {
+        const stats = getTurretStats(Math.max(1, this.player.ranks.sentry_turret), true);
+        for (let i = 0; i < this.turrets.activeCount; i++) {
+          const t = this.turrets.items[i];
+          if (!t.isEvolved) {
+            t.isEvolved = true;
+            t.maxLife = stats.duration * this.player.turretDurationMultiplier;
+            t.life = Math.max(t.life, t.maxLife * 0.75);
+            t.rocketTimer = 0.25;
+            t.shieldTimer = 0.45;
+            this.spawnRing(t.x, t.y, '#FACC15', 38);
+          }
+        }
+      }
       this.onProgressDelta?.({ evolvedWeaponDelta: 1 });
     }
     this.upgradeChoices = [];
@@ -516,12 +608,7 @@ export class SurvivalEngine {
     if (this.gameState !== 'LEVEL_UP' || this.banishesRemaining <= 0) {
       return false;
     }
-    if (
-      upgradeId === 'supply_drop' ||
-      upgradeId === 'swarm_barrage' ||
-      upgradeId === 'plasma_sawblades' ||
-      upgradeId === 'carpet_bombing'
-    ) {
+    if (upgradeId === 'supply_drop' || isEvolutionId(upgradeId)) {
       return false;
     }
     this.banishesRemaining--;
@@ -541,6 +628,8 @@ export class SurvivalEngine {
   public returnToTitle(): void {
     this.enemies.clear();
     this.missiles.clear();
+    this.beams.clear();
+    this.turrets.clear();
     this.particles.clear();
     this.damageNumbers.clear();
     this.gems.clear();
@@ -558,9 +647,8 @@ export class SurvivalEngine {
     this.lastRunMedals = null;
     this.upgradeChoices = [];
     this.banishedUpgrades.clear();
-    const extraTokens = this.armoryRanks.tacticalTokens;
-    this.rerollsRemaining = 2 + extraTokens;
-    this.banishesRemaining = 2 + extraTokens;
+    this.rerollsRemaining = 2 + this.armoryRanks.rerollTokens;
+    this.banishesRemaining = 2 + this.armoryRanks.banishTokens;
     this.activeSmokeCount = 0;
     this.resetFpsMonitor();
     this.elapsedSec = 0;
@@ -568,10 +656,13 @@ export class SurvivalEngine {
     this.timeRemaining = GAME_MODES[this.modeId].durationSec ?? 0;
     this.eventTimer = MAP_EVENT_INTERVAL_SEC;
     this.clearMapEvent();
+    this.resetZoneHazard();
     this.bossMilestone1Spawned = false;
     this.bossMilestone2Spawned = false;
     this.bossMilestone3Spawned = false;
     this.nextEndlessBossSec = 240;
+    this.shieldBearerTimer = 9.0;
+    this.flankerRaiderTimer = 7.5;
     this.gameState = 'TITLE';
     this.emitHud(true);
   }
@@ -624,6 +715,160 @@ export class SurvivalEngine {
     this.spawnRing(p.x, p.y, '#10B981', 52);
     this.spawnHitSparks(p.x, p.y, '#4ADE80', 10);
     soundEngine.playSupplyPickup(false);
+    this.emitHud(true);
+    return true;
+  }
+
+  public triggerUltimate(): boolean {
+    if (this.gameState !== 'PLAYING') {
+      return false;
+    }
+    const p = this.player;
+    if (!p.ultimateName || p.ultimateCharge < 1) {
+      return false;
+    }
+
+    p.ultimateCharge = 0;
+
+    if (p.characterId === 'ballistics_engineer') {
+      // Overcharged Rail-Salvo: fan of hyper-velocity piercing kinetic rail slugs + flash beams
+      const stats = getGaussStats(Math.max(1, p.ranks.gauss_slug), true);
+      const count = 11;
+      const spreadStep = 0.085;
+      const startAngle = p.aimAngle - ((count - 1) * spreadStep) * 0.5;
+      const speed = stats.speed * 1.12 * p.projectileSpeedMultiplier;
+      const salvoDmg = Math.round((stats.damage * 1.15 + p.level * 4) * p.damageMultiplier);
+      const beamLen = 400 * p.rangeMultiplier;
+
+      for (let i = 0; i < count; i++) {
+        const angle = startAngle + i * spreadStep;
+        const muzzleX = p.x + Math.cos(angle) * (p.radius + 9);
+        const muzzleY = p.y + Math.sin(angle) * (p.radius + 9);
+
+        if (i % 2 === 0) {
+          this.spawnBeamSegment(
+            muzzleX,
+            muzzleY,
+            muzzleX + Math.cos(angle) * beamLen,
+            muzzleY + Math.sin(angle) * beamLen,
+            BeamKind.RAIL_BEAM,
+            0.22,
+            6,
+            0,
+            '#22D3EE'
+          );
+        }
+
+        const mIdx = this.missiles.activeCount;
+        const m = this.missiles.acquire();
+        if (!m) break;
+
+        m.kind = MissileKind.RAILGUN_LANCE;
+        m.isEvolved = true;
+        m.leavesFireZone = false;
+        m.x = muzzleX;
+        m.y = muzzleY;
+        m.prevX = muzzleX;
+        m.prevY = muzzleY;
+        m.vx = Math.cos(angle) * speed;
+        m.vy = Math.sin(angle) * speed;
+        m.radius = 8;
+        m.damage = salvoDmg;
+        m.maxLife = 0.95;
+        m.life = m.maxLife;
+        m.pierce = stats.pierce + p.bonusPierce + 3;
+        m.bouncesLeft = 0;
+        m.canSplit = false;
+        m.trailTimer = 0.015;
+        m.smokeTimer = 0;
+        this.clearMissileHits(mIdx);
+      }
+
+      p.muzzleFlashTimer = 0.14;
+      this.spawnRing(p.x, p.y, '#22D3EE', 68);
+      this.spawnHitSparks(
+        p.x + Math.cos(p.aimAngle) * 20,
+        p.y + Math.sin(p.aimAngle) * 20,
+        '#FEF08A',
+        12
+      );
+      this.shakeTimer = Math.max(this.shakeTimer, 0.22);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 6.5);
+      soundEngine.playRailSalvoUltimate();
+    } else if (p.characterId === 'fortification_officer') {
+      // Perimeter Bastion Drop: protective shockwave + ring of 4 auto-turrets
+      const shockR = Math.round(165 * p.areaMultiplier);
+      const shockDmg = Math.round((28 + p.level * 5) * p.damageMultiplier);
+      this.spawnEmpRing(p.x, p.y, shockR);
+      this.spawnRing(p.x, p.y, '#34D399', shockR * 0.85);
+      this.spawnHitSparks(p.x, p.y, '#6EE7B7', 12);
+      p.invulnTimer = Math.max(p.invulnTimer, 0.75);
+
+      for (let j = this.enemies.activeCount - 1; j >= 0; j--) {
+        const e = this.enemies.items[j];
+        const dx = e.x - p.x;
+        const dy = e.y - p.y;
+        const hitR = shockR + e.radius;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= hitR * hitR) {
+          if (e.kind !== EnemyKind.BOSS_JET) {
+            const d = Math.sqrt(dSq) || 1;
+            e.x += (dx / d) * 115;
+            e.y += (dy / d) * 115;
+            e.stunTimer = Math.max(e.stunTimer, 0.75);
+          }
+          const dmg = this.rollCritDamage(shockDmg);
+          this.damageEnemyAt(j, dmg, this.lastCritHit ? '#FACC15' : '#34D399');
+        }
+      }
+
+      const evolved = p.evolutions.autonomous_bastion;
+      const stats = getTurretStats(Math.max(1, p.ranks.sentry_turret), evolved);
+      const ringCount = 4;
+      const dropRadius = 68;
+
+      for (let k = 0; k < ringCount; k++) {
+        if (this.turrets.activeCount >= this.turrets.items.length) {
+          let oldestIdx = 0;
+          let minLife = this.turrets.items[0].life;
+          for (let i = 1; i < this.turrets.activeCount; i++) {
+            if (this.turrets.items[i].life < minLife) {
+              minLife = this.turrets.items[i].life;
+              oldestIdx = i;
+            }
+          }
+          this.turrets.release(oldestIdx);
+        }
+
+        const t = this.turrets.acquire();
+        if (!t) break;
+        const angle = p.aimAngle + (k / ringCount) * Math.PI * 2;
+        t.x = p.x + Math.cos(angle) * dropRadius;
+        t.y = p.y + Math.sin(angle) * dropRadius;
+        t.aimAngle = angle;
+        t.maxLife = 8.5 * p.turretDurationMultiplier;
+        t.life = t.maxLife;
+        t.fireTimer = 0.12;
+        t.burstLeft = 0;
+        t.burstTimer = 0;
+        t.rocketTimer = evolved ? 0.45 : 0;
+        t.shieldTimer = evolved ? 0.9 : 0;
+        t.muzzleFlashTimer = 0;
+        t.recoil = 0;
+        t.range = stats.range * 1.15 * p.rangeMultiplier;
+        t.damage = Math.round(stats.damage * 1.15 * p.damageMultiplier);
+        t.isEvolved = evolved;
+        t.isUltimate = true;
+        t.deployAnim = 0;
+
+        this.spawnRing(t.x, t.y, '#34D399', 28);
+      }
+
+      this.shakeTimer = Math.max(this.shakeTimer, 0.2);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 5.5);
+      soundEngine.playBastionDropUltimate();
+    }
+
     this.emitHud(true);
     return true;
   }
@@ -733,6 +978,12 @@ export class SurvivalEngine {
           this.togglePause();
         }
         break;
+      case 'Space':
+      case 'KeyE':
+        if (this.gameState === 'PLAYING' && this.triggerUltimate()) {
+          e.preventDefault();
+        }
+        break;
     }
   };
 
@@ -765,11 +1016,35 @@ export class SurvivalEngine {
     this.clearJoystick();
   };
 
+  private handleVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.handleBlur();
+      if (this.gameState === 'PLAYING') {
+        this.gameState = 'PAUSED';
+        this.emitHud(true);
+      }
+      soundEngine.suspend();
+    } else {
+      soundEngine.resume();
+    }
+  };
+
+  private handlePageHide = (): void => {
+    this.handleBlur();
+    if (this.gameState === 'PLAYING') {
+      this.gameState = 'PAUSED';
+      this.emitHud(true);
+    }
+    soundEngine.suspend();
+  };
+
   private attachEvents(): void {
     window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
+    window.addEventListener('pagehide', this.handlePageHide);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
@@ -781,6 +1056,8 @@ export class SurvivalEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    window.removeEventListener('pagehide', this.handlePageHide);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
@@ -831,6 +1108,8 @@ export class SurvivalEngine {
       player: this.player,
       enemies: this.enemies,
       missiles: this.missiles,
+      beams: this.beams,
+      turrets: this.turrets,
       particles: this.particles,
       damageNumbers: this.damageNumbers,
       gems: this.gems,
@@ -838,6 +1117,7 @@ export class SurvivalEngine {
       pickups: this.pickups,
       fireZones: this.fireZones,
       mapEvent: this.mapEvent,
+      zoneHazard: this.zoneHazard,
       joystick: this.joystick,
     });
 
@@ -867,6 +1147,9 @@ export class SurvivalEngine {
       this.timeRemaining = 0;
     }
 
+    // Zone mechanics update (sand gusts, ice traction & thermal vents, deck roll waves)
+    this.updateZoneHazard(dt);
+
     // Player movement
     let moveX = this.joystick.dx;
     let moveY = this.joystick.dy;
@@ -890,10 +1173,43 @@ export class SurvivalEngine {
       moveY /= mag;
     }
 
-    p.vx = moveX * p.speed;
-    p.vy = moveY * p.speed;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
+    const targetVx = moveX * p.speed;
+    const targetVy = moveY * p.speed;
+    const mechanic = this.theme.zoneMechanic;
+    this.zoneHazard.playerOnIce = mechanic === 'arctic_ice' && isPointInArcticIce(p.x, p.y);
+    this.zoneHazard.playerInSand = mechanic === 'desert_gust' && isPointInDesertSand(p.x, p.y);
+
+    if (this.zoneHazard.playerOnIce) {
+      // Lowered traction/deceleration on Arctic slick ice -> smooth tactical slide momentum
+      const slideBlend = 1 - Math.exp(-3.3 * dt);
+      p.vx += (targetVx - p.vx) * slideBlend;
+      p.vy += (targetVy - p.vy) * slideBlend;
+    } else if (mechanic === 'arctic_ice') {
+      const gripBlend = 1 - Math.exp(-18 * dt);
+      p.vx += (targetVx - p.vx) * gripBlend;
+      p.vy += (targetVy - p.vy) * gripBlend;
+    } else {
+      p.vx = targetVx;
+      p.vy = targetVy;
+    }
+
+    let driftVx = 0;
+    let driftVy = 0;
+    if (
+      this.zoneHazard.phase === 'active' &&
+      (mechanic === 'desert_gust' || mechanic === 'naval_swell')
+    ) {
+      const pushSpeed = mechanic === 'desert_gust' ? 36 : 34;
+      driftVx = this.zoneHazard.dirX * pushSpeed * this.zoneHazard.strength;
+      driftVy = this.zoneHazard.dirY * pushSpeed * this.zoneHazard.strength;
+    }
+
+    p.x += (p.vx + driftVx) * dt;
+    p.y += (p.vy + driftVy) * dt;
+
+    if (mechanic === 'urban_blocks') {
+      resolveUrbanBlockCollision(p, p.radius);
+    }
 
     if (mag > 0.05) {
       p.walkPhase += dt * 13;
@@ -904,6 +1220,9 @@ export class SurvivalEngine {
 
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (p.muzzleFlashTimer > 0) p.muzzleFlashTimer = Math.max(0, p.muzzleFlashTimer - dt);
+    if (p.ultimateName && p.ultimateCharge < 1) {
+      p.ultimateCharge = Math.min(1, p.ultimateCharge + dt / Math.max(1, p.ultimateCooldownSec));
+    }
 
     // Wave Director, 35s Tactical Supply Crates, & 90s Dynamic Map Events
     this.updateWaveDirector(dt);
@@ -924,13 +1243,16 @@ export class SurvivalEngine {
     }
 
     // Character facing angle (targets nearest enemy, convoy truck, or supply crate)
-    const nearestIdx = this.findNearestEnemyIndex(p.x, p.y, 520);
+    const targetRange = 520 * p.rangeMultiplier;
+    const nearestIdx = this.findNearestEnemyIndex(p.x, p.y, targetRange);
     const convoyTargetActive =
       this.mapEvent.active &&
       this.mapEvent.type === 'supply_convoy' &&
-      Math.hypot(this.mapEvent.convoyX - p.x, this.mapEvent.convoyY - p.y) <= 520;
+      Math.hypot(this.mapEvent.convoyX - p.x, this.mapEvent.convoyY - p.y) <= targetRange;
     const nearestCrateIdx =
-      nearestIdx === -1 && !convoyTargetActive ? this.findNearestCrateIndex(p.x, p.y, 420) : -1;
+      nearestIdx === -1 && !convoyTargetActive
+        ? this.findNearestCrateIndex(p.x, p.y, 420 * p.rangeMultiplier)
+        : -1;
     if (nearestIdx !== -1) {
       const target = this.enemies.items[nearestIdx];
       p.aimAngle = Math.atan2(target.y - p.y, target.x - p.x);
@@ -983,19 +1305,68 @@ export class SurvivalEngine {
       }
     }
 
-    // 4. EMP Shockwave Pulse
+    // 4. EMP Shockwave Pulse / Evolved Ion Storm Generator
     if (p.ranks.emp_pulse > 0) {
+      const evolved = p.evolutions.ion_storm;
+      const stats = getEmpStats(p.ranks.emp_pulse, evolved);
       p.empCooldown -= dt;
       if (p.empCooldown <= 0) {
-        const stats = getEmpStats(p.ranks.emp_pulse);
         const dmg = Math.round(stats.damage * p.damageMultiplier);
         const radius = Math.round(stats.radius * p.areaMultiplier);
         this.triggerEmpPulse(radius, dmg, stats.stunDuration);
         p.empCooldown = stats.interval * p.cooldownMultiplier;
       }
+      if (evolved) {
+        p.ionArcCooldown -= dt;
+        if (p.ionArcCooldown <= 0) {
+          const arcDmg = Math.round(stats.chainDamage * p.damageMultiplier);
+          this.triggerIonChainLightning(
+            stats.chainCount,
+            arcDmg,
+            stats.chainRange * p.rangeMultiplier
+          );
+          p.ionArcCooldown = stats.chainInterval * p.cooldownMultiplier;
+        }
+      }
     }
 
+    // 5. Ricochet Gauss Slug / Evolved Railgun Lance
+    if (p.ranks.gauss_slug > 0) {
+      p.gaussCooldown -= dt;
+      if (
+        p.gaussCooldown <= 0 &&
+        (nearestIdx !== -1 || convoyTargetActive || nearestCrateIdx !== -1)
+      ) {
+        const evolved = p.evolutions.railgun_lance;
+        const stats = getGaussStats(p.ranks.gauss_slug, evolved);
+        const dmg = Math.round(stats.damage * p.damageMultiplier);
+        this.fireGaussVolley(
+          p.aimAngle,
+          stats.count,
+          dmg,
+          stats.speed,
+          stats.bounces,
+          stats.pierce,
+          evolved
+        );
+        p.gaussCooldown = stats.interval * p.cooldownMultiplier;
+      }
+    }
+
+    // 6. Deployable Sentry Turret / Evolved Autonomous Bastion
+    if (p.ranks.sentry_turret > 0) {
+      p.turretCooldown -= dt;
+      if (p.turretCooldown <= 0) {
+        const evolved = p.evolutions.autonomous_bastion;
+        const stats = getTurretStats(p.ranks.sentry_turret, evolved);
+        this.deploySentryTurret(stats, evolved);
+        p.turretCooldown = stats.deployInterval * p.cooldownMultiplier * p.turretDeploySpeedMultiplier;
+      }
+    }
+
+    this.updateTurrets(dt);
     this.updateMissiles(dt);
+    this.updateBeams(dt);
     this.updateFireZones(dt);
     this.updateEnemies(dt);
     this.updateCrates(dt);
@@ -1043,6 +1414,7 @@ export class SurvivalEngine {
 
   private updateWaveDirector(dt: number): void {
     const elapsed = this.elapsedSec;
+    this.updateEliteWaves(dt);
 
     if (this.modeId === 'blitz') {
       const progress = Math.min(1, elapsed / 300);
@@ -1179,17 +1551,57 @@ export class SurvivalEngine {
     }
   }
 
+  private updateEliteWaves(dt: number): void {
+    const pacing = getPhaseElitePacing(this.modeId, this.elapsedSec, this.lowFpsMode);
+    const poolHasHeadroom = this.enemies.activeCount < this.enemies.items.length - 16;
+
+    if (pacing.flankerUnlocked) {
+      this.flankerRaiderTimer -= dt;
+      if (this.flankerRaiderTimer <= 0) {
+        this.flankerRaiderTimer = pacing.flankerIntervalSec;
+        if (poolHasHeadroom) {
+          const count = this.lowFpsMode ? 1 : this.applySwarmCount(pacing.flankerBatchCount);
+          const baseAngle = Math.random() * Math.PI * 2;
+          for (let i = 0; i < count; i++) {
+            const offset = (i - (count - 1) * 0.5) * 0.32;
+            this.spawnFlankerRaider(baseAngle + offset);
+          }
+        }
+      }
+    }
+
+    if (pacing.shieldUnlocked) {
+      this.shieldBearerTimer -= dt;
+      if (this.shieldBearerTimer <= 0) {
+        this.shieldBearerTimer = pacing.shieldIntervalSec;
+        if (poolHasHeadroom) {
+          const count = this.lowFpsMode ? 1 : this.applySwarmCount(pacing.shieldBatchCount);
+          const baseAngle = Math.random() * Math.PI * 2;
+          for (let i = 0; i < count; i++) {
+            const offset = (i - (count - 1) * 0.5) * 0.28;
+            this.spawnShieldBearer(baseAngle + offset);
+          }
+        }
+      }
+    }
+  }
+
   private getEnemyScaling(): {
     trooperHp: number;
     droneHp: number;
     juggHp: number;
+    shieldHp: number;
+    flankerHp: number;
     trooperSpeed: number;
     droneSpeed: number;
     juggSpeed: number;
+    shieldSpeed: number;
+    flankerSpeed: number;
   } {
     const elapsed = this.elapsedSec;
-    const hpMult = this.threatModifiers.double_swarm ? 0.85 : 1;
-    const speedMult = this.threatModifiers.hyper_speed ? 1.25 : 1;
+    const doc = TACTICAL_DOCTRINE_MAP[this.selectedDoctrineId];
+    const hpMult = (this.threatModifiers.double_swarm ? 0.85 : 1) * doc.enemyHpMult;
+    const speedMult = (this.threatModifiers.hyper_speed ? 1.25 : 1) * doc.enemySpeedMult;
 
     if (this.modeId === 'blitz') {
       const progress = Math.min(1, elapsed / 300);
@@ -1197,9 +1609,13 @@ export class SurvivalEngine {
         trooperHp: (1 + progress * 1.4) * hpMult,
         droneHp: (1 + progress * 1.1) * hpMult,
         juggHp: (1 + progress * 1.45) * hpMult,
+        shieldHp: (1 + progress * 1.55) * hpMult,
+        flankerHp: (1 + progress * 1.35) * hpMult,
         trooperSpeed: Math.round((82 + Math.min(24, elapsed * 0.08)) * speedMult),
         droneSpeed: Math.round((178 + Math.min(42, elapsed * 0.14)) * speedMult),
         juggSpeed: Math.round((62 + Math.min(16, elapsed * 0.05)) * speedMult),
+        shieldSpeed: Math.round((74 + Math.min(18, elapsed * 0.06)) * speedMult),
+        flankerSpeed: Math.round((132 + Math.min(34, elapsed * 0.11)) * speedMult),
       };
     }
 
@@ -1211,9 +1627,13 @@ export class SurvivalEngine {
         trooperHp: (1 + progress * 2.8 + phaseIndex * 0.25) * hpMult,
         droneHp: (1 + progress * 2.3 + phaseIndex * 0.2) * hpMult,
         juggHp: (1 + progress * 3.0 + phaseIndex * 0.3) * hpMult,
+        shieldHp: (1 + progress * 3.1 + phaseIndex * 0.32) * hpMult,
+        flankerHp: (1 + progress * 2.5 + phaseIndex * 0.24) * hpMult,
         trooperSpeed: Math.round((82 + Math.min(34, elapsed * 0.038)) * speedMult),
         droneSpeed: Math.round((178 + Math.min(54, elapsed * 0.06)) * speedMult),
         juggSpeed: Math.round((62 + Math.min(22, elapsed * 0.025)) * speedMult),
+        shieldSpeed: Math.round((74 + Math.min(26, elapsed * 0.029)) * speedMult),
+        flankerSpeed: Math.round((132 + Math.min(44, elapsed * 0.049)) * speedMult),
       };
     }
 
@@ -1225,9 +1645,13 @@ export class SurvivalEngine {
       trooperHp: hpScale * hpMult,
       droneHp: hpScale * 0.92 * hpMult,
       juggHp: hpScale * 1.1 * hpMult,
+      shieldHp: hpScale * 1.12 * hpMult,
+      flankerHp: hpScale * 0.96 * hpMult,
       trooperSpeed: Math.round(82 * speedScale),
       droneSpeed: Math.round(178 * speedScale),
       juggSpeed: Math.round(62 * speedScale),
+      shieldSpeed: Math.round(74 * speedScale),
+      flankerSpeed: Math.round(132 * speedScale),
     };
   }
 
@@ -1278,6 +1702,10 @@ export class SurvivalEngine {
       e.rotorPhase = 0;
       e.facingAngle = Math.atan2(this.player.y - e.y, this.player.x - e.x);
       e.bossState = 0;
+      e.eliteTimer = 0;
+      e.elitePhase = 0;
+      e.strafeSign = 1;
+      e.shieldFlash = 0;
 
       this.enemyUids[idx] = this.nextEnemyUid++;
     }
@@ -1324,6 +1752,10 @@ export class SurvivalEngine {
       e.rotorPhase = Math.random() * Math.PI * 2;
       e.facingAngle = rushAngle;
       e.bossState = 0;
+      e.eliteTimer = 0;
+      e.elitePhase = 0;
+      e.strafeSign = 1;
+      e.shieldFlash = 0;
 
       this.enemyUids[idx] = this.nextEnemyUid++;
     }
@@ -1356,6 +1788,80 @@ export class SurvivalEngine {
     e.rotorPhase = 0;
     e.facingAngle = Math.atan2(this.player.y - e.y, this.player.x - e.x);
     e.bossState = 0;
+    e.eliteTimer = 0;
+    e.elitePhase = 0;
+    e.strafeSign = 1;
+    e.shieldFlash = 0;
+
+    this.enemyUids[idx] = this.nextEnemyUid++;
+  }
+
+  private spawnShieldBearer(spawnAngle = Math.random() * Math.PI * 2): void {
+    if (this.enemies.activeCount >= this.enemies.items.length) return;
+    const idx = this.enemies.activeCount;
+    const e = this.enemies.acquire();
+    if (!e) return;
+
+    const scaling = this.getEnemyScaling();
+    const pos = this.getPerimeterPos(spawnAngle);
+
+    e.x = pos.x;
+    e.y = pos.y;
+    e.vx = 0;
+    e.vy = 0;
+    e.kind = EnemyKind.SHIELD_BEARER;
+    e.radius = 19;
+    e.maxHp = Math.round(72 * scaling.shieldHp);
+    e.hp = e.maxHp;
+    e.speed = scaling.shieldSpeed;
+    e.damage = 18;
+    e.xpValue = 24;
+    e.hitFlash = 0;
+    e.orbHitTimer = 0;
+    e.stunTimer = 0;
+    e.wobblePhase = Math.random() * Math.PI * 2;
+    e.rotorPhase = 0;
+    e.facingAngle = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+    e.bossState = 0;
+    e.eliteTimer = 0;
+    e.elitePhase = 0;
+    e.strafeSign = 1;
+    e.shieldFlash = 0;
+
+    this.enemyUids[idx] = this.nextEnemyUid++;
+  }
+
+  private spawnFlankerRaider(spawnAngle = Math.random() * Math.PI * 2): void {
+    if (this.enemies.activeCount >= this.enemies.items.length) return;
+    const idx = this.enemies.activeCount;
+    const e = this.enemies.acquire();
+    if (!e) return;
+
+    const scaling = this.getEnemyScaling();
+    const pos = this.getPerimeterPos(spawnAngle);
+
+    e.x = pos.x;
+    e.y = pos.y;
+    e.vx = 0;
+    e.vy = 0;
+    e.kind = EnemyKind.FLANKER_RAIDER;
+    e.radius = 14;
+    e.maxHp = Math.round(34 * scaling.flankerHp);
+    e.hp = e.maxHp;
+    e.speed = scaling.flankerSpeed;
+    e.damage = 15;
+    e.xpValue = 14;
+    e.hitFlash = 0;
+    e.orbHitTimer = 0;
+    e.stunTimer = 0;
+    e.wobblePhase = Math.random() * Math.PI * 2;
+    e.rotorPhase = 0;
+    e.facingAngle = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+    e.bossState = 0;
+    e.eliteTimer = 1.4 + Math.random() * 0.9;
+    e.elitePhase = 0;
+    e.strafeSign = Math.random() < 0.5 ? -1 : 1;
+    e.shieldFlash = 0;
 
     this.enemyUids[idx] = this.nextEnemyUid++;
   }
@@ -1373,8 +1879,9 @@ export class SurvivalEngine {
     const orbitR = 220;
     const mins = Math.floor(this.elapsedSec / 60);
     const endlessBoost = this.modeId === 'endless' ? 1 + mins * 0.16 : 1;
-    const hpMult = this.threatModifiers.double_swarm ? 0.85 : 1;
-    const speedMult = this.threatModifiers.hyper_speed ? 1.25 : 1;
+    const doc = TACTICAL_DOCTRINE_MAP[this.selectedDoctrineId];
+    const hpMult = (this.threatModifiers.double_swarm ? 0.85 : 1) * doc.enemyHpMult;
+    const speedMult = (this.threatModifiers.hyper_speed ? 1.25 : 1) * doc.enemySpeedMult;
 
     e.x = this.player.x + Math.cos(orbitAngle) * orbitR;
     e.y = this.player.y + Math.sin(orbitAngle) * orbitR;
@@ -1401,6 +1908,10 @@ export class SurvivalEngine {
     e.laneX2 = 0;
     e.laneY2 = 0;
     e.bombTimer = 0;
+    e.eliteTimer = 0;
+    e.elitePhase = 0;
+    e.strafeSign = 1;
+    e.shieldFlash = 0;
 
     this.enemyUids[idx] = this.nextEnemyUid++;
     this.spawnRing(e.x, e.y, '#EF4444', 70);
@@ -1466,6 +1977,9 @@ export class SurvivalEngine {
     c.hp = 45;
     c.hitFlash = 0;
     c.orbHitTimer = 0;
+    if (this.theme.zoneMechanic === 'urban_blocks') {
+      resolveUrbanBlockCollision(c, c.radius + 4);
+    }
   }
 
   private createInitialMapEvent(): ActiveMapEvent {
@@ -1856,6 +2370,10 @@ export class SurvivalEngine {
       e.rotorPhase = 0;
       e.facingAngle = Math.atan2(this.player.y - e.y, this.player.x - e.x);
       e.bossState = 0;
+      e.eliteTimer = 0;
+      e.elitePhase = 0;
+      e.strafeSign = 1;
+      e.shieldFlash = 0;
 
       this.enemyUids[idx] = this.nextEnemyUid++;
     }
@@ -1907,6 +2425,48 @@ export class SurvivalEngine {
     }
   }
 
+  private clearMissileHits(mIdx: number): void {
+    const base = mIdx * 6;
+    this.missileHits[base] = 0;
+    this.missileHits[base + 1] = 0;
+    this.missileHits[base + 2] = 0;
+    this.missileHits[base + 3] = 0;
+    this.missileHits[base + 4] = 0;
+    this.missileHits[base + 5] = 0;
+  }
+
+  private hasMissileHit(mIdx: number, eUid: number): boolean {
+    const base = mIdx * 6;
+    return (
+      this.missileHits[base] === eUid ||
+      this.missileHits[base + 1] === eUid ||
+      this.missileHits[base + 2] === eUid ||
+      this.missileHits[base + 3] === eUid ||
+      this.missileHits[base + 4] === eUid ||
+      this.missileHits[base + 5] === eUid
+    );
+  }
+
+  private recordMissileHit(mIdx: number, eUid: number): void {
+    const base = mIdx * 6;
+    for (let s = 0; s < 6; s++) {
+      if (this.missileHits[base + s] === 0) {
+        this.missileHits[base + s] = eUid;
+        return;
+      }
+    }
+    this.missileHits[base] = eUid;
+  }
+
+  private rollCritDamage(baseDamage: number): number {
+    if (this.player.critChance > 0 && Math.random() < this.player.critChance) {
+      this.lastCritHit = true;
+      return Math.round(baseDamage * 1.75);
+    }
+    this.lastCritHit = false;
+    return baseDamage;
+  }
+
   private fireHomingVolley(
     baseAngle: number,
     count: number,
@@ -1942,12 +2502,13 @@ export class SurvivalEngine {
       m.damage = damage;
       m.maxLife = evolved ? 1.85 : 1.65;
       m.life = m.maxLife;
-      m.pierce = 0;
+      m.pierce = Math.ceil(p.bonusPierce * 0.5);
+      m.bouncesLeft = 0;
+      m.canSplit = false;
+      m.trailTimer = 0;
       m.smokeTimer = 0.02;
 
-      this.missileHit1[mIdx] = 0;
-      this.missileHit2[mIdx] = 0;
-      this.missileHit3[mIdx] = 0;
+      this.clearMissileHits(mIdx);
     }
 
     p.muzzleFlashTimer = 0.065;
@@ -1968,7 +2529,7 @@ export class SurvivalEngine {
       if (!m) break;
 
       const angle = Math.random() * Math.PI * 2;
-      const dist = evolved ? 70 + Math.random() * 195 : 85 + Math.random() * 155;
+      const dist = (evolved ? 70 + Math.random() * 195 : 85 + Math.random() * 155) * p.rangeMultiplier;
       const tx = p.x + Math.cos(angle) * dist;
       const ty = p.y + Math.sin(angle) * dist;
 
@@ -1995,15 +2556,593 @@ export class SurvivalEngine {
       m.splashRadius = splashRadius;
       m.arcProgress = 0;
       m.pierce = 0;
+      m.bouncesLeft = 0;
+      m.canSplit = false;
+      m.trailTimer = 0;
       m.smokeTimer = 0;
 
-      this.missileHit1[mIdx] = 0;
-      this.missileHit2[mIdx] = 0;
-      this.missileHit3[mIdx] = 0;
+      this.clearMissileHits(mIdx);
     }
 
     p.muzzleFlashTimer = 0.08;
     soundEngine.playShoot();
+  }
+
+  private fireGaussVolley(
+    baseAngle: number,
+    count: number,
+    damage: number,
+    baseSpeed: number,
+    baseBounces: number,
+    basePierce: number,
+    evolved: boolean
+  ): void {
+    const p = this.player;
+    const spreadStep = evolved ? 0.09 : 0.14;
+    const startAngle = baseAngle - ((count - 1) * spreadStep) * 0.5;
+    const speed = baseSpeed * p.projectileSpeedMultiplier;
+
+    for (let i = 0; i < count; i++) {
+      const mIdx = this.missiles.activeCount;
+      const m = this.missiles.acquire();
+      if (!m) break;
+
+      const angle = startAngle + i * spreadStep;
+      const muzzleX = p.x + Math.cos(angle) * (p.radius + 7);
+      const muzzleY = p.y + Math.sin(angle) * (p.radius + 7);
+
+      m.kind = evolved ? MissileKind.RAILGUN_LANCE : MissileKind.GAUSS_SLUG;
+      m.isEvolved = evolved;
+      m.leavesFireZone = false;
+      m.x = muzzleX;
+      m.y = muzzleY;
+      m.prevX = muzzleX;
+      m.prevY = muzzleY;
+      m.vx = Math.cos(angle) * speed;
+      m.vy = Math.sin(angle) * speed;
+      m.radius = evolved ? 7.5 : 5.5;
+      m.damage = damage;
+      m.maxLife = evolved ? 0.95 : 1.25;
+      m.life = m.maxLife;
+      m.pierce = (evolved ? basePierce : 0) + p.bonusPierce;
+      m.bouncesLeft = evolved ? 0 : baseBounces + p.bonusPierce;
+      m.canSplit = evolved;
+      m.trailTimer = 0.015;
+      m.smokeTimer = 0;
+
+      this.clearMissileHits(mIdx);
+    }
+
+    p.muzzleFlashTimer = 0.07;
+    soundEngine.playGaussFire(evolved);
+  }
+
+  private spawnBeamSegment(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    kind: BeamKind,
+    life: number,
+    width: number,
+    damage: number,
+    color: string
+  ): void {
+    const b = this.beams.acquire();
+    if (!b) return;
+    b.x1 = x1;
+    b.y1 = y1;
+    b.x2 = x2;
+    b.y2 = y2;
+    b.kind = kind;
+    b.maxLife = life;
+    b.life = life;
+    b.width = width;
+    b.damage = damage;
+    b.tickTimer = 0.12;
+    b.color = color;
+    b.seed = Math.random() * 1000;
+  }
+
+  private triggerIonChainLightning(
+    chainCount: number,
+    damage: number,
+    maxRange: number
+  ): void {
+    const p = this.player;
+    const count = this.enemies.activeCount;
+    if (count === 0) return;
+
+    this.chainHitUids.fill(0);
+    let srcX = p.x;
+    let srcY = p.y;
+    let chained = 0;
+    const jumpRange = Math.max(155 * this.player.areaMultiplier, maxRange * 0.55);
+
+    for (let step = 0; step < chainCount; step++) {
+      const searchR = step === 0 ? maxRange : jumpRange;
+      const searchSq = searchR * searchR;
+      let bestIdx = -1;
+      let bestDistSq = searchSq;
+
+      for (let i = 0; i < this.enemies.activeCount; i++) {
+        const e = this.enemies.items[i];
+        const eUid = this.enemyUids[i];
+        let alreadyHit = false;
+        for (let k = 0; k < chained; k++) {
+          if (this.chainHitUids[k] === eUid) {
+            alreadyHit = true;
+            break;
+          }
+        }
+        if (alreadyHit) continue;
+
+        const dx = e.x - srcX;
+        const dy = e.y - srcY;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx === -1) break;
+
+      const target = this.enemies.items[bestIdx];
+      const targetUid = this.enemyUids[bestIdx];
+      const tx = target.x;
+      const ty = target.y;
+      if (chained < this.chainHitUids.length) {
+        this.chainHitUids[chained++] = targetUid;
+      }
+
+      this.spawnBeamSegment(srcX, srcY, tx, ty, BeamKind.LIGHTNING, 0.16, 3.2, 0, '#38BDF8');
+      this.spawnHitSparks(tx, ty, '#7DD3FC', 4);
+
+      const dmg = this.rollCritDamage(damage);
+      this.damageEnemyAt(bestIdx, dmg, this.lastCritHit ? '#FACC15' : '#7DD3FC');
+      if (bestIdx < this.enemies.activeCount && this.enemies.items[bestIdx] === target) {
+        target.stunTimer = Math.max(target.stunTimer, target.kind === EnemyKind.BOSS_JET ? 0.08 : 0.28);
+      }
+
+      srcX = tx;
+      srcY = ty;
+    }
+
+    if (chained > 0) {
+      soundEngine.playLightningArc();
+    } else if (this.mapEvent.active && this.mapEvent.type === 'supply_convoy') {
+      const dx = this.mapEvent.convoyX - p.x;
+      const dy = this.mapEvent.convoyY - p.y;
+      if (dx * dx + dy * dy <= maxRange * maxRange) {
+        this.spawnBeamSegment(
+          p.x,
+          p.y,
+          this.mapEvent.convoyX,
+          this.mapEvent.convoyY,
+          BeamKind.LIGHTNING,
+          0.16,
+          3.2,
+          0,
+          '#38BDF8'
+        );
+        this.damageConvoy(this.rollCritDamage(damage));
+        soundEngine.playLightningArc();
+      }
+    }
+  }
+
+  private deploySentryTurret(
+    stats: ReturnType<typeof getTurretStats>,
+    evolved: boolean
+  ): void {
+    const p = this.player;
+    const maxRegular = stats.maxActive + p.turretMaxActiveBonus;
+
+    // Recycle oldest regular turret if at max active regular cap (never evict Perimeter Bastion ult turrets)
+    while (true) {
+      let regularCount = 0;
+      let oldestRegularIdx = -1;
+      let minLife = Infinity;
+      for (let i = 0; i < this.turrets.activeCount; i++) {
+        const cur = this.turrets.items[i];
+        if (cur.isUltimate) continue;
+        regularCount++;
+        if (cur.life < minLife) {
+          minLife = cur.life;
+          oldestRegularIdx = i;
+        }
+      }
+      if (regularCount < maxRegular || oldestRegularIdx === -1) break;
+      const old = this.turrets.items[oldestRegularIdx];
+      this.spawnSmokePuff(old.x, old.y);
+      this.turrets.release(oldestRegularIdx);
+    }
+
+    if (this.turrets.activeCount >= this.turrets.items.length) {
+      let oldestIdx = 0;
+      let minLife = this.turrets.items[0].life;
+      for (let i = 1; i < this.turrets.activeCount; i++) {
+        if (this.turrets.items[i].life < minLife) {
+          minLife = this.turrets.items[i].life;
+          oldestIdx = i;
+        }
+      }
+      this.turrets.release(oldestIdx);
+    }
+
+    const t = this.turrets.acquire();
+    if (!t) return;
+
+    const dropAngle = p.aimAngle + (Math.random() - 0.5) * 1.4;
+    const dropDist = 42 + Math.random() * 18;
+    t.x = p.x + Math.cos(dropAngle) * dropDist;
+    t.y = p.y + Math.sin(dropAngle) * dropDist;
+    if (this.theme.zoneMechanic === 'urban_blocks') {
+      resolveUrbanBlockCollision(t, 16);
+    }
+    t.aimAngle = p.aimAngle;
+    t.maxLife = stats.duration * p.turretDurationMultiplier;
+    t.life = t.maxLife;
+    t.fireTimer = 0.25 * p.turretFireRateMultiplier;
+    t.burstLeft = 0;
+    t.burstTimer = 0;
+    t.rocketTimer = evolved ? 0.6 * p.turretFireRateMultiplier : 0;
+    t.shieldTimer = evolved ? 1.1 * p.turretFireRateMultiplier : 0;
+    t.muzzleFlashTimer = 0;
+    t.recoil = 0;
+    t.range = stats.range * p.rangeMultiplier;
+    t.damage = Math.round(stats.damage * p.damageMultiplier);
+    t.isEvolved = evolved;
+    t.isUltimate = false;
+    t.deployAnim = 0;
+
+    this.spawnRing(t.x, t.y, evolved ? '#FACC15' : '#34D399', evolved ? 38 : 28);
+    soundEngine.playTurretDeploy(evolved);
+  }
+
+  private updateTurrets(dt: number): void {
+    const p = this.player;
+    const rank = Math.max(1, p.ranks.sentry_turret);
+
+    for (let i = this.turrets.activeCount - 1; i >= 0; i--) {
+      const t = this.turrets.items[i];
+      t.life -= dt;
+      if (t.life <= 0) {
+        this.spawnHitSparks(t.x, t.y, t.isEvolved ? '#FACC15' : '#34D399', 6);
+        this.spawnSmokePuff(t.x, t.y);
+        this.turrets.release(i);
+        continue;
+      }
+
+      if (t.deployAnim < 1) {
+        t.deployAnim = Math.min(1, t.deployAnim + dt * 5.5);
+      }
+      if (t.muzzleFlashTimer > 0) t.muzzleFlashTimer = Math.max(0, t.muzzleFlashTimer - dt);
+      if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 16);
+
+      const stats = getTurretStats(rank, t.isEvolved);
+      t.range = stats.range * p.rangeMultiplier;
+      t.damage = Math.round(stats.damage * p.damageMultiplier);
+
+      // Find nearest target within range
+      const enemyIdx = this.findNearestEnemyIndex(t.x, t.y, t.range);
+      const convoyInRange =
+        enemyIdx === -1 &&
+        this.mapEvent.active &&
+        this.mapEvent.type === 'supply_convoy' &&
+        Math.hypot(this.mapEvent.convoyX - t.x, this.mapEvent.convoyY - t.y) <= t.range;
+      const crateIdx =
+        enemyIdx === -1 && !convoyInRange
+          ? this.findNearestCrateIndex(t.x, t.y, t.range)
+          : -1;
+
+      const hasTarget = enemyIdx !== -1 || convoyInRange || crateIdx !== -1;
+      if (hasTarget) {
+        let tx = t.x;
+        let ty = t.y;
+        if (enemyIdx !== -1) {
+          tx = this.enemies.items[enemyIdx].x;
+          ty = this.enemies.items[enemyIdx].y;
+        } else if (convoyInRange) {
+          tx = this.mapEvent.convoyX;
+          ty = this.mapEvent.convoyY;
+        } else {
+          tx = this.crates.items[crateIdx].x;
+          ty = this.crates.items[crateIdx].y;
+        }
+
+        const desired = Math.atan2(ty - t.y, tx - t.x);
+        let diff = desired - t.aimAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const maxTurn = 11 * dt;
+        t.aimAngle += diff > maxTurn ? maxTurn : diff < -maxTurn ? -maxTurn : diff;
+      } else {
+        t.aimAngle += 0.65 * dt;
+      }
+
+      // Rapid burst gun fire
+      if (t.burstLeft > 0) {
+        t.burstTimer -= dt;
+        if (t.burstTimer <= 0) {
+          t.burstLeft--;
+          t.burstTimer = 0.085 * p.turretFireRateMultiplier;
+          this.fireTurretRound(t);
+        }
+      } else {
+        t.fireTimer -= dt;
+        if (t.fireTimer <= 0 && hasTarget) {
+          if (t.isEvolved) {
+            this.fireTurretTwinShot(t);
+          } else {
+            this.fireTurretRound(t);
+            t.burstLeft = Math.max(0, stats.burstCount - 1);
+            t.burstTimer = 0.085 * p.turretFireRateMultiplier;
+          }
+          t.fireTimer = stats.fireInterval * p.cooldownMultiplier * p.turretFireRateMultiplier;
+        }
+      }
+
+      // Autonomous Bastion micro-rocket salvo & local knockback shield pulse
+      if (t.isEvolved) {
+        t.rocketTimer -= dt;
+        if (t.rocketTimer <= 0 && hasTarget) {
+          this.fireTurretRocketSalvo(t);
+          t.rocketTimer = stats.rocketInterval * p.cooldownMultiplier * p.turretFireRateMultiplier;
+        }
+
+        t.shieldTimer -= dt;
+        if (t.shieldTimer <= 0) {
+          const shieldR = Math.round(96 * p.areaMultiplier);
+          this.triggerTurretShieldPulse(t, shieldR, Math.round(24 * p.damageMultiplier));
+          t.shieldTimer = stats.shieldInterval * p.cooldownMultiplier * p.turretFireRateMultiplier;
+        }
+      }
+    }
+  }
+
+  private fireTurretRound(t: SentryTurret): void {
+    const p = this.player;
+    const mIdx = this.missiles.activeCount;
+    const m = this.missiles.acquire();
+    if (!m) return;
+
+    const jitter = (Math.random() - 0.5) * 0.06;
+    const angle = t.aimAngle + jitter;
+    const speed = 590 * p.projectileSpeedMultiplier;
+    const mx = t.x + Math.cos(angle) * 18;
+    const my = t.y + Math.sin(angle) * 18;
+
+    m.kind = MissileKind.TURRET_BULLET;
+    m.isEvolved = t.isEvolved;
+    m.leavesFireZone = false;
+    m.x = mx;
+    m.y = my;
+    m.prevX = mx;
+    m.prevY = my;
+    m.vx = Math.cos(angle) * speed;
+    m.vy = Math.sin(angle) * speed;
+    m.radius = 4.5;
+    m.damage = t.damage;
+    m.maxLife = 0.85;
+    m.life = m.maxLife;
+    m.pierce = p.bonusPierce;
+    m.bouncesLeft = 0;
+    m.canSplit = false;
+    m.trailTimer = 0;
+    m.smokeTimer = 0;
+    this.clearMissileHits(mIdx);
+
+    t.muzzleFlashTimer = 0.05;
+    t.recoil = 3.5;
+    soundEngine.playTurretShot(t.isEvolved);
+  }
+
+  private fireTurretTwinShot(t: SentryTurret): void {
+    const p = this.player;
+    const perpX = -Math.sin(t.aimAngle);
+    const perpY = Math.cos(t.aimAngle);
+    const speed = 640 * p.projectileSpeedMultiplier;
+
+    for (let barrel = -1; barrel <= 1; barrel += 2) {
+      const mIdx = this.missiles.activeCount;
+      const m = this.missiles.acquire();
+      if (!m) break;
+
+      const angle = t.aimAngle + (Math.random() - 0.5) * 0.05;
+      const mx = t.x + Math.cos(angle) * 20 + perpX * barrel * 5.5;
+      const my = t.y + Math.sin(angle) * 20 + perpY * barrel * 5.5;
+
+      m.kind = MissileKind.TURRET_BULLET;
+      m.isEvolved = true;
+      m.leavesFireZone = false;
+      m.x = mx;
+      m.y = my;
+      m.prevX = mx;
+      m.prevY = my;
+      m.vx = Math.cos(angle) * speed;
+      m.vy = Math.sin(angle) * speed;
+      m.radius = 5;
+      m.damage = t.damage;
+      m.maxLife = 0.9;
+      m.life = m.maxLife;
+      m.pierce = 1 + p.bonusPierce;
+      m.bouncesLeft = 0;
+      m.canSplit = false;
+      m.trailTimer = 0;
+      m.smokeTimer = 0;
+      this.clearMissileHits(mIdx);
+    }
+
+    t.muzzleFlashTimer = 0.055;
+    t.recoil = 4;
+    soundEngine.playTurretShot(true);
+  }
+
+  private fireTurretRocketSalvo(t: SentryTurret): void {
+    const p = this.player;
+    const speed = 480 * p.projectileSpeedMultiplier;
+    for (let side = -1; side <= 1; side += 2) {
+      const mIdx = this.missiles.activeCount;
+      const m = this.missiles.acquire();
+      if (!m) break;
+      const angle = t.aimAngle + side * 0.22;
+      const mx = t.x + Math.cos(angle) * 14;
+      const my = t.y + Math.sin(angle) * 14;
+
+      m.kind = MissileKind.TURRET_ROCKET;
+      m.isEvolved = true;
+      m.leavesFireZone = false;
+      m.x = mx;
+      m.y = my;
+      m.prevX = mx;
+      m.prevY = my;
+      m.vx = Math.cos(angle) * speed;
+      m.vy = Math.sin(angle) * speed;
+      m.radius = 5.5;
+      m.damage = Math.round(28 * p.damageMultiplier);
+      m.maxLife = 1.45;
+      m.life = m.maxLife;
+      m.pierce = 0;
+      m.bouncesLeft = 0;
+      m.canSplit = false;
+      m.trailTimer = 0;
+      m.smokeTimer = 0.02;
+      this.clearMissileHits(mIdx);
+    }
+    soundEngine.playShoot();
+  }
+
+  private triggerTurretShieldPulse(t: SentryTurret, radius: number, damage: number): void {
+    let hitAny = false;
+    for (let j = this.enemies.activeCount - 1; j >= 0; j--) {
+      const e = this.enemies.items[j];
+      const dx = e.x - t.x;
+      const dy = e.y - t.y;
+      const hitR = radius + e.radius;
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        hitAny = true;
+        if (e.kind !== EnemyKind.BOSS_JET) {
+          const d = Math.hypot(dx, dy) || 1;
+          e.x += (dx / d) * 34;
+          e.y += (dy / d) * 34;
+        }
+        const dmg = this.rollCritDamage(damage);
+        this.damageEnemyAt(j, dmg, this.lastCritHit ? '#FACC15' : '#38BDF8');
+      }
+    }
+    if (hitAny) {
+      this.spawnRing(t.x, t.y, '#38BDF8', radius);
+      soundEngine.playOrbZap();
+    }
+  }
+
+  private updateBeams(dt: number): void {
+    for (let i = this.beams.activeCount - 1; i >= 0; i--) {
+      const b = this.beams.items[i];
+      b.life -= dt;
+      if (b.life <= 0) {
+        this.beams.release(i);
+        continue;
+      }
+
+      if (b.kind === BeamKind.ELECTRIC_TRAIL && b.damage > 0) {
+        b.tickTimer -= dt;
+        if (b.tickTimer <= 0) {
+          b.tickTimer = 0.2;
+          const segDx = b.x2 - b.x1;
+          const segDy = b.y2 - b.y1;
+          const segLenSq = segDx * segDx + segDy * segDy || 1;
+          const halfW = b.width * 0.75;
+
+          for (let j = this.enemies.activeCount - 1; j >= 0; j--) {
+            const e = this.enemies.items[j];
+            let proj = ((e.x - b.x1) * segDx + (e.y - b.y1) * segDy) / segLenSq;
+            if (proj < 0) proj = 0;
+            else if (proj > 1) proj = 1;
+            const cx = b.x1 + segDx * proj;
+            const cy = b.y1 + segDy * proj;
+            const dx = e.x - cx;
+            const dy = e.y - cy;
+            const hitR = halfW + e.radius;
+            if (dx * dx + dy * dy <= hitR * hitR) {
+              const dmg = this.rollCritDamage(b.damage);
+              this.damageEnemyAt(j, dmg, this.lastCritHit ? '#FACC15' : '#38BDF8');
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private spawnRailSplitShards(
+    ix: number,
+    iy: number,
+    baseVx: number,
+    baseVy: number,
+    damage: number,
+    excludeUid: number
+  ): void {
+    const baseAngle = Math.atan2(baseVy, baseVx);
+    const speed = Math.hypot(baseVx, baseVy) * 0.92;
+    const shardDmg = Math.max(12, Math.round(damage * 0.55));
+
+    for (let side = -1; side <= 1; side += 2) {
+      const mIdx = this.missiles.activeCount;
+      const shard = this.missiles.acquire();
+      if (!shard) break;
+
+      const angle = baseAngle + side * 0.48;
+      shard.kind = MissileKind.RAILGUN_LANCE;
+      shard.isEvolved = true;
+      shard.leavesFireZone = false;
+      shard.x = ix;
+      shard.y = iy;
+      shard.prevX = ix;
+      shard.prevY = iy;
+      shard.vx = Math.cos(angle) * speed;
+      shard.vy = Math.sin(angle) * speed;
+      shard.radius = 5.5;
+      shard.damage = shardDmg;
+      shard.maxLife = 0.45;
+      shard.life = shard.maxLife;
+      shard.pierce = 2;
+      shard.bouncesLeft = 0;
+      shard.canSplit = false;
+      shard.trailTimer = 0.02;
+      shard.smokeTimer = 0;
+      this.clearMissileHits(mIdx);
+      if (excludeUid !== 0) {
+        this.recordMissileHit(mIdx, excludeUid);
+      }
+    }
+  }
+
+  private findNearestUnhitEnemyIndex(
+    x: number,
+    y: number,
+    maxRange: number,
+    mIdx: number
+  ): number {
+    let bestIdx = -1;
+    let bestDistSq = maxRange * maxRange;
+    const count = this.enemies.activeCount;
+    const items = this.enemies.items;
+
+    for (let i = 0; i < count; i++) {
+      const eUid = this.enemyUids[i];
+      if (this.hasMissileHit(mIdx, eUid)) continue;
+      const e = items[i];
+      const dx = e.x - x;
+      const dy = e.y - y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
   }
 
   private triggerEmpPulse(radius: number, damage: number, stunDuration: number): void {
@@ -2017,7 +3156,8 @@ export class SurvivalEngine {
       const dy = e.y - p.y;
       const hitR = radius + e.radius;
       if (dx * dx + dy * dy <= hitR * hitR) {
-        this.damageEnemyAt(j, damage, '#38BDF8');
+        const dmg = this.rollCritDamage(damage);
+        this.damageEnemyAt(j, dmg, this.lastCritHit ? '#FACC15' : '#38BDF8');
         if (j < this.enemies.activeCount && this.enemies.items[j] === e) {
           e.stunTimer = Math.max(
             e.stunTimer,
@@ -2083,7 +3223,8 @@ export class SurvivalEngine {
 
           this.spawnHitSparks(e.x, e.y, sparkColor, 4);
           soundEngine.playOrbZap();
-          this.damageEnemyAt(j, damage, sparkColor);
+          const dmg = this.rollCritDamage(damage);
+          this.damageEnemyAt(j, dmg, this.lastCritHit ? '#FACC15' : sparkColor);
         }
       }
 
@@ -2168,9 +3309,14 @@ export class SurvivalEngine {
   private releaseMissileAt(index: number): void {
     const last = this.missiles.activeCount - 1;
     if (index !== last) {
-      this.missileHit1[index] = this.missileHit1[last];
-      this.missileHit2[index] = this.missileHit2[last];
-      this.missileHit3[index] = this.missileHit3[last];
+      const dstBase = index * 6;
+      const srcBase = last * 6;
+      this.missileHits[dstBase] = this.missileHits[srcBase];
+      this.missileHits[dstBase + 1] = this.missileHits[srcBase + 1];
+      this.missileHits[dstBase + 2] = this.missileHits[srcBase + 2];
+      this.missileHits[dstBase + 3] = this.missileHits[srcBase + 3];
+      this.missileHits[dstBase + 4] = this.missileHits[srcBase + 4];
+      this.missileHits[dstBase + 5] = this.missileHits[srcBase + 5];
     }
     this.missiles.release(index);
   }
@@ -2198,55 +3344,83 @@ export class SurvivalEngine {
         continue;
       }
 
-      const targetIdx = this.findNearestEnemyIndex(m.x, m.y, 280);
-      const convoyTarget =
-        this.mapEvent.active &&
-        this.mapEvent.type === 'supply_convoy' &&
-        Math.hypot(this.mapEvent.convoyX - m.x, this.mapEvent.convoyY - m.y) <= 320;
-      const targetCrateIdx =
-        targetIdx === -1 && !convoyTarget ? this.findNearestCrateIndex(m.x, m.y, 280) : -1;
-      let tx = 0;
-      let ty = 0;
-      let hasTarget = false;
-      if (convoyTarget && targetIdx === -1) {
-        tx = this.mapEvent.convoyX;
-        ty = this.mapEvent.convoyY;
-        hasTarget = true;
-      } else if (targetIdx !== -1) {
-        const target = this.enemies.items[targetIdx];
-        tx = target.x;
-        ty = target.y;
-        hasTarget = true;
-      } else if (targetCrateIdx !== -1) {
-        const crate = this.crates.items[targetCrateIdx];
-        tx = crate.x;
-        ty = crate.y;
-        hasTarget = true;
-      }
+      if (m.kind === MissileKind.HOMING || m.kind === MissileKind.TURRET_ROCKET) {
+        const homeRange = (m.kind === MissileKind.TURRET_ROCKET ? 340 : 280) * this.player.rangeMultiplier;
+        const targetIdx = this.findNearestEnemyIndex(m.x, m.y, homeRange);
+        const convoyTarget =
+          this.mapEvent.active &&
+          this.mapEvent.type === 'supply_convoy' &&
+          Math.hypot(this.mapEvent.convoyX - m.x, this.mapEvent.convoyY - m.y) <= homeRange;
+        const targetCrateIdx =
+          targetIdx === -1 && !convoyTarget ? this.findNearestCrateIndex(m.x, m.y, homeRange) : -1;
+        let tx = 0;
+        let ty = 0;
+        let hasTarget = false;
+        if (convoyTarget && targetIdx === -1) {
+          tx = this.mapEvent.convoyX;
+          ty = this.mapEvent.convoyY;
+          hasTarget = true;
+        } else if (targetIdx !== -1) {
+          const target = this.enemies.items[targetIdx];
+          tx = target.x;
+          ty = target.y;
+          hasTarget = true;
+        } else if (targetCrateIdx !== -1) {
+          const crate = this.crates.items[targetCrateIdx];
+          tx = crate.x;
+          ty = crate.y;
+          hasTarget = true;
+        }
 
-      if (hasTarget) {
-        const desiredAngle = Math.atan2(ty - m.y, tx - m.x);
-        const curAngle = Math.atan2(m.vy, m.vx);
-        let diff = desiredAngle - curAngle;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (hasTarget) {
+          const desiredAngle = Math.atan2(ty - m.y, tx - m.x);
+          const curAngle = Math.atan2(m.vy, m.vx);
+          let diff = desiredAngle - curAngle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
 
-        const maxTurn = (m.isEvolved ? 7.2 : 5.4) * dt;
-        const turn = diff > maxTurn ? maxTurn : diff < -maxTurn ? -maxTurn : diff;
-        const speed = Math.hypot(m.vx, m.vy);
-        const nextAngle = curAngle + turn;
-        m.vx = Math.cos(nextAngle) * speed;
-        m.vy = Math.sin(nextAngle) * speed;
+          const maxTurn = (m.isEvolved ? 7.2 : 5.4) * dt;
+          const turn = diff > maxTurn ? maxTurn : diff < -maxTurn ? -maxTurn : diff;
+          const speed = Math.hypot(m.vx, m.vy);
+          const nextAngle = curAngle + turn;
+          m.vx = Math.cos(nextAngle) * speed;
+          m.vy = Math.sin(nextAngle) * speed;
+        }
+
+        m.smokeTimer -= dt;
+        if (m.smokeTimer <= 0) {
+          m.smokeTimer = this.lowFpsMode ? 0.09 : 0.045;
+          this.spawnSmokePuff(m.x, m.y);
+        }
       }
 
       m.x += m.vx * dt;
       m.y += m.vy * dt;
       m.life -= dt;
 
-      m.smokeTimer -= dt;
-      if (m.smokeTimer <= 0) {
-        m.smokeTimer = this.lowFpsMode ? 0.09 : 0.045;
-        this.spawnSmokePuff(m.x, m.y);
+      if (m.kind === MissileKind.RAILGUN_LANCE) {
+        m.trailTimer -= dt;
+        if (m.trailTimer <= 0) {
+          m.trailTimer = m.canSplit
+            ? this.lowFpsMode
+              ? 0.045
+              : 0.025
+            : this.lowFpsMode
+              ? 0.08
+              : 0.045;
+          const trailDmg = Math.round(14 * this.player.damageMultiplier);
+          this.spawnBeamSegment(
+            m.prevX,
+            m.prevY,
+            m.x,
+            m.y,
+            BeamKind.ELECTRIC_TRAIL,
+            0.72,
+            12 * this.player.areaMultiplier,
+            trailDmg,
+            '#22D3EE'
+          );
+        }
       }
 
       if (m.life <= 0) {
@@ -2255,15 +3429,15 @@ export class SurvivalEngine {
       }
 
       let consumed = false;
+      let rocketSplashDmg = 0;
+      let rocketSplashX = 0;
+      let rocketSplashY = 0;
+      let rocketSplashSkipUid = 0;
       for (let j = this.enemies.activeCount - 1; j >= 0; j--) {
         const e = this.enemies.items[j];
         const eUid = this.enemyUids[j];
 
-        if (
-          this.missileHit1[i] === eUid ||
-          this.missileHit2[i] === eUid ||
-          this.missileHit3[i] === eUid
-        ) {
+        if (this.hasMissileHit(i, eUid)) {
           continue;
         }
 
@@ -2271,30 +3445,132 @@ export class SurvivalEngine {
         const dy = e.y - m.y;
         const hitR = e.radius + m.radius;
         if (dx * dx + dy * dy <= hitR * hitR) {
-          if (this.missileHit1[i] === 0) this.missileHit1[i] = eUid;
-          else if (this.missileHit2[i] === 0) this.missileHit2[i] = eUid;
-          else this.missileHit3[i] = eUid;
+          this.recordMissileHit(i, eUid);
+
+          let shieldedHit = false;
+          if (e.kind === EnemyKind.SHIELD_BEARER) {
+            const hitDot =
+              (m.x - e.x) * Math.cos(e.facingAngle) + (m.y - e.y) * Math.sin(e.facingAngle);
+            shieldedHit = hitDot > 0.15 * e.radius;
+          }
 
           if (e.kind !== EnemyKind.BOSS_JET) {
             const mLen = Math.hypot(m.vx, m.vy) || 1;
-            e.x += (m.vx / mLen) * 5;
-            e.y += (m.vy / mLen) * 5;
+            const baseKb =
+              m.kind === MissileKind.RAILGUN_LANCE
+                ? 9
+                : m.kind === MissileKind.GAUSS_SLUG
+                  ? 7
+                  : 5;
+            const kb = shieldedHit ? baseKb * 0.35 : baseKb;
+            e.x += (m.vx / mLen) * kb;
+            e.y += (m.vy / mLen) * kb;
           }
+
+          const sparkColor = shieldedHit
+            ? '#38BDF8'
+            : m.kind === MissileKind.RAILGUN_LANCE
+              ? '#7DD3FC'
+              : m.kind === MissileKind.GAUSS_SLUG
+                ? '#22D3EE'
+                : m.kind === MissileKind.TURRET_BULLET
+                  ? '#FEF08A'
+                  : m.isEvolved
+                    ? '#FACC15'
+                    : this.theme.explosions.hitSpark;
 
           this.spawnHitSparks(
             m.x,
             m.y,
-            m.isEvolved ? '#FACC15' : this.theme.explosions.hitSpark,
-            3
+            sparkColor,
+            shieldedHit || m.kind === MissileKind.RAILGUN_LANCE ? 5 : 3
           );
-          soundEngine.playExplosion(false);
-          this.damageEnemyAt(j, m.damage, m.isEvolved ? '#FACC15' : '#F8FAFC');
+          if (shieldedHit) {
+            e.shieldFlash = 0.15;
+            soundEngine.playOrbZap();
+          } else if (m.kind === MissileKind.HOMING || m.kind === MissileKind.TURRET_ROCKET) {
+            soundEngine.playExplosion(false);
+          }
+
+          let dmg = this.rollCritDamage(m.damage);
+          if (shieldedHit) {
+            const shieldScale = m.kind === MissileKind.RAILGUN_LANCE ? 0.75 : 0.55;
+            dmg = Math.max(1, Math.round(dmg * shieldScale));
+          }
+          const numColor = shieldedHit
+            ? '#94A3B8'
+            : this.lastCritHit
+              ? '#FACC15'
+              : m.kind === MissileKind.GAUSS_SLUG || m.kind === MissileKind.RAILGUN_LANCE
+                ? '#7DD3FC'
+                : m.isEvolved
+                  ? '#FACC15'
+                  : '#F8FAFC';
+          this.damageEnemyAt(j, dmg, numColor);
+
+          if (m.kind === MissileKind.TURRET_ROCKET) {
+            rocketSplashDmg = Math.max(8, Math.round(dmg * 0.55));
+            rocketSplashX = m.x;
+            rocketSplashY = m.y;
+            rocketSplashSkipUid = eUid;
+          }
+
+          if (m.kind === MissileKind.RAILGUN_LANCE && m.canSplit) {
+            m.canSplit = false;
+            this.spawnRing(m.x, m.y, '#38BDF8', 24);
+            this.spawnRailSplitShards(m.x, m.y, m.vx, m.vy, m.damage, eUid);
+          }
+
+          if (m.kind === MissileKind.GAUSS_SLUG && m.bouncesLeft > 0) {
+            m.bouncesLeft--;
+            const bounceIdx = this.findNearestUnhitEnemyIndex(
+              m.x,
+              m.y,
+              270 * this.player.rangeMultiplier * this.player.ricochetRangeMultiplier,
+              i
+            );
+            if (bounceIdx !== -1) {
+              const target = this.enemies.items[bounceIdx];
+              const speed = Math.hypot(m.vx, m.vy);
+              const bAngle = Math.atan2(target.y - m.y, target.x - m.x);
+              m.vx = Math.cos(bAngle) * speed;
+              m.vy = Math.sin(bAngle) * speed;
+              m.life = Math.max(m.life, 0.55);
+              this.spawnRing(m.x, m.y, '#22D3EE', 16);
+              soundEngine.playGaussBounce();
+              break;
+            } else if (this.player.ricochetRangeMultiplier > 1) {
+              const speed = Math.hypot(m.vx, m.vy);
+              const deflect = Math.atan2(m.vy, m.vx) + ((i & 1) === 0 ? 0.42 : -0.42);
+              m.vx = Math.cos(deflect) * speed;
+              m.vy = Math.sin(deflect) * speed;
+              m.life = Math.max(m.life, 0.4);
+              this.spawnRing(m.x, m.y, '#22D3EE', 14);
+              soundEngine.playGaussBounce();
+              break;
+            }
+          }
 
           if (m.pierce > 0) {
             m.pierce--;
           } else {
             consumed = true;
             break;
+          }
+        }
+      }
+
+      if (rocketSplashDmg > 0) {
+        const splashR = 36 * this.player.areaMultiplier;
+        this.spawnRing(rocketSplashX, rocketSplashY, '#F97316', splashR);
+        for (let sj = this.enemies.activeCount - 1; sj >= 0; sj--) {
+          if (this.enemyUids[sj] === rocketSplashSkipUid) continue;
+          const se = this.enemies.items[sj];
+          const sdx = se.x - rocketSplashX;
+          const sdy = se.y - rocketSplashY;
+          const sr = splashR + se.radius;
+          if (sdx * sdx + sdy * sdy <= sr * sr) {
+            this.damageEnemyAt(sj, rocketSplashDmg, '#FB923C');
           }
         }
       }
@@ -2311,8 +3587,10 @@ export class SurvivalEngine {
               m.isEvolved ? '#FACC15' : this.theme.explosions.hitSpark,
               4
             );
-            soundEngine.playExplosion(false);
-            this.damageConvoy(m.damage);
+            if (m.kind === MissileKind.HOMING || m.kind === MissileKind.TURRET_ROCKET) {
+              soundEngine.playExplosion(false);
+            }
+            this.damageConvoy(this.rollCritDamage(m.damage));
             consumed = true;
           }
         }
@@ -2331,8 +3609,10 @@ export class SurvivalEngine {
               m.isEvolved ? '#FACC15' : this.theme.explosions.hitSpark,
               3
             );
-            soundEngine.playExplosion(false);
-            this.damageCrateAt(cIdx, m.damage);
+            if (m.kind === MissileKind.HOMING || m.kind === MissileKind.TURRET_ROCKET) {
+              soundEngine.playExplosion(false);
+            }
+            this.damageCrateAt(cIdx, this.rollCritDamage(m.damage));
             consumed = true;
             break;
           }
@@ -2525,6 +3805,15 @@ export class SurvivalEngine {
       soundEngine.playExplosion(true);
       soundEngine.vibrateBossDefeat();
 
+      // Emergency Supply Drop Armory upgrade: grant bonus Reroll & Banish tokens on Boss defeat
+      const emergencyBonus = this.armoryRanks.emergencySupply;
+      if (emergencyBonus > 0) {
+        this.rerollsRemaining += emergencyBonus;
+        this.banishesRemaining += emergencyBonus;
+        this.spawnRing(this.player.x, this.player.y, '#22D3EE', 56);
+        this.emitHud(true);
+      }
+
       // Drop 6 high-value Gold/Emerald XP gems
       for (let k = 0; k < 6; k++) {
         const g = this.gems.acquire();
@@ -2552,46 +3841,111 @@ export class SurvivalEngine {
       }
     } else {
       const burstColor =
-        kind === EnemyKind.JUGGERNAUT
-          ? exPalette.juggernautSpark
-          : kind === EnemyKind.DRONE
-            ? exPalette.droneSpark
-            : exPalette.trooperSpark;
+        kind === EnemyKind.SHIELD_BEARER
+          ? '#38BDF8'
+          : kind === EnemyKind.FLANKER_RAIDER
+            ? '#FB7185'
+            : kind === EnemyKind.JUGGERNAUT
+              ? exPalette.juggernautSpark
+              : kind === EnemyKind.DRONE
+                ? exPalette.droneSpark
+                : exPalette.trooperSpark;
 
-      this.spawnHitSparks(ex, ey, burstColor, kind === EnemyKind.JUGGERNAUT ? 11 : 7);
-      if (kind === EnemyKind.JUGGERNAUT) {
+      const sparkCount =
+        kind === EnemyKind.SHIELD_BEARER || kind === EnemyKind.JUGGERNAUT
+          ? 12
+          : kind === EnemyKind.FLANKER_RAIDER
+            ? 9
+            : 7;
+      this.spawnHitSparks(ex, ey, burstColor, sparkCount);
+      if (kind === EnemyKind.SHIELD_BEARER) {
+        this.spawnRing(ex, ey, '#38BDF8', 42);
+      } else if (kind === EnemyKind.FLANKER_RAIDER) {
+        this.spawnRing(ex, ey, '#FB7185', 28);
+      } else if (kind === EnemyKind.JUGGERNAUT) {
         this.spawnRing(ex, ey, exPalette.juggernautSpark, 36);
       }
 
-      if (this.gems.activeCount >= this.gems.items.length - 2) {
+      if (this.gems.activeCount >= this.gems.items.length - 3) {
         this.mergeNearbyGems();
       }
-      const g = this.gems.acquire();
-      if (g) {
-        g.x = ex;
-        g.y = ey;
-        g.vx = (Math.random() - 0.5) * 40;
-        g.vy = (Math.random() - 0.5) * 40;
-        g.value = xpVal;
-        g.tier = kind === EnemyKind.JUGGERNAUT ? 2 : kind === EnemyKind.DRONE ? 1 : 0;
-        g.radius = kind === EnemyKind.JUGGERNAUT ? 8.5 : 7;
-        g.magnetized = false;
-        g.bobPhase = Math.random() * Math.PI * 2;
+      if (kind === EnemyKind.SHIELD_BEARER) {
+        // Drop 2 high-value Tier-2 XP gems + 20% chance for tactical supply pickup
+        for (let k = 0; k < 2; k++) {
+          const g = this.gems.acquire();
+          if (!g) break;
+          const sign = k === 0 ? -1 : 1;
+          g.x = ex + sign * 10;
+          g.y = ey;
+          g.vx = sign * 52 + (Math.random() - 0.5) * 18;
+          g.vy = (Math.random() - 0.5) * 45;
+          g.value = 12;
+          g.tier = 2;
+          g.radius = 8.5;
+          g.magnetized = false;
+          g.bobPhase = Math.random() * Math.PI * 2;
+        }
+        if (Math.random() < 0.2 && this.pickups.activeCount < this.pickups.items.length) {
+          const pk = this.pickups.acquire();
+          if (pk) {
+            pk.x = ex;
+            pk.y = ey;
+            pk.radius = 12;
+            pk.kind = Math.random() < 0.65 ? PickupKind.MEDKIT : PickupKind.SUPER_MAGNET;
+            pk.bobPhase = Math.random() * Math.PI * 2;
+          }
+        }
+      } else {
+        const g = this.gems.acquire();
+        if (g) {
+          g.x = ex;
+          g.y = ey;
+          g.vx = (Math.random() - 0.5) * 40;
+          g.vy = (Math.random() - 0.5) * 40;
+          g.value = xpVal;
+          g.tier =
+            kind === EnemyKind.JUGGERNAUT
+              ? 2
+              : kind === EnemyKind.DRONE || kind === EnemyKind.FLANKER_RAIDER
+                ? 1
+                : 0;
+          g.radius = kind === EnemyKind.JUGGERNAUT ? 8.5 : kind === EnemyKind.FLANKER_RAIDER ? 7.5 : 7;
+          g.magnetized = false;
+          g.bobPhase = Math.random() * Math.PI * 2;
+        }
       }
       soundEngine.playEnemyDefeat();
     }
 
     this.player.kills++;
+    if (this.player.ultimateName && this.player.ultimateCharge < 1) {
+      this.player.ultimateCharge = Math.min(1, this.player.ultimateCharge + 0.018);
+    }
     this.releaseEnemyAt(index);
   }
 
   private updateEnemies(dt: number): void {
     const p = this.player;
+    const playerStationary = p.vx * p.vx + p.vy * p.vy < 625;
+    const mechanic = this.theme.zoneMechanic;
+    const sandActive = mechanic === 'desert_gust';
+    const urbanBlocksActive = mechanic === 'urban_blocks';
+    let zoneDriftVx = 0;
+    let zoneDriftVy = 0;
+    if (
+      this.zoneHazard.phase === 'active' &&
+      (mechanic === 'desert_gust' || mechanic === 'naval_swell')
+    ) {
+      const pushSpeed = mechanic === 'desert_gust' ? 46 : 44;
+      zoneDriftVx = this.zoneHazard.dirX * pushSpeed * this.zoneHazard.strength;
+      zoneDriftVy = this.zoneHazard.dirY * pushSpeed * this.zoneHazard.strength;
+    }
 
     for (let i = this.enemies.activeCount - 1; i >= 0; i--) {
       const e = this.enemies.items[i];
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.orbHitTimer > 0) e.orbHitTimer = Math.max(0, e.orbHitTimer - dt);
+      if (e.shieldFlash > 0) e.shieldFlash = Math.max(0, e.shieldFlash - dt);
 
       if (e.kind === EnemyKind.BOSS_JET) {
         this.updateBossJet(e, dt);
@@ -2626,25 +3980,114 @@ export class SurvivalEngine {
           continue;
         }
       } else {
-        // Troopers & Juggernauts chase player steadily
-        e.wobblePhase += dt * (e.kind === EnemyKind.JUGGERNAUT ? 6 : 9);
-        const dx = p.x - e.x;
-        const dy = p.y - e.y;
-        const distSq = dx * dx + dy * dy;
+        const groundSpeedMult = sandActive && isPointInDesertSand(e.x, e.y) ? 0.78 : 1;
 
-        if (distSq > 1) {
-          const dist = Math.sqrt(distSq);
-          const nx = dx / dist;
-          const ny = dy / dist;
-          e.vx = nx * e.speed;
-          e.vy = ny * e.speed;
-          e.facingAngle = Math.atan2(ny, nx);
+        if (e.kind === EnemyKind.FLANKER_RAIDER) {
+          // Flanker Raider: lateral weave + telegraphed flank dash burst, speeds up vs stationary player
+          e.wobblePhase += dt * 12;
+          e.eliteTimer -= dt;
+          const dx = p.x - e.x;
+          const dy = p.y - e.y;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq > 1) {
+            const dist = Math.sqrt(distSq);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const perpX = -ny;
+            const perpY = nx;
+
+            if (e.elitePhase === 0) {
+              if (e.eliteTimer <= 0 && dist < 370) {
+                e.elitePhase = 1;
+                e.eliteTimer = 0.44;
+                e.strafeSign = -e.strafeSign;
+              }
+              const approachScale = (playerStationary ? 1.22 : 1.0) * groundSpeedMult;
+              const moveX = nx * 0.76 + perpX * e.strafeSign * 0.65;
+              const moveY = ny * 0.76 + perpY * e.strafeSign * 0.65;
+              e.vx = moveX * e.speed * approachScale;
+              e.vy = moveY * e.speed * approachScale;
+              e.facingAngle = Math.atan2(moveY, moveX);
+            } else if (e.elitePhase === 1) {
+              // Telegraphed crouch before flank dash
+              if (e.eliteTimer <= 0) {
+                e.elitePhase = 2;
+                e.eliteTimer = 0.46;
+              }
+              const dashDirX = nx * 0.66 + perpX * e.strafeSign * 0.75;
+              const dashDirY = ny * 0.66 + perpY * e.strafeSign * 0.75;
+              e.vx = dashDirX * e.speed * 0.42 * groundSpeedMult;
+              e.vy = dashDirY * e.speed * 0.42 * groundSpeedMult;
+              e.facingAngle = Math.atan2(dashDirY, dashDirX);
+            } else {
+              // High-speed flank dash burst
+              if (e.eliteTimer <= 0) {
+                e.elitePhase = 0;
+                e.eliteTimer = playerStationary ? 1.55 : 2.35;
+              }
+              const dashScale = (playerStationary ? 2.05 : 1.82) * groundSpeedMult;
+              const dashDirX = nx * 0.66 + perpX * e.strafeSign * 0.75;
+              const dashDirY = ny * 0.66 + perpY * e.strafeSign * 0.75;
+              e.vx = dashDirX * e.speed * dashScale;
+              e.vy = dashDirY * e.speed * dashScale;
+              e.facingAngle = Math.atan2(dashDirY, dashDirX);
+              if (!this.lowFpsMode && Math.random() < 0.28) {
+                this.spawnHitSparks(e.x, e.y, '#FB7185', 1);
+              }
+            }
+          } else {
+            e.vx = 0;
+            e.vy = 0;
+          }
+          e.x += (e.vx + zoneDriftVx) * dt;
+          e.y += (e.vy + zoneDriftVy) * dt;
+        } else if (e.kind === EnemyKind.SHIELD_BEARER) {
+          // Vanguard Shield-Bearer marches steadily and rotates frontal blast shield with finite turn speed
+          e.wobblePhase += dt * 6.5;
+          const dx = p.x - e.x;
+          const dy = p.y - e.y;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq > 1) {
+            const dist = Math.sqrt(distSq);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            e.vx = nx * e.speed * groundSpeedMult;
+            e.vy = ny * e.speed * groundSpeedMult;
+            const targetAngle = Math.atan2(ny, nx);
+            let diff = targetAngle - e.facingAngle;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            const maxTurn = 2.6 * dt;
+            e.facingAngle += diff > maxTurn ? maxTurn : diff < -maxTurn ? -maxTurn : diff;
+          } else {
+            e.vx = 0;
+            e.vy = 0;
+          }
+          e.x += (e.vx + zoneDriftVx) * dt;
+          e.y += (e.vy + zoneDriftVy) * dt;
         } else {
-          e.vx = 0;
-          e.vy = 0;
+          // Troopers & Juggernauts chase player steadily
+          e.wobblePhase += dt * (e.kind === EnemyKind.JUGGERNAUT ? 6 : 9);
+          const dx = p.x - e.x;
+          const dy = p.y - e.y;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq > 1) {
+            const dist = Math.sqrt(distSq);
+            const nx = dx / dist;
+            const ny = dy / dist;
+            e.vx = nx * e.speed * groundSpeedMult;
+            e.vy = ny * e.speed * groundSpeedMult;
+            e.facingAngle = Math.atan2(ny, nx);
+          } else {
+            e.vx = 0;
+            e.vy = 0;
+          }
+          e.x += (e.vx + zoneDriftVx) * dt;
+          e.y += (e.vy + zoneDriftVy) * dt;
         }
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
       }
 
       // Player contact damage
@@ -2681,12 +4124,16 @@ export class SurvivalEngine {
           b.y += ny * overlap;
         }
       }
+      if (urbanBlocksActive) {
+        resolveUrbanBlockCollision(a, a.radius);
+      }
     }
   }
 
   private updateBossJet(e: Enemy, dt: number): void {
     const p = this.player;
-    const hyperMult = this.threatModifiers.hyper_speed ? 1.25 : 1;
+    const doc = TACTICAL_DOCTRINE_MAP[this.selectedDoctrineId];
+    const hyperMult = (this.threatModifiers.hyper_speed ? 1.25 : 1) * doc.enemySpeedMult;
     const speedScale = (e.stunTimer > 0 ? 0.5 : 1) * hyperMult;
     if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
 
@@ -2794,6 +4241,7 @@ export class SurvivalEngine {
         ? modeCfg.durationSec
         : Math.max(0, Math.floor(this.elapsedSec));
     const threatBonusPct = getThreatMedalBonusPct(this.threatModifiers);
+    const doc = TACTICAL_DOCTRINE_MAP[this.selectedDoctrineId];
     const reward = calculateRunMedals(
       this.player.kills,
       this.bossKills,
@@ -2801,7 +4249,8 @@ export class SurvivalEngine {
       victory,
       this.armoryRanks.medalGain,
       modeCfg.victoryMedalMultiplier,
-      threatBonusPct
+      threatBonusPct,
+      doc.medalBonusPct
     );
     const highestWeapon = getHighestWeaponSummary(this.player.ranks, this.player.evolutions);
     this.lastRunMedals = reward;
@@ -2836,6 +4285,7 @@ export class SurvivalEngine {
         modeId: this.modeId,
         characterId: this.selectedCharacterId,
         themeId: this.theme.id,
+        doctrineId: this.selectedDoctrineId,
         threatModifiers: { ...this.threatModifiers },
         timeSurvivedSec: survivedSec,
         kills: this.player.kills,
@@ -2997,7 +4447,7 @@ export class SurvivalEngine {
         pt.y += pt.vy * dt;
         pt.vx *= 0.92;
         pt.vy *= 0.92;
-      } else if (pt.kind === ParticleKind.SMOKE) {
+      } else if (pt.kind === ParticleKind.SMOKE || pt.kind === ParticleKind.WIND_STREAK) {
         pt.x += pt.vx * dt;
         pt.y += pt.vy * dt;
       }
@@ -3089,6 +4539,211 @@ export class SurvivalEngine {
     pt.kind = ParticleKind.RING;
   }
 
+  private createInitialZoneHazard(): ZoneHazardState {
+    const vents: ThermalVent[] = [];
+    for (let i = 0; i < 3; i++) {
+      vents.push({
+        active: false,
+        x: 0,
+        y: 0,
+        radius: 56,
+        timer: 0,
+        maxTimer: 1.9,
+        eruptTimer: 0,
+      });
+    }
+    return {
+      mechanic: this.theme.zoneMechanic,
+      phase: 'idle',
+      timer: 0,
+      maxTimer: 1.8,
+      cooldown: 11.5,
+      dirX: 1,
+      dirY: 0,
+      strength: 0,
+      streakTimer: 0,
+      playerOnIce: false,
+      playerInSand: false,
+      vents,
+    };
+  }
+
+  private resetZoneHazard(): void {
+    const zh = this.zoneHazard;
+    zh.mechanic = this.theme.zoneMechanic;
+    zh.phase = 'idle';
+    zh.timer = 0;
+    zh.maxTimer = 1.8;
+    zh.cooldown = 10.5;
+    zh.dirX = 1;
+    zh.dirY = 0;
+    zh.strength = 0;
+    zh.streakTimer = 0;
+    zh.playerOnIce = false;
+    zh.playerInSand = false;
+    for (let i = 0; i < zh.vents.length; i++) {
+      zh.vents[i].active = false;
+      zh.vents[i].eruptTimer = 0;
+    }
+  }
+
+  private updateZoneHazard(dt: number): void {
+    const zh = this.zoneHazard;
+    const mechanic = this.theme.zoneMechanic;
+    zh.mechanic = mechanic;
+
+    if (mechanic === 'desert_gust' || mechanic === 'naval_swell') {
+      const isWind = mechanic === 'desert_gust';
+      if (zh.phase === 'idle') {
+        zh.strength = 0;
+        zh.cooldown -= dt;
+        if (zh.cooldown <= 0) {
+          const angle = isWind
+            ? (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.9
+            : (Math.random() < 0.5 ? Math.PI * 0.5 : -Math.PI * 0.5) +
+              (Math.random() - 0.5) * 0.45;
+          zh.dirX = Math.cos(angle);
+          zh.dirY = Math.sin(angle);
+          zh.maxTimer = 1.8;
+          zh.timer = zh.maxTimer;
+          zh.phase = 'telegraph';
+          soundEngine.playZoneTelegraph(isWind ? 'wind' : 'swell');
+        }
+      } else if (zh.phase === 'telegraph') {
+        zh.timer -= dt;
+        if (zh.timer <= 0) {
+          zh.maxTimer = isWind ? 3.2 : 3.0;
+          zh.timer = zh.maxTimer;
+          zh.phase = 'active';
+          zh.streakTimer = 0.04;
+          soundEngine.playZoneTrigger(isWind ? 'wind' : 'swell');
+        }
+      } else {
+        zh.timer -= dt;
+        const progress = Math.max(0, Math.min(1, 1 - zh.timer / zh.maxTimer));
+        zh.strength = Math.sin(progress * Math.PI);
+
+        if (!this.lowFpsMode) {
+          zh.streakTimer -= dt;
+          if (zh.streakTimer <= 0) {
+            zh.streakTimer = isWind ? 0.08 : 0.11;
+            const zoom = Math.max(0.45, this.cameraZoom);
+            const halfW = (this.viewWidth * 0.5) / zoom + 60;
+            const halfH = (this.viewHeight * 0.5) / zoom + 60;
+            const sx = this.camX + (Math.random() - 0.5) * halfW * 1.8 - zh.dirX * 140;
+            const sy = this.camY + (Math.random() - 0.5) * halfH * 1.8 - zh.dirY * 140;
+            const spd = isWind ? 460 : 340;
+            this.spawnWindStreak(
+              sx,
+              sy,
+              zh.dirX * spd,
+              zh.dirY * spd,
+              isWind ? 28 : 22,
+              isWind ? '#FDE68A' : '#E0F2FE'
+            );
+          }
+        }
+
+        if (zh.timer <= 0) {
+          zh.phase = 'idle';
+          zh.strength = 0;
+          zh.cooldown = 12.0 + Math.random() * 2.5;
+        }
+      }
+      return;
+    }
+
+    if (mechanic === 'arctic_ice') {
+      const p = this.player;
+      let anyVentActive = false;
+
+      for (let i = 0; i < zh.vents.length; i++) {
+        const v = zh.vents[i];
+        if (!v.active) continue;
+        anyVentActive = true;
+
+        if (v.timer > 0) {
+          v.timer -= dt;
+          if (v.timer <= 0) {
+            v.timer = 0;
+            v.eruptTimer = 0.45;
+            this.spawnRing(v.x, v.y, '#FB923C', v.radius * 1.15);
+            if (!this.lowFpsMode) {
+              this.spawnHitSparks(v.x, v.y, '#FDE047', 8);
+            }
+            soundEngine.playZoneTrigger('thermal');
+
+            const hitR = v.radius + p.radius * 0.7;
+            const dxP = p.x - v.x;
+            const dyP = p.y - v.y;
+            if (dxP * dxP + dyP * dyP <= hitR * hitR && p.invulnTimer <= 0) {
+              this.applyPlayerDamage(12);
+            }
+
+            // Thermal burst also scorches enemies standing over the vent
+            for (let j = this.enemies.activeCount - 1; j >= 0; j--) {
+              const e = this.enemies.items[j];
+              const dxE = e.x - v.x;
+              const dyE = e.y - v.y;
+              const eHitR = v.radius + e.radius;
+              if (dxE * dxE + dyE * dyE <= eHitR * eHitR) {
+                this.damageEnemyAt(j, 26, '#FB923C');
+              }
+            }
+          }
+        } else if (v.eruptTimer > 0) {
+          v.eruptTimer -= dt;
+          if (v.eruptTimer <= 0) {
+            v.active = false;
+          }
+        }
+      }
+
+      if (!anyVentActive) {
+        zh.cooldown -= dt;
+        if (zh.cooldown <= 0) {
+          const ventCount = 2;
+          const baseAngle = Math.random() * Math.PI * 2;
+          for (let i = 0; i < ventCount; i++) {
+            const v = zh.vents[i];
+            const angle = baseAngle + i * (Math.PI * 0.85) + (Math.random() - 0.5) * 0.4;
+            const dist = 115 + Math.random() * 115;
+            v.active = true;
+            v.x = p.x + Math.cos(angle) * dist;
+            v.y = p.y + Math.sin(angle) * dist;
+            v.radius = 56;
+            v.maxTimer = 1.9;
+            v.timer = v.maxTimer;
+            v.eruptTimer = 0;
+          }
+          soundEngine.playZoneTelegraph('thermal');
+          zh.cooldown = 11.5 + Math.random() * 2.5;
+        }
+      }
+    }
+  }
+
+  private spawnWindStreak(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    size: number,
+    color: string
+  ): void {
+    const pt = this.particles.acquire();
+    if (!pt) return;
+    pt.x = x;
+    pt.y = y;
+    pt.vx = vx;
+    pt.vy = vy;
+    pt.size = size;
+    pt.maxLife = 0.34;
+    pt.life = pt.maxLife;
+    pt.color = color;
+    pt.kind = ParticleKind.WIND_STREAK;
+  }
+
   private spawnEmpRing(x: number, y: number, size: number): void {
     const pt = this.particles.acquire();
     if (!pt) return;
@@ -3158,6 +4813,9 @@ export class SurvivalEngine {
     const level = this.player.level;
     const kills = this.player.kills;
     const { key: eventKey, summary: activeEvent } = this.getHudEventSummary();
+    const ultimateChargePct = this.player.ultimateName
+      ? Math.min(100, Math.floor(this.player.ultimateCharge * 100))
+      : 0;
 
     if (
       !force &&
@@ -3166,13 +4824,15 @@ export class SurvivalEngine {
       this.gameSpeed === this.lastHudGameSpeed &&
       this.cameraZoom === this.lastHudZoom &&
       this.selectedCharacterId === this.lastHudChar &&
+      this.selectedDoctrineId === this.lastHudDoctrine &&
       secKey === this.lastHudSec &&
       hp === this.lastHudHp &&
       maxHp === this.lastHudMaxHp &&
       xp === this.lastHudXp &&
       level === this.lastHudLevel &&
       kills === this.lastHudKills &&
-      eventKey === this.lastHudEventKey
+      eventKey === this.lastHudEventKey &&
+      ultimateChargePct === this.lastHudUltimatePct
     ) {
       return;
     }
@@ -3182,6 +4842,7 @@ export class SurvivalEngine {
     this.lastHudGameSpeed = this.gameSpeed;
     this.lastHudZoom = this.cameraZoom;
     this.lastHudChar = this.selectedCharacterId;
+    this.lastHudDoctrine = this.selectedDoctrineId;
     this.lastHudSec = secKey;
     this.lastHudHp = hp;
     this.lastHudMaxHp = maxHp;
@@ -3189,6 +4850,7 @@ export class SurvivalEngine {
     this.lastHudLevel = level;
     this.lastHudKills = kills;
     this.lastHudEventKey = eventKey;
+    this.lastHudUltimatePct = ultimateChargePct;
 
     const highestWeapon = getHighestWeaponSummary(this.player.ranks, this.player.evolutions);
 
@@ -3199,6 +4861,7 @@ export class SurvivalEngine {
       cameraZoom: this.cameraZoom,
       characterId: this.selectedCharacterId,
       themeId: this.theme.id,
+      doctrineId: this.selectedDoctrineId,
       timeRemainingSec,
       timeSurvivedSec,
       hp,
@@ -3211,12 +4874,16 @@ export class SurvivalEngine {
       highestWeaponName: highestWeapon.name,
       highestWeaponLevel: highestWeapon.level,
       highestWeaponEvolved: highestWeapon.evolved,
+      ranks: { ...this.player.ranks },
+      evolutions: { ...this.player.evolutions },
       upgradeChoices: this.upgradeChoices,
       rerollsRemaining: this.rerollsRemaining,
       banishesRemaining: this.banishesRemaining,
       threatModifiers: { ...this.threatModifiers },
       lastRunMedals: this.lastRunMedals,
       activeEvent,
+      ultimateName: this.player.ultimateName,
+      ultimateChargePct,
     });
   }
 }

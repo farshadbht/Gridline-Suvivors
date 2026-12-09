@@ -51,6 +51,53 @@ export function UpgradeIcon({ id, className = 'w-9 h-9' }: UpgradeIconProps) {
         </svg>
       );
 
+    case 'ion_storm':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="18" fill="#38BDF8" fillOpacity="0.22" stroke="#38BDF8" strokeWidth="2.4" strokeDasharray="5 3" />
+          <path
+            d="M11 26 L18 17 L21 22 L28 11 L25 22 L33 17 L27 36 L25 27 L16 34 Z"
+            fill="#FACC15"
+            stroke="#090D16"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          <circle cx="24" cy="24" r="4" fill="#38BDF8" stroke="#090D16" strokeWidth="2" />
+        </svg>
+      );
+
+    case 'railgun_lance':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <g transform="rotate(-35 24 24)">
+            <line x1="4" y1="24" x2="22" y2="24" stroke="#22D3EE" strokeWidth="5" strokeLinecap="round" />
+            <line x1="6" y1="24" x2="22" y2="24" stroke="#FEF08A" strokeWidth="2.2" strokeLinecap="round" />
+            <path
+              d="M42 24 L24 16 L18 24 L24 32 Z"
+              fill="#38BDF8"
+              stroke="#090D16"
+              strokeWidth="2.6"
+              strokeLinejoin="round"
+            />
+            <path d="M38 24 L25 20.5 L22 24 L25 27.5 Z" fill="#FEF08A" />
+            <path d="M22 14 L15 11 M22 34 L15 37" stroke="#FACC15" strokeWidth="2.4" strokeLinecap="round" />
+          </g>
+        </svg>
+      );
+
+    case 'autonomous_bastion':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M12 38 L24 30 L36 38 M24 30 L24 41" stroke="#090D16" strokeWidth="4" strokeLinecap="round" />
+          <path d="M12 38 L24 30 L36 38 M24 30 L24 41" stroke="#D97706" strokeWidth="2.2" strokeLinecap="round" />
+          <rect x="24" y="13" width="16" height="5" rx="1.8" fill="#64748B" stroke="#090D16" strokeWidth="2.2" />
+          <rect x="24" y="21" width="16" height="5" rx="1.8" fill="#64748B" stroke="#090D16" strokeWidth="2.2" />
+          <rect x="11" y="12" width="17" height="16" rx="4" fill="#FACC15" stroke="#090D16" strokeWidth="2.8" />
+          <rect x="14" y="7" width="9" height="5" rx="1.5" fill="#EF4444" stroke="#090D16" strokeWidth="2" />
+          <circle cx="19.5" cy="20" r="3.5" fill="#38BDF8" stroke="#090D16" strokeWidth="1.8" />
+        </svg>
+      );
+
     case 'homing_missiles':
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
@@ -142,6 +189,34 @@ export function UpgradeIcon({ id, className = 'w-9 h-9' }: UpgradeIconProps) {
         </svg>
       );
 
+    case 'gauss_slug':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M8 34 L19 29 L15 21 L29 14" fill="none" stroke="#22D3EE" strokeWidth="2.4" strokeDasharray="3 3" strokeLinecap="round" />
+          <g transform="rotate(-35 28 19)">
+            <path
+              d="M39 19 L25 13 L18 19 L25 25 Z"
+              fill="#22D3EE"
+              stroke="#090D16"
+              strokeWidth="2.6"
+              strokeLinejoin="round"
+            />
+            <path d="M34 19 L25 16.5 L22 19 L25 21.5 Z" fill="#F8FAFC" />
+          </g>
+        </svg>
+      );
+
+    case 'sentry_turret':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M13 38 L24 29 L35 38 M24 29 L24 40" stroke="#090D16" strokeWidth="4" strokeLinecap="round" />
+          <path d="M13 38 L24 29 L35 38 M24 29 L24 40" stroke="#64748B" strokeWidth="2" strokeLinecap="round" />
+          <rect x="24" y="17" width="16" height="6" rx="2" fill="#94A3B8" stroke="#090D16" strokeWidth="2.4" />
+          <rect x="11" y="13" width="16" height="14" rx="4" fill="#10B981" stroke="#090D16" strokeWidth="2.8" />
+          <circle cx="19" cy="20" r="3" fill="#ECFDF5" />
+        </svg>
+      );
+
     case 'combat_boots':
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
@@ -173,6 +248,38 @@ export function UpgradeIcon({ id, className = 'w-9 h-9' }: UpgradeIconProps) {
         </svg>
       );
 
+    case 'capacitor_coil':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="14" y="13" width="20" height="25" rx="4" fill="#334155" stroke="#090D16" strokeWidth="2.8" />
+          <rect x="17" y="18" width="14" height="4" rx="1.5" fill="#FACC15" stroke="#090D16" strokeWidth="1.8" />
+          <rect x="17" y="25" width="14" height="4" rx="1.5" fill="#FACC15" stroke="#090D16" strokeWidth="1.8" />
+          <circle cx="24" cy="10" r="4.5" fill="#38BDF8" stroke="#090D16" strokeWidth="2.4" />
+          <path d="M12 10 L17 12 M36 10 L31 12" stroke="#FEF08A" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'gyro_stabilizer':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="16" fill="none" stroke="#22D3EE" strokeWidth="3" />
+          <ellipse cx="24" cy="24" rx="15" ry="6.5" transform="rotate(-35 24 24)" fill="none" stroke="#94A3B8" strokeWidth="2.6" />
+          <circle cx="24" cy="24" r="6" fill="#22D3EE" stroke="#090D16" strokeWidth="2.6" />
+          <circle cx="22.5" cy="22.5" r="2" fill="#ECFEFF" />
+        </svg>
+      );
+
+    case 'targeting_optics':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="15" fill="#1E293B" stroke="#090D16" strokeWidth="2.8" />
+          <circle cx="24" cy="24" r="10.5" fill="#0F172A" stroke="#34D399" strokeWidth="2.2" />
+          <path d="M24 8 V17 M24 31 V40 M8 24 H17 M31 24 H40" stroke="#34D399" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="24" cy="24" r="3.5" fill="#FACC15" />
+        </svg>
+      );
+
+    case 'reactive_plating':
     default:
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">

@@ -7,9 +7,26 @@ interface BeforeInstallPromptEvent extends Event {
 
 export type InstallBrowserHint = 'huawei' | 'ios' | 'samsung' | 'chromium';
 
+export function isPackagedNativeApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const win = window as unknown as { Capacitor?: unknown; cordova?: unknown };
+  const proto = window.location?.protocol ?? '';
+  const ua = window.navigator.userAgent.toLowerCase();
+  const isAndroidWebView = /; wv\)/.test(ua) && /android/.test(ua);
+  return (
+    Boolean(win.Capacitor || win.cordova) ||
+    proto === 'file:' ||
+    proto === 'capacitor:' ||
+    proto === 'app:' ||
+    document.referrer.startsWith('android-app://') ||
+    isAndroidWebView
+  );
+}
+
 function detectInstalled(): boolean {
   if (typeof window === 'undefined') return false;
   return (
+    isPackagedNativeApp() ||
     window.matchMedia('(display-mode: fullscreen)').matches ||
     window.matchMedia('(display-mode: standalone)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
@@ -20,7 +37,7 @@ function detectBrowserHint(): InstallBrowserHint {
   if (typeof window === 'undefined') return 'chromium';
   const ua = window.navigator.userAgent.toLowerCase();
   if (/iphone|ipad|ipod/.test(ua)) return 'ios';
-  if (/huaweibrowser|hmscore/.test(ua)) return 'huawei';
+  if (/huaweibrowser|hmscore|petalbrowser/.test(ua)) return 'huawei';
   if (/samsungbrowser/.test(ua)) return 'samsung';
   return 'chromium';
 }
@@ -52,14 +69,24 @@ export function usePWAInstall() {
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
-    standaloneQuery.addEventListener('change', handleDisplayChange);
-    fullscreenQuery.addEventListener('change', handleDisplayChange);
+    if (typeof standaloneQuery.addEventListener === 'function') {
+      standaloneQuery.addEventListener('change', handleDisplayChange);
+      fullscreenQuery.addEventListener('change', handleDisplayChange);
+    } else {
+      standaloneQuery.addListener(handleDisplayChange);
+      fullscreenQuery.addListener(handleDisplayChange);
+    }
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
-      standaloneQuery.removeEventListener('change', handleDisplayChange);
-      fullscreenQuery.removeEventListener('change', handleDisplayChange);
+      if (typeof standaloneQuery.removeEventListener === 'function') {
+        standaloneQuery.removeEventListener('change', handleDisplayChange);
+        fullscreenQuery.removeEventListener('change', handleDisplayChange);
+      } else {
+        standaloneQuery.removeListener(handleDisplayChange);
+        fullscreenQuery.removeListener(handleDisplayChange);
+      }
     };
   }, []);
 

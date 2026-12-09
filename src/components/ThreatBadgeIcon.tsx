@@ -1,5 +1,7 @@
 import { Flame, Plane, Zap } from 'lucide-react';
 import {
+  ELITE_ARCHETYPES,
+  EliteArchetypeId,
   THREAT_MODIFIERS,
   ThreatModifierId,
   ThreatModifiersState,
@@ -19,6 +21,67 @@ export function ThreatIcon({ id, className = 'w-3.5 h-3.5' }: ThreatIconProps) {
     case 'twin_air_wing':
       return <Plane className={className} aria-hidden="true" />;
   }
+}
+
+interface EliteIconProps {
+  id: EliteArchetypeId;
+  className?: string;
+}
+
+export function EliteIcon({ id, className = 'w-3.5 h-3.5' }: EliteIconProps) {
+  if (id === 'shield_bearer') {
+    return (
+      <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+        <path
+          d="M12 2.5L4.5 5.8V11.6C4.5 16.5 7.7 20.6 12 22C16.3 20.6 19.5 16.5 19.5 11.6V5.8L12 2.5Z"
+          fill="#0F172A"
+          stroke="#38BDF8"
+          strokeWidth="2.1"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M7.8 9.2H16.2M12 5.8V18.4"
+          stroke="#FACC15"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+        <rect x="8.8" y="8" width="6.4" height="2.4" rx="1" fill="#38BDF8" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+      <path
+        d="M21 12L9.5 5.2L11.8 10.2H4.2L6.5 12L4.2 13.8H11.8L9.5 18.8L21 12Z"
+        fill="#0F172A"
+        stroke="#F43F5E"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path d="M13.2 10.6L17.4 12L13.2 13.4V10.6Z" fill="#FACC15" />
+    </svg>
+  );
+}
+
+export function EliteThreatBadges() {
+  return (
+    <div
+      className="flex items-center gap-1"
+      aria-label="Active elite unit variants"
+    >
+      {ELITE_ARCHETYPES.map((elite) => (
+        <span
+          key={elite.id}
+          title={`${elite.name}: ${elite.roleSummary}`}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[9px] font-bold text-slate-200 whitespace-nowrap"
+        >
+          <EliteIcon id={elite.id} className="w-3 h-3 shrink-0" />
+          <span style={{ color: elite.accentColor }}>{elite.shortLabel}</span>
+        </span>
+      ))}
+    </div>
+  );
 }
 
 interface CharacterThreatBadgesProps {

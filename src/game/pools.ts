@@ -1,4 +1,6 @@
 import {
+  BeamKind,
+  BeamSegment,
   DamageNumber,
   Enemy,
   EnemyKind,
@@ -9,6 +11,7 @@ import {
   ParticleKind,
   Pickup,
   PickupKind,
+  SentryTurret,
   SupplyCrate,
   XpGem,
 } from './types';
@@ -82,10 +85,14 @@ export function createEnemyPool(capacity = 260): ObjectPool<Enemy> {
     laneX2: 0,
     laneY2: 0,
     bombTimer: 0,
+    eliteTimer: 0,
+    elitePhase: 0,
+    strafeSign: 1,
+    shieldFlash: 0,
   }));
 }
 
-export function createMissilePool(capacity = 280): ObjectPool<Missile> {
+export function createMissilePool(capacity = 420): ObjectPool<Missile> {
   return new ObjectPool<Missile>(capacity, () => ({
     x: 0,
     y: 0,
@@ -98,6 +105,9 @@ export function createMissilePool(capacity = 280): ObjectPool<Missile> {
     life: 0,
     maxLife: 1.4,
     pierce: 0,
+    bouncesLeft: 0,
+    canSplit: false,
+    trailTimer: 0,
     kind: MissileKind.HOMING,
     isEvolved: false,
     leavesFireZone: false,
@@ -108,6 +118,45 @@ export function createMissilePool(capacity = 280): ObjectPool<Missile> {
     splashRadius: 0,
     arcProgress: 0,
     smokeTimer: 0,
+  }));
+}
+
+export function createBeamPool(capacity = 160): ObjectPool<BeamSegment> {
+  return new ObjectPool<BeamSegment>(capacity, () => ({
+    x1: 0,
+    y1: 0,
+    x2: 0,
+    y2: 0,
+    life: 0,
+    maxLife: 0.2,
+    width: 3,
+    damage: 0,
+    tickTimer: 0,
+    color: '#38BDF8',
+    kind: BeamKind.LIGHTNING,
+    seed: 0,
+  }));
+}
+
+export function createTurretPool(capacity = 16): ObjectPool<SentryTurret> {
+  return new ObjectPool<SentryTurret>(capacity, () => ({
+    x: 0,
+    y: 0,
+    aimAngle: 0,
+    life: 0,
+    maxLife: 10,
+    fireTimer: 0,
+    burstLeft: 0,
+    burstTimer: 0,
+    rocketTimer: 0,
+    shieldTimer: 0,
+    muzzleFlashTimer: 0,
+    recoil: 0,
+    range: 280,
+    damage: 10,
+    isEvolved: false,
+    isUltimate: false,
+    deployAnim: 0,
   }));
 }
 

@@ -338,6 +338,114 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
     );
   }
 
+  if (id === 'ballistics_engineer') {
+    // The Ballistics Engineer: Cyan magnetic coil visor, rangefinder helmet & compact rail-carbine
+    return (
+      <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+        {/* Tech jacket torso */}
+        <path
+          d="M12 58 L18 33 L46 33 L52 58 Z"
+          fill="#0E7490"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Slate ballistic vest chest plate */}
+        <path
+          d="M20 58 L22 35 L42 35 L44 58 Z"
+          fill="#1E293B"
+          stroke="#090D16"
+          strokeWidth="2.6"
+          strokeLinejoin="round"
+        />
+        {/* Cyan rail-capacitor chest strip */}
+        <rect x="26" y="42" width="12" height="5" rx="2" fill="#22D3EE" stroke="#090D16" strokeWidth="2" />
+        <circle cx="29" cy="52" r="2.2" fill="#FACC15" stroke="#090D16" strokeWidth="1.4" />
+        <circle cx="35" cy="52" r="2.2" fill="#FACC15" stroke="#090D16" strokeWidth="1.4" />
+
+        {/* Head & engineer dome helmet */}
+        <circle cx="32" cy="24" r="11.5" fill="#FDE68A" stroke="#090D16" strokeWidth="3" />
+        <path
+          d="M18 20 Q19 6 32 6 Q45 6 46 20 Z"
+          fill="#334155"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Brass rangefinder crest */}
+        <rect x="29" y="5" width="6" height="6" rx="1.5" fill="#FACC15" stroke="#090D16" strokeWidth="2" />
+        {/* Dual cyan optics visor */}
+        <rect x="20" y="18" width="24" height="8" rx="3" fill="#0F172A" stroke="#090D16" strokeWidth="2.4" />
+        <circle cx="26.5" cy="22" r="3" fill="#22D3EE" />
+        <circle cx="37.5" cy="22" r="3" fill="#22D3EE" />
+        <circle cx="25.5" cy="21" r="1" fill="#ECFEFF" />
+        <circle cx="36.5" cy="21" r="1" fill="#ECFEFF" />
+
+        {/* Focused smile */}
+        <path d="M27.5 30.5 Q32 33 36.5 30" fill="none" stroke="#090D16" strokeWidth="2.2" strokeLinecap="round" />
+
+        {/* Compact railgun coil barrel held on right */}
+        <rect x="44" y="34" width="14" height="9" rx="2.5" fill="#475569" stroke="#090D16" strokeWidth="2.4" />
+        <rect x="47" y="35.5" width="3" height="6" fill="#22D3EE" />
+        <rect x="52" y="35.5" width="3" height="6" fill="#22D3EE" />
+      </svg>
+    );
+  }
+
+  if (id === 'fortification_officer') {
+    // The Fortification Officer: Emerald pioneer vest, amber safety hard-hat, headset & mini-turret pod
+    return (
+      <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+        {/* Emerald armored pioneer coat */}
+        <path
+          d="M12 58 L17 33 L47 33 L52 58 Z"
+          fill="#047857"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Metallic shoulder reinforcement pads */}
+        <rect x="13" y="34" width="9" height="6" rx="2.5" fill="#94A3B8" stroke="#090D16" strokeWidth="2.2" />
+        <rect x="42" y="34" width="9" height="6" rx="2.5" fill="#94A3B8" stroke="#090D16" strokeWidth="2.2" />
+        {/* Chest emerald chevron */}
+        <path
+          d="M24 44 L32 39 L40 44 L40 50 L32 45 L24 50 Z"
+          fill="#34D399"
+          stroke="#090D16"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+
+        {/* Tactical comms earcup */}
+        <rect x="14" y="20" width="5" height="10" rx="2.5" fill="#334155" stroke="#090D16" strokeWidth="2.2" />
+        <rect x="45" y="20" width="5" height="10" rx="2.5" fill="#334155" stroke="#090D16" strokeWidth="2.2" />
+
+        {/* Head & bright amber pioneer hard-hat */}
+        <circle cx="32" cy="25" r="11.5" fill="#FED7AA" stroke="#090D16" strokeWidth="3" />
+        <path
+          d="M16 19 Q18 6 32 6 Q46 6 48 19 Z"
+          fill="#F59E0B"
+          stroke="#090D16"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <rect x="15" y="17.5" width="34" height="4" rx="2" fill="#D97706" stroke="#090D16" strokeWidth="2.2" />
+        <rect x="29.5" y="7" width="5" height="7" rx="1.5" fill="#FEF08A" stroke="#090D16" strokeWidth="1.8" />
+
+        {/* Friendly eyes & confident grin */}
+        <circle cx="27.5" cy="25" r="1.8" fill="#090D16" />
+        <circle cx="36.5" cy="25" r="1.8" fill="#090D16" />
+        <path d="M27.5 30 Q32 33.5 36.5 30" fill="none" stroke="#090D16" strokeWidth="2.2" strokeLinecap="round" />
+
+        {/* Mini pocket sentry transceiver in hand */}
+        <rect x="44" y="40" width="13" height="12" rx="3" fill="#334155" stroke="#090D16" strokeWidth="2.4" />
+        <circle cx="50.5" cy="46" r="3" fill="#34D399" stroke="#090D16" strokeWidth="1.6" />
+        <line x1="50.5" y1="40" x2="50.5" y2="34" stroke="#090D16" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="50.5" cy="34" r="2.4" fill="#34D399" stroke="#090D16" strokeWidth="1.6" />
+      </svg>
+    );
+  }
+
   // The Logistics Chief: Clipboards, coffee mug, and cargo vest
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden="true">

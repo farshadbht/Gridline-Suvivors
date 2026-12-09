@@ -2,7 +2,12 @@ import { CHARACTERS, CharacterId } from '../config/characters';
 import { GAME_MODES, GameModeId } from '../config/modes';
 import { THEMES, ThemeId } from '../config/themes';
 import { EVOLUTION_POOL, UPGRADE_POOL } from '../config/weapons';
-import { EvolutionsState, UpgradeRanks } from './types';
+import {
+  EvolutionsState,
+  TACTICAL_DOCTRINE_MAP,
+  TacticalDoctrineId,
+  UpgradeRanks,
+} from './types';
 
 export const MAX_BATTLE_RECORDS = 5;
 const RECORDS_STORAGE_KEY = 'gridline_survivor_records_v1';
@@ -13,6 +18,7 @@ export interface BattleRecord {
   modeId: GameModeId;
   characterId: CharacterId;
   themeId: ThemeId;
+  doctrineId?: TacticalDoctrineId;
   timeSurvivedSec: number;
   kills: number;
   highestWeaponName: string;
@@ -73,6 +79,10 @@ function isValidThemeId(val: unknown): val is ThemeId {
 
 function isValidModeId(val: unknown): val is GameModeId {
   return typeof val === 'string' && val in GAME_MODES;
+}
+
+function isValidDoctrineId(val: unknown): val is TacticalDoctrineId {
+  return typeof val === 'string' && val in TACTICAL_DOCTRINE_MAP;
 }
 
 function sortRecords(list: BattleRecord[]): BattleRecord[] {
@@ -141,6 +151,7 @@ export function loadBattleRecords(): BattleRecord[] {
         modeId: isValidModeId(item.modeId) ? item.modeId : 'blitz',
         characterId: item.characterId,
         themeId: item.themeId,
+        doctrineId: isValidDoctrineId(item.doctrineId) ? item.doctrineId : 'standard',
         timeSurvivedSec:
           typeof item.timeSurvivedSec === 'number' && Number.isFinite(item.timeSurvivedSec)
             ? Math.max(0, Math.floor(item.timeSurvivedSec))
@@ -207,6 +218,7 @@ export function formatShareResultText(params: {
   modeId: GameModeId;
   characterId: CharacterId;
   themeId: ThemeId;
+  doctrineId?: TacticalDoctrineId;
   timeSurvivedSec: number;
   kills: number;
   highestWeaponName: string;
@@ -216,6 +228,10 @@ export function formatShareResultText(params: {
   const charName = CHARACTERS[params.characterId].name;
   const themeName = THEMES[params.themeId].name;
   const modeLabel = GAME_MODES[params.modeId].label;
+  const doctrineName =
+    params.doctrineId && params.doctrineId !== 'standard'
+      ? ` · Doctrine: ${TACTICAL_DOCTRINE_MAP[params.doctrineId].shortLabel}`
+      : '';
   const outcome = params.victory ? 'SECTOR CLEARED!' : 'OPERATIVE DOWN';
   const weaponTag = params.highestWeaponEvolved
     ? `${params.highestWeaponName} (Evolved)`
@@ -223,7 +239,7 @@ export function formatShareResultText(params: {
 
   return [
     `GRIDLINE SURVIVOR — ${outcome}`,
-    `Mode: ${modeLabel} · Operative: ${charName}`,
+    `Mode: ${modeLabel} · Operative: ${charName}${doctrineName}`,
     `Survived: ${formatRunDuration(params.timeSurvivedSec)} | Defeated: ${params.kills}`,
     `Top Weapon: ${weaponTag}`,
     `Arena: ${themeName}`,
