@@ -13,6 +13,8 @@ import {
   calculateRunMedals,
   getNextCameraZoom,
   loadCameraZoom,
+  loadGameSettings,
+  PerformanceMode,
   saveCameraZoom,
 } from './meta';
 import type { LiveMilestoneProgressDelta } from './unlocks';
@@ -190,7 +192,8 @@ export class SurvivalEngine {
   private frameDtIndex = 0;
   private frameDtCount = 0;
   private frameDtSum = 0;
-  private lowFpsMode = false;
+  private performanceMode: PerformanceMode = loadGameSettings().performanceMode;
+  private lowFpsMode = this.performanceMode === 'saver';
   private gemMergeTimer = 0.35;
   private activeSmokeCount = 0;
   private dmgThrottleToggle = false;
@@ -453,6 +456,25 @@ export class SurvivalEngine {
       this.player.aimAngle = aim;
       this.emitHud(true);
     }
+  }
+
+  public setPerformanceMode(mode: PerformanceMode): void {
+    this.performanceMode = mode;
+    if (mode === 'saver') {
+      this.lowFpsMode = true;
+      this.gemMergeTimer = 0;
+      while (this.damageNumbers.activeCount > 8) {
+        this.damageNumbers.release(0);
+      }
+    } else if (mode === 'quality') {
+      this.lowFpsMode = false;
+    } else {
+      this.resetFpsMonitor();
+    }
+  }
+
+  public getPerformanceMode(): PerformanceMode {
+    return this.performanceMode;
   }
 
   public startLoop(): void {
@@ -4461,12 +4483,21 @@ export class SurvivalEngine {
     this.frameDtIndex = 0;
     this.frameDtCount = 0;
     this.frameDtSum = 0;
-    this.lowFpsMode = false;
+    this.lowFpsMode = this.performanceMode === 'saver';
     this.gemMergeTimer = 0.35;
     this.dmgThrottleToggle = false;
   }
 
   private recordFrameTiming(rawDt: number): void {
+    if (this.performanceMode === 'saver') {
+      this.lowFpsMode = true;
+      return;
+    }
+    if (this.performanceMode === 'quality') {
+      this.lowFpsMode = false;
+      return;
+    }
+
     const sampleDt = rawDt > 0.25 ? 0.25 : rawDt < 0.001 ? 0.001 : rawDt;
     if (this.frameDtCount < 30) {
       this.frameDtBuffer[this.frameDtIndex] = sampleDt;

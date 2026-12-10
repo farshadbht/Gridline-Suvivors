@@ -51,7 +51,7 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     perRankLabel: '+5% Max HP',
     accentColor: '#10B981',
     maxRank: ARMORY_MAX_RANK,
-    costs: [20, 40, 70, 110, 160],
+    costs: [25, 65, 140, 260, 440],
     bonusPerRankPct: 5,
   },
   {
@@ -60,7 +60,7 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     perRankLabel: '+5% Damage',
     accentColor: '#F43F5E',
     maxRank: ARMORY_MAX_RANK,
-    costs: [20, 40, 70, 110, 160],
+    costs: [25, 65, 140, 260, 440],
     bonusPerRankPct: 5,
   },
   {
@@ -69,7 +69,7 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     perRankLabel: '+5% Move Speed',
     accentColor: '#38BDF8',
     maxRank: ARMORY_MAX_RANK,
-    costs: [20, 40, 70, 110, 160],
+    costs: [25, 65, 140, 260, 440],
     bonusPerRankPct: 5,
   },
   {
@@ -78,7 +78,7 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     perRankLabel: '+10% Medal Gain',
     accentColor: '#FACC15',
     maxRank: ARMORY_MAX_RANK,
-    costs: [25, 50, 85, 130, 185],
+    costs: [35, 90, 185, 340, 560],
     bonusPerRankPct: 10,
   },
   {
@@ -87,7 +87,7 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     perRankLabel: '+1 Start Reroll',
     accentColor: '#22D3EE',
     maxRank: ARMORY_MAX_RANK,
-    costs: [35, 65, 105, 155, 220],
+    costs: [45, 110, 220, 390, 635],
     bonusPerRankPct: 0,
   },
   {
@@ -96,7 +96,7 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     perRankLabel: '+1 Start Banish',
     accentColor: '#FB7185',
     maxRank: ARMORY_MAX_RANK,
-    costs: [35, 65, 105, 155, 220],
+    costs: [45, 110, 220, 390, 635],
     bonusPerRankPct: 0,
   },
   {
@@ -105,7 +105,7 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
     perRankLabel: '+1 Reroll & Banish / Boss',
     accentColor: '#F59E0B',
     maxRank: 3,
-    costs: [75, 140, 225],
+    costs: [120, 280, 540],
     bonusPerRankPct: 0,
   },
 ];
@@ -260,6 +260,18 @@ export function saveMetaProgression(meta: MetaProgression): void {
   }
 }
 
+export function resetMetaProgression(): MetaProgression {
+  const fresh = createDefaultMeta();
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return fresh;
+}
+
 export function getArmoryUpgradeCost(id: ArmoryUpgradeId, currentRank: number): number | null {
   const cfg = ARMORY_UPGRADES.find((u) => u.id === id);
   if (!cfg || currentRank >= cfg.maxRank) return null;
@@ -332,9 +344,13 @@ export function calculateRunMedals(
   doctrineBonusPct = 0,
   bonusMedals = 0
 ): RunMedalReward {
-  const combatMedals = Math.floor(kills * 0.35) + bossKills * 15;
-  const survivalMedals = Math.floor(Math.max(0, timeSurvivedSec) / 10) * 2;
-  const victoryBonus = victory ? 40 : 0;
+  const safeKills = Math.max(0, kills);
+  const cappedPrimaryKills = Math.min(safeKills, 1000);
+  const overflowKills = Math.max(0, safeKills - 1000);
+  const combatMedals =
+    Math.floor(cappedPrimaryKills * 0.04 + overflowKills * 0.015) + Math.max(0, bossKills) * 8;
+  const survivalMedals = Math.floor(Math.max(0, timeSurvivedSec) / 30) * 2;
+  const victoryBonus = victory ? 25 : 0;
   const pickupMedals = Math.max(0, Math.round(bonusMedals));
   const baseTotal = combatMedals + survivalMedals + victoryBonus;
   const medalGainMultiplier = 1 + medalGainRank * 0.1;
@@ -346,7 +362,7 @@ export function calculateRunMedals(
     Math.round(
       baseTotal * medalGainMultiplier * modeMultiplier * threatMultiplier * doctrineMultiplier
     ) + pickupMedals;
-  if (totalEarned === 0 && (kills > 0 || timeSurvivedSec >= 10)) {
+  if (totalEarned === 0 && (safeKills > 0 || timeSurvivedSec >= 10)) {
     totalEarned = 5;
   }
 
@@ -408,6 +424,17 @@ export function saveCharacterThreatClears(clears: CharacterThreatClears): void {
   } catch {
     // Ignore storage quota or private-mode errors
   }
+}
+
+export function resetCharacterThreatClears(): CharacterThreatClears {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(THREAT_CLEARS_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return createDefaultCharacterThreatClears();
 }
 
 export function recordCharacterThreatClear(
@@ -482,4 +509,91 @@ export function getCameraZoomLabel(zoom: CameraZoomLevel): string {
   if (zoom === 0.55) return 'Far';
   if (zoom === 0.85) return 'Close';
   return 'Med';
+}
+
+export type PerformanceMode = 'auto' | 'quality' | 'saver';
+
+export interface GameSettings {
+  masterVolume: number;
+  sfxVolume: number;
+  muted: boolean;
+  hapticsEnabled: boolean;
+  cameraZoom: CameraZoomLevel;
+  performanceMode: PerformanceMode;
+}
+
+export const SETTINGS_STORAGE_KEY = 'gridline_survivor_settings_v1';
+const HAPTICS_LEGACY_KEY = 'gridline_survivor_haptics_v1';
+
+export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  masterVolume: 0.85,
+  sfxVolume: 1.0,
+  muted: false,
+  hapticsEnabled: true,
+  cameraZoom: DEFAULT_CAMERA_ZOOM,
+  performanceMode: 'auto',
+};
+
+function clampUnit(val: unknown, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(0, Math.min(1, val));
+}
+
+function normalizePerformanceMode(val: unknown): PerformanceMode {
+  if (val === 'quality' || val === 'saver' || val === 'auto') {
+    return val;
+  }
+  return 'auto';
+}
+
+export function loadGameSettings(): GameSettings {
+  const legacyZoom = loadCameraZoom();
+  let legacyHaptics = true;
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const rawHap = window.localStorage.getItem(HAPTICS_LEGACY_KEY);
+      if (rawHap === '0') legacyHaptics = false;
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  const fallback: GameSettings = {
+    ...DEFAULT_GAME_SETTINGS,
+    cameraZoom: legacyZoom,
+    hapticsEnabled: legacyHaptics,
+  };
+
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return fallback;
+  }
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      masterVolume: clampUnit(parsed.masterVolume, fallback.masterVolume),
+      sfxVolume: clampUnit(parsed.sfxVolume, fallback.sfxVolume),
+      muted: typeof parsed.muted === 'boolean' ? parsed.muted : fallback.muted,
+      hapticsEnabled:
+        typeof parsed.hapticsEnabled === 'boolean'
+          ? parsed.hapticsEnabled
+          : fallback.hapticsEnabled,
+      cameraZoom: normalizeCameraZoom(parsed.cameraZoom ?? fallback.cameraZoom),
+      performanceMode: normalizePerformanceMode(parsed.performanceMode),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveGameSettings(settings: GameSettings): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    window.localStorage.setItem(CAMERA_ZOOM_STORAGE_KEY, String(settings.cameraZoom));
+    window.localStorage.setItem(HAPTICS_LEGACY_KEY, settings.hapticsEnabled ? '1' : '0');
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
 }

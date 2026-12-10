@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
   Ban,
   BookOpen,
@@ -14,6 +15,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Settings,
   Share2,
   Shield,
   Smartphone,
@@ -29,14 +31,15 @@ import { BattleRecordsModal } from './components/BattleRecordsModal';
 import { CharacterIcon } from './components/CharacterIcon';
 import { DevTestPanel } from './components/DevTestPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { SettingsModal } from './components/SettingsModal';
 import { isPackagedNativeApp } from './hooks/usePWAInstall';
 import { CharacterThreatBadges, EliteThreatBadges, ThreatIcon } from './components/ThreatBadgeIcon';
 import { UnlocksModal } from './components/UnlocksModal';
 import { UpgradeIcon } from './components/UpgradeIcon';
-import { CHARACTER_LIST } from './config/characters';
+import { CHARACTER_LIST, CHARACTERS } from './config/characters';
 import { MILESTONE_BY_ID, MilestoneConfig, MilestoneId } from './config/milestones';
 import { GAME_MODES, GAME_MODE_LIST, GameModeId } from './config/modes';
-import { THEME_LIST, ThemeId } from './config/themes';
+import { THEME_LIST, THEMES, ThemeId } from './config/themes';
 import {
   EVOLUTION_BY_WEAPON,
   MAX_UPGRADE_RANK,
@@ -59,6 +62,7 @@ import {
   CAMERA_ZOOM_LEVELS,
   CHARACTER_MEDAL_MILESTONES,
   CharacterThreatClears,
+  GameSettings,
   getArmoryActiveLabel,
   getArmoryUpgradeCost,
   getCameraZoomLabel,
@@ -67,14 +71,19 @@ import {
   isThemeUnlocked,
   loadCameraZoom,
   loadCharacterThreatClears,
+  loadGameSettings,
   loadMetaProgression,
   MetaProgression,
   purchaseArmoryUpgrade,
   recordCharacterThreatClear,
+  resetCharacterThreatClears,
+  resetMetaProgression,
+  saveGameSettings,
   saveMetaProgression,
 } from './game/meta';
 import {
   BattleRecord,
+  clearBattleRecords,
   formatShareResultText,
   loadBattleRecords,
   loadEndlessBestSec,
@@ -86,6 +95,7 @@ import {
   claimMilestoneReward,
   getUnclaimedMilestoneCount,
   loadUnlocksState,
+  resetUnlocksState,
   UnlocksState,
 } from './game/unlocks';
 import {
@@ -98,6 +108,8 @@ import {
   TacticalDoctrineId,
   UpgradeOption,
 } from './game/types';
+
+type TitleStage = 'attract' | 'hub' | 'setup';
 
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE',
@@ -267,6 +279,9 @@ export default function App() {
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [arsenalOpen, setArsenalOpen] = useState(false);
   const [unlocksOpen, setUnlocksOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [titleStage, setTitleStage] = useState<TitleStage>('attract');
+  const [settings, setSettings] = useState<GameSettings>(() => loadGameSettings());
   const [unlocks, setUnlocks] = useState<UnlocksState>(() => loadUnlocksState());
   const unlocksRef = useRef<UnlocksState>(unlocks);
   const [bannerQueue, setBannerQueue] = useState<MilestoneConfig[]>([]);
@@ -291,10 +306,8 @@ export default function App() {
   const [selectedThreats, setSelectedThreats] = useState<ThreatModifiersState>(() =>
     createDefaultThreatModifiers()
   );
-  const [muted, setMuted] = useState(false);
-  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() =>
-    soundEngine.isHapticsEnabled()
-  );
+  const muted = settings.muted;
+  const hapticsEnabled = settings.hapticsEnabled;
   const [fullscreenSupported] = useState<boolean>(() => canUseBrowserFullscreen());
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isDocumentFullscreen());
   const [isPortrait, setIsPortrait] = useState<boolean>(() =>
@@ -368,6 +381,14 @@ export default function App() {
         }
       }
     );
+    const initialSettings = loadGameSettings();
+    soundEngine.setMasterVolume(initialSettings.masterVolume);
+    soundEngine.setSfxVolume(initialSettings.sfxVolume);
+    soundEngine.setMuted(initialSettings.muted);
+    soundEngine.setHapticsEnabled(initialSettings.hapticsEnabled);
+    engine.setCameraZoom(initialSettings.cameraZoom);
+    engine.setPerformanceMode(initialSettings.performanceMode);
+
     engineRef.current = engine;
     engine.startLoop();
 
@@ -502,6 +523,48 @@ export default function App() {
     }
   }, [hud.gameState]);
 
+  // Press anything to start on initial Attract / Title Screen
+  const handleDismissAttract = useCallback(() => {
+    soundEngine.unlock();
+    enterFullscreenAndLockLandscape();
+    soundEngine.playPurchase();
+    setTitleStage('hub');
+  }, []);
+
+  useEffect(() => {
+    if (
+      hud.gameState !== 'TITLE' ||
+      titleStage !== 'attract' ||
+      isPortrait ||
+      devPanelOpen ||
+      settingsOpen ||
+      armoryOpen ||
+      recordsOpen ||
+      arsenalOpen ||
+      unlocksOpen
+    ) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+      handleDismissAttract();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    hud.gameState,
+    titleStage,
+    isPortrait,
+    devPanelOpen,
+    settingsOpen,
+    armoryOpen,
+    recordsOpen,
+    arsenalOpen,
+    unlocksOpen,
+    handleDismissAttract,
+  ]);
+
   // Keyboard shortcuts 1/2/3/4 for level-up cards (disabled during banish targeting; Escape cancels banish)
   useEffect(() => {
     if (hud.gameState !== 'LEVEL_UP' || hud.upgradeChoices.length === 0) return;
@@ -601,11 +664,69 @@ export default function App() {
     });
   }, []);
 
+  const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
+    soundEngine.unlock();
+    setSettings((prev) => {
+      const next: GameSettings = { ...prev, ...patch };
+      saveGameSettings(next);
+      if (patch.masterVolume !== undefined) {
+        soundEngine.setMasterVolume(next.masterVolume);
+      }
+      if (patch.sfxVolume !== undefined) {
+        soundEngine.setSfxVolume(next.sfxVolume);
+      }
+      if (patch.muted !== undefined) {
+        soundEngine.setMuted(next.muted);
+      }
+      if (patch.hapticsEnabled !== undefined) {
+        soundEngine.setHapticsEnabled(next.hapticsEnabled);
+      }
+      if (patch.cameraZoom !== undefined) {
+        engineRef.current?.setCameraZoom(next.cameraZoom);
+      }
+      if (patch.performanceMode !== undefined) {
+        engineRef.current?.setPerformanceMode(next.performanceMode);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleResetSaveData = useCallback(() => {
+    soundEngine.unlock();
+    const freshMeta = resetMetaProgression();
+    const freshThreats = resetCharacterThreatClears();
+    clearBattleRecords();
+    const freshUnlocks = resetUnlocksState();
+    const defaultThreats = createDefaultThreatModifiers();
+
+    setMeta(freshMeta);
+    setCharacterThreats(freshThreats);
+    setRecords([]);
+    setEndlessBestSec(0);
+    unlocksRef.current = freshUnlocks;
+    setUnlocks(freshUnlocks);
+    setBannerQueue([]);
+    setActiveBanner(null);
+    setBannerVisible(false);
+    setSelectedCharacter('supreme_leader');
+    setSelectedTheme('desert');
+    setSelectedDoctrine('standard');
+    setSelectedThreats(defaultThreats);
+
+    engineRef.current?.setArmoryRanks(freshMeta.armoryRanks);
+    engineRef.current?.setCharacter('supreme_leader');
+    engineRef.current?.setTheme('desert');
+    engineRef.current?.setDoctrine('standard');
+    engineRef.current?.setThreatModifiers(defaultThreats);
+  }, []);
+
   const handleOpenArmoryFromSummary = useCallback(() => {
     engineRef.current?.returnToTitle();
+    setTitleStage('hub');
     setRecordsOpen(false);
     setArsenalOpen(false);
     setUnlocksOpen(false);
+    setSettingsOpen(false);
     setArmoryOpen(true);
   }, []);
 
@@ -615,12 +736,14 @@ export default function App() {
     setRecordsOpen(false);
     setArsenalOpen(false);
     setUnlocksOpen(false);
+    setSettingsOpen(false);
     setBanishMode(false);
     setShareFeedback('idle');
     engineRef.current?.startNewGame();
   }, []);
 
   const handleTogglePause = useCallback(() => {
+    setSettingsOpen(false);
     engineRef.current?.togglePause();
   }, []);
 
@@ -631,12 +754,23 @@ export default function App() {
   const handleCycleZoom = useCallback(() => {
     soundEngine.unlock();
     engineRef.current?.cycleCameraZoom();
+    setSettings((prev) => {
+      const nextZoom =
+        CAMERA_ZOOM_LEVELS[
+          (CAMERA_ZOOM_LEVELS.indexOf(prev.cameraZoom) + 1) % CAMERA_ZOOM_LEVELS.length
+        ] ?? 0.65;
+      const next = { ...prev, cameraZoom: nextZoom };
+      saveGameSettings(next);
+      return next;
+    });
   }, []);
 
-  const handleSetZoom = useCallback((zoom: CameraZoomLevel) => {
-    soundEngine.unlock();
-    engineRef.current?.setCameraZoom(zoom);
-  }, []);
+  const handleSetZoom = useCallback(
+    (zoom: CameraZoomLevel) => {
+      handleUpdateSettings({ cameraZoom: zoom });
+    },
+    [handleUpdateSettings]
+  );
 
   const handleToggleFullscreen = useCallback(() => {
     soundEngine.unlock();
@@ -648,18 +782,12 @@ export default function App() {
   }, []);
 
   const handleToggleMute = useCallback(() => {
-    soundEngine.unlock();
-    const next = !soundEngine.isMuted();
-    soundEngine.setMuted(next);
-    setMuted(next);
-  }, []);
+    handleUpdateSettings({ muted: !settings.muted });
+  }, [handleUpdateSettings, settings.muted]);
 
   const handleToggleHaptics = useCallback(() => {
-    soundEngine.unlock();
-    const next = !soundEngine.isHapticsEnabled();
-    soundEngine.setHapticsEnabled(next);
-    setHapticsEnabled(next);
-  }, []);
+    handleUpdateSettings({ hapticsEnabled: !settings.hapticsEnabled });
+  }, [handleUpdateSettings, settings.hapticsEnabled]);
 
   const handleRerollUpgrades = useCallback(() => {
     soundEngine.unlock();
@@ -706,8 +834,10 @@ export default function App() {
     setRecordsOpen(false);
     setArsenalOpen(false);
     setUnlocksOpen(false);
+    setSettingsOpen(false);
     setBanishMode(false);
     setShareFeedback('idle');
+    setTitleStage('hub');
     engineRef.current?.returnToTitle();
   }, []);
 
@@ -1179,483 +1309,736 @@ export default function App() {
         </header>
       )}
 
-      {/* Title Screen: Compact Layout for Landscape Phones */}
+      {/* Stage 1: Clickable "Press Anything to Start" Attract Title Screen */}
       {hud.gameState === 'TITLE' &&
+        titleStage === 'attract' &&
         !armoryOpen &&
         !recordsOpen &&
         !arsenalOpen &&
         !unlocksOpen &&
+        !settingsOpen &&
         !isPortrait && (
-        <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-1.5 sm:p-3 bg-slate-950/45">
-          <section className="w-full max-w-5xl max-h-[95dvh] overflow-y-auto rounded-xl bg-slate-900/95 border-2 border-slate-800 p-2 sm:p-3 shadow-2xl">
-            {/* Top Bar: Title + Medal Balance + Theme Switcher */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-slate-800">
-              <div className="flex items-baseline gap-2">
-                <h1
-                  className="text-base sm:text-xl font-bold tracking-tight text-slate-50 whitespace-nowrap"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  Gridline Survivor
-                </h1>
-                <div
-                  className="flex items-center gap-1 text-xs font-mono font-bold tabular-nums text-amber-400"
-                  aria-label="Tactical Medals balance"
-                >
-                  <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{meta.medals}</span>
-                  <span className="text-[10px] font-sans font-medium text-slate-400">Medals</span>
-                </div>
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Press anything to start Gridline Survivor"
+            onClick={handleDismissAttract}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleDismissAttract();
+              }
+            }}
+            className="safe-inset-overlay absolute inset-0 z-30 flex flex-col items-center justify-center p-4 bg-gradient-to-b from-slate-950/65 via-slate-950/40 to-slate-950/75 cursor-pointer focus-visible:outline-2 focus-visible:outline-sky-400"
+          >
+            <div className="w-full max-w-xl flex flex-col items-center text-center">
+              <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.28em] text-amber-300/95">
+                Tabletop Tactical Survival
               </div>
 
-              <div
-                className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-950 rounded-lg border border-slate-800"
-                role="radiogroup"
-                aria-label="Arena theme"
+              <h1
+                className="mt-2 text-3xl sm:text-5xl font-bold tracking-tight text-slate-50 drop-shadow-[0_4px_18px_rgba(2,6,23,0.95)]"
+                style={{ fontFamily: 'var(--font-display)' }}
               >
-                {THEME_LIST.map((theme) => {
-                  const unlocked = isThemeUnlocked(theme.id, unlocks.claimed);
-                  const active = unlocked && selectedTheme === theme.id;
-                  const reqTitle = theme.unlockMilestoneId
-                    ? MILESTONE_BY_ID[theme.unlockMilestoneId].title
-                    : undefined;
-                  return (
-                    <button
-                      key={theme.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      aria-disabled={!unlocked}
-                      disabled={!unlocked}
-                      title={!unlocked && reqTitle ? `Unlock via "${reqTitle}" in Unlocks` : theme.name}
-                      onClick={() => handleSelectTheme(theme.id)}
-                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                        !unlocked
-                          ? 'text-slate-500/80 cursor-not-allowed'
-                          : active
-                            ? 'bg-slate-800 text-slate-50 shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {unlocked ? (
-                        <span
-                          className="w-2 h-2 rounded-sm border border-slate-950 shrink-0"
-                          style={{ backgroundColor: theme.swatchPrimary }}
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Lock className="w-2.5 h-2.5 text-amber-400/80 shrink-0" aria-hidden="true" />
-                      )}
-                      <span>{theme.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                GRIDLINE SURVIVOR
+              </h1>
 
-            {/* Session Duration Selector */}
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1">
-              <div
-                className="flex flex-wrap items-center gap-1"
-                role="radiogroup"
-                aria-label="Session duration"
-              >
-                {GAME_MODE_LIST.map((mode) => {
-                  const active = selectedMode === mode.id;
-                  return (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => handleSelectMode(mode.id)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                        active
-                          ? 'bg-sky-400 text-slate-950 font-bold shadow-sm'
-                          : 'text-slate-400 hover:text-slate-200 bg-slate-900/70'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <p className="mt-1.5 text-xs sm:text-sm text-slate-300 max-w-md">
+                Command miniature plastic regiments across shifting proving grounds
+              </p>
 
-              <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400">
-                <span className="hidden md:inline">{GAME_MODES[selectedMode].description}</span>
-                {selectedMode === 'endless' && endlessBestSec > 0 && (
-                  <span className="font-mono font-bold tabular-nums text-amber-400 whitespace-nowrap">
-                    Best {formatClock(endlessBestSec)}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Pre-Run Tactical Doctrine Selector */}
-            <div className="mt-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1.5">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <span
-                  className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide whitespace-nowrap"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  Tactical Doctrine
-                </span>
-                <span
-                  className="font-mono text-[10px] font-bold truncate"
-                  style={{ color: TACTICAL_DOCTRINE_MAP[selectedDoctrine].accentColor }}
-                >
-                  {TACTICAL_DOCTRINE_MAP[selectedDoctrine].name}
-                </span>
-              </div>
-
-              <div
-                className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
-                role="radiogroup"
-                aria-label="Tactical Doctrine"
-              >
-                {TACTICAL_DOCTRINES.map((doc) => {
-                  const active = selectedDoctrine === doc.id;
-                  return (
-                    <button
-                      key={doc.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => handleSelectDoctrine(doc.id)}
-                      className={`flex items-start gap-1.5 text-left rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                        active
-                          ? 'bg-slate-800/95 border-sky-400/90 shadow-sm'
-                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
-                      }`}
-                    >
-                      <span
-                        className="mt-1 w-2 h-2 rounded-sm border border-slate-950 shrink-0"
-                        style={{ backgroundColor: doc.accentColor }}
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
-                          {doc.shortLabel}
-                        </div>
-                        <div className="text-[9px] text-slate-400 leading-tight truncate">
-                          {doc.effectSummary}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Optional Threat Modifiers Panel */}
-            <div className="mt-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1.5">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide whitespace-nowrap"
+              <div className="mt-3.5 sm:mt-4 flex items-center gap-3.5 rounded-2xl bg-slate-900/85 border-2 border-slate-700/90 px-4 py-2 shadow-2xl">
+                <CharacterIcon
+                  id={selectedCharacter}
+                  className="w-11 h-11 sm:w-14 sm:h-14 shrink-0"
+                />
+                <div className="text-left min-w-0">
+                  <div
+                    className="text-xs sm:text-sm font-bold text-slate-100 truncate"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    Threat Modifiers
-                  </span>
-                  <EliteThreatBadges />
+                    {CHARACTERS[selectedCharacter].name}
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-400 truncate">
+                    {CHARACTERS[selectedCharacter].weaponName} · {THEMES[selectedTheme].name}
+                  </div>
                 </div>
-                <span
-                  className={`font-mono text-[10px] font-bold tabular-nums whitespace-nowrap ${
-                    getThreatMedalBonusPct(selectedThreats) > 0
-                      ? 'text-amber-300'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  {getThreatMedalBonusPct(selectedThreats) > 0
-                    ? `+${getThreatMedalBonusPct(selectedThreats)}% Medal Payout`
-                    : 'Optional · +0% Medals'}
+              </div>
+
+              <div className="mt-4 sm:mt-5 inline-flex items-center gap-2.5 min-h-[46px] px-7 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm sm:text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] transition-colors duration-150">
+                <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+                <span style={{ fontFamily: 'var(--font-display)' }}>
+                  PRESS ANYTHING TO START
                 </span>
               </div>
 
-              <div
-                className="grid grid-cols-3 gap-1.5"
-                role="group"
-                aria-label="Threat Modifiers"
-              >
-                {THREAT_MODIFIERS.map((mod) => {
-                  const active = selectedThreats[mod.id];
-                  return (
-                    <button
-                      key={mod.id}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={active}
-                      onClick={() => handleToggleThreat(mod.id)}
-                      className={`flex items-center justify-between gap-1.5 text-left rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                        active
-                          ? 'bg-slate-800/95 border-amber-400/85 shadow-sm'
-                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className={`flex items-center justify-center w-5 h-5 rounded border shrink-0 transition-colors ${
-                            active
-                              ? 'border-slate-950 text-slate-950'
-                              : 'bg-slate-950 border-slate-700 text-slate-400'
-                          }`}
-                          style={active ? { backgroundColor: mod.accentColor } : undefined}
-                        >
-                          <ThreatIcon id={mod.id} className="w-3 h-3" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
-                            {mod.name}
-                          </div>
-                          <div className="text-[9px] text-slate-400 leading-tight truncate">
-                            {mod.effectSummary}
-                          </div>
-                        </div>
-                      </div>
+              <p className="mt-2 font-mono text-[10px] sm:text-[11px] text-slate-300/85 tracking-wide">
+                Tap anywhere or press any key to enter Command Hub
+              </p>
 
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <span
-                          className="font-mono text-[9px] sm:text-[10px] font-bold tabular-nums whitespace-nowrap"
-                          style={{ color: active ? mod.accentColor : '#94A3B8' }}
-                        >
-                          +{mod.medalBonusPct}%
-                        </span>
-                        {active && (
-                          <Check className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              <p className="mt-3 pt-2 border-t border-slate-800/70 w-full max-w-xs text-[10px] sm:text-[11px] text-slate-400 tracking-wide">
+                Created by{' '}
+                <span className="font-semibold text-slate-200">
+                  Mohammad Eskandari &amp; Farshad Beigi
+                </span>
+              </p>
             </div>
+          </div>
+        )}
 
-            {/* Middle: Playable Cartoon Character Cards */}
-            <div
-              className="mt-1.5 grid grid-cols-3 min-[540px]:grid-cols-5 min-[960px]:grid-cols-9 gap-1.5"
-              role="radiogroup"
-              aria-label="Select character"
-            >
-              {CHARACTER_LIST.map((char) => {
-                const unlocked = isCharacterUnlocked(
-                  char.id,
-                  meta.totalMedalsEarned,
-                  unlocks.claimed
-                );
-                const milestone = CHARACTER_MEDAL_MILESTONES[char.id];
-                const milestoneCfg = char.unlockMilestoneId
-                  ? MILESTONE_BY_ID[char.unlockMilestoneId]
-                  : null;
-                const milestoneReady = Boolean(
-                  char.unlockMilestoneId && unlocks.unlocked[char.unlockMilestoneId]
-                );
-                const isSelected = unlocked && selectedCharacter === char.id;
-                const progressPct =
-                  milestone > 0
-                    ? Math.min(100, Math.round((meta.totalMedalsEarned / milestone) * 100))
-                    : 100;
-
-                return (
-                  <button
-                    key={char.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    aria-disabled={!unlocked}
-                    disabled={!unlocked}
-                    onClick={() => handleSelectCharacter(char.id)}
-                    className={`relative flex flex-col items-center text-center rounded-lg p-1.5 border-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                      !unlocked
-                        ? 'bg-slate-950/80 border-slate-800/80 opacity-85 cursor-not-allowed'
-                        : isSelected
-                          ? 'bg-slate-800 border-sky-400 shadow-md active:scale-[0.98]'
-                          : 'bg-slate-950/60 border-slate-800 hover:border-slate-600 active:scale-[0.98]'
-                    }`}
+      {/* Stage 2: Main Command Hub */}
+      {hud.gameState === 'TITLE' &&
+        titleStage === 'hub' &&
+        !armoryOpen &&
+        !recordsOpen &&
+        !arsenalOpen &&
+        !unlocksOpen &&
+        !settingsOpen &&
+        !isPortrait && (
+          <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/50">
+            <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900/95 border-2 border-slate-800 p-3 sm:p-4 shadow-2xl">
+              {/* Top Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+                <div className="flex items-baseline gap-2.5">
+                  <h1
+                    className="text-lg sm:text-2xl font-bold tracking-tight text-slate-50 whitespace-nowrap"
+                    style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    <div className={`relative ${!unlocked ? 'grayscale opacity-50' : ''}`}>
-                      <CharacterIcon
-                        id={char.id}
-                        className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
-                      />
+                    Gridline Survivor
+                  </h1>
+                  <div
+                    className="flex items-center gap-1 text-xs sm:text-sm font-mono font-bold tabular-nums text-amber-400"
+                    aria-label="Tactical Medals balance"
+                  >
+                    <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{meta.medals}</span>
+                    <span className="text-[11px] font-sans font-medium text-slate-400">
+                      Medals
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <PWAInstallButton />
+
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                    className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                  >
+                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+
+                  {fullscreenSupported && (
+                    <button
+                      type="button"
+                      onClick={handleToggleFullscreen}
+                      aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                      title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="w-4 h-4" />
+                      ) : (
+                        <Maximize2 className="w-4 h-4" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Active Deployment Briefing & Primary Start / New Game CTA */}
+              <div className="mt-3 rounded-xl bg-slate-950/80 border border-slate-800 p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <CharacterIcon
+                    id={selectedCharacter}
+                    className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-sky-400">
+                      Ready Squad
                     </div>
-
-                    {!unlocked && (
-                      <div className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 rounded bg-slate-900 border border-slate-700 text-amber-400">
-                        <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                      </div>
-                    )}
-
                     <div
-                      className="mt-1 text-[10px] font-bold text-slate-50 leading-tight"
+                      className="text-sm sm:text-base font-bold text-slate-50 truncate"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
-                      {char.name}
+                      {CHARACTERS[selectedCharacter].name}
                     </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-400">
+                      <span
+                        className="inline-block w-2 h-2 rounded-sm border border-slate-950 shrink-0"
+                        style={{ backgroundColor: THEMES[selectedTheme].swatchPrimary }}
+                        aria-hidden="true"
+                      />
+                      <span className="text-slate-200 font-medium">
+                        {THEMES[selectedTheme].name}
+                      </span>
+                      <span className="text-slate-600" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono text-sky-300">
+                        {GAME_MODES[selectedMode].shortLabel}
+                      </span>
+                      {getThreatMedalBonusPct(selectedThreats) > 0 && (
+                        <>
+                          <span className="text-slate-600" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="font-mono text-amber-300">
+                            +{getThreatMedalBonusPct(selectedThreats)}% Threat
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
 
-                    {unlocked ? (
-                      <>
-                        <div
-                          className="mt-0.5 text-[9px] font-semibold leading-tight"
-                          style={{ color: char.accentColor }}
-                        >
-                          {char.weaponName}
-                        </div>
-                        <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                          {char.statSummary}
-                        </div>
-                        {char.ultimate && (
-                          <div
-                            className="mt-0.5 w-full truncate text-[8.5px] font-mono font-bold text-amber-300/95 leading-tight"
-                            title={char.ultimate.description}
-                          >
-                            ULT: {char.ultimate.name}
-                          </div>
-                        )}
-                        <CharacterThreatBadges
-                          earned={characterThreats[char.id]}
-                          characterName={char.name}
-                        />
-                      </>
-                    ) : milestoneCfg ? (
-                      <div className="mt-0.5 w-full">
-                        <div
-                          className={`text-[9px] font-mono font-bold leading-tight ${
-                            milestoneReady ? 'text-amber-300' : 'text-sky-300'
-                          }`}
-                        >
-                          {milestoneReady ? 'Ready to Claim!' : milestoneCfg.title}
-                        </div>
-                        <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                          {milestoneReady ? 'Claim in Unlocks' : 'Unlock via Unlocks'}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="mt-0.5 w-full">
-                        <div className="text-[9px] font-mono font-bold tabular-nums text-amber-400">
-                          {meta.totalMedalsEarned}/{milestone} Medals
-                        </div>
-                        <div className="mt-0.5 mx-auto w-4/5 h-1 bg-slate-800 rounded-sm overflow-hidden">
-                          <div
-                            className="h-full bg-amber-400"
-                            style={{ width: `${progressPct}%` }}
-                          />
-                        </div>
-                        <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                          Unlock at {milestone}
-                        </div>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Bottom Action Bar */}
-            <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setRecordsOpen(true)}
-                  className="min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    setTitleStage('setup');
+                  }}
+                  className="min-h-[46px] flex items-center justify-center gap-2 px-6 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm sm:text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                  style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                  <span>Records</span>
+                  <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+                  <span>Start / New Game</span>
                 </button>
+              </div>
 
+              {/* Hub Navigation Grid */}
+              <div className="mt-3 grid grid-cols-2 min-[560px]:grid-cols-5 gap-2">
                 <button
                   type="button"
-                  onClick={() => setArsenalOpen(true)}
-                  className="min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                  onClick={() => setArmoryOpen(true)}
+                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl border font-semibold text-xs active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                    canAffordAnyArmory
+                      ? 'bg-amber-950/65 hover:bg-amber-900/65 text-amber-100 border-amber-400/80'
+                      : 'bg-slate-800/90 hover:bg-slate-700 text-slate-100 border-slate-700'
+                  }`}
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
-                  <span>Arsenal</span>
+                  <div className="flex items-center gap-1.5">
+                    <Shield className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>Armory</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-amber-300/90 tabular-nums">
+                    {canAffordAnyArmory ? 'Upgrade Ready' : `${meta.medals} Medals`}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setUnlocksOpen(true)}
-                  className={`relative min-h-[36px] flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-xs border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-400 ${
+                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl border font-semibold text-xs active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-400 ${
                     unclaimedUnlocksCount > 0
-                      ? 'bg-emerald-950/75 hover:bg-emerald-900/75 text-emerald-100 border-emerald-400/80'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                      ? 'bg-emerald-950/70 hover:bg-emerald-900/70 text-emerald-100 border-emerald-400/80'
+                      : 'bg-slate-800/90 hover:bg-slate-700 text-slate-100 border-slate-700'
                   }`}
                 >
-                  <ListChecks className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-                  <span>Unlocks</span>
-                  {unclaimedUnlocksCount > 0 && (
-                    <span
-                      className="flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-slate-950 font-mono text-[9px] font-bold tabular-nums border border-slate-950 leading-none"
-                      aria-label={`${unclaimedUnlocksCount} rewards ready to claim`}
-                    >
-                      {unclaimedUnlocksCount}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    <ListChecks className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                    <span>Unlocks</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-emerald-300/90 tabular-nums">
+                    {unclaimedUnlocksCount > 0 ? `${unclaimedUnlocksCount} Ready` : 'Milestones'}
+                  </span>
                 </button>
 
-                <PWAInstallButton />
+                <button
+                  type="button"
+                  onClick={() => setRecordsOpen(true)}
+                  className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Trophy className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>Records</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                    {endlessBestSec > 0 ? `∞ ${formatClock(endlessBestSec)}` : 'Top Runs'}
+                  </span>
+                </button>
 
-                <p className="hidden xl:block ml-1 text-[11px] text-slate-400 whitespace-nowrap">
-                  Drag or WASD · {GAME_MODES[selectedMode].shortLabel}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setArsenalOpen(true)}
+                  className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <BookOpen className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                    <span>Codex</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-slate-400">Arsenal</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="col-span-2 min-[560px]:col-span-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Settings className="w-4 h-4 text-slate-300 shrink-0" aria-hidden="true" />
+                    <span>Settings</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {settings.cameraZoom}x · {muted ? 'Muted' : 'Audio'}
+                  </span>
+                </button>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setArmoryOpen(true)}
-                  className={`relative min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold text-xs border transition-all duration-150 active:scale-95 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
-                    canAffordAnyArmory
-                      ? 'bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 border-amber-400/80'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                  }`}
-                >
-                  <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                  <span>Armory</span>
-                  {canAffordAnyArmory && (
-                    <span
-                      className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
-                      aria-label="Upgrade available"
-                    />
-                  )}
-                </button>
+              <footer className="mt-2.5 pt-2 border-t border-slate-800/80 text-center text-[10px] sm:text-[11px] text-slate-400">
+                <span>
+                  Created by{' '}
+                  <strong className="font-semibold text-slate-200">
+                    Mohammad Eskandari &amp; Farshad Beigi
+                  </strong>
+                </span>
+              </footer>
+            </section>
+          </div>
+        )}
 
-                <button
-                  type="button"
-                  onClick={handleToggleMute}
-                  aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-                  className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
-                >
-                  {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                </button>
-
-                {fullscreenSupported && (
+      {/* Stage 3: Pre-Run Deployment Setup (Character + Zone + Mode + Modifiers) */}
+      {hud.gameState === 'TITLE' &&
+        titleStage === 'setup' &&
+        !armoryOpen &&
+        !recordsOpen &&
+        !arsenalOpen &&
+        !unlocksOpen &&
+        !settingsOpen &&
+        !isPortrait && (
+          <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-1.5 sm:p-3 bg-slate-950/50">
+            <section className="w-full max-w-5xl max-h-[95dvh] overflow-y-auto rounded-xl bg-slate-900/95 border-2 border-slate-800 p-2 sm:p-3 shadow-2xl">
+              {/* Top Bar: Back to Hub + Title + Medal Balance + Zone Picker */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-slate-800">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleToggleFullscreen}
-                    aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                    title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                    onClick={() => setTitleStage('hub')}
+                    aria-label="Back to Main Hub"
+                    className="min-h-[34px] flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Hub</span>
+                  </button>
+
+                  <h1
+                    className="text-base sm:text-lg font-bold tracking-tight text-slate-50 whitespace-nowrap"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    Mission Setup
+                  </h1>
+
+                  <div
+                    className="flex items-center gap-1 text-xs font-mono font-bold tabular-nums text-amber-400"
+                    aria-label="Tactical Medals balance"
+                  >
+                    <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{meta.medals}</span>
+                  </div>
+                </div>
+
+                <div
+                  className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-950 rounded-lg border border-slate-800"
+                  role="radiogroup"
+                  aria-label="Select Zone"
+                >
+                  {THEME_LIST.map((theme) => {
+                    const unlocked = isThemeUnlocked(theme.id, unlocks.claimed);
+                    const active = unlocked && selectedTheme === theme.id;
+                    const reqTitle = theme.unlockMilestoneId
+                      ? MILESTONE_BY_ID[theme.unlockMilestoneId].title
+                      : undefined;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        aria-disabled={!unlocked}
+                        disabled={!unlocked}
+                        title={
+                          !unlocked && reqTitle
+                            ? `Unlock via "${reqTitle}" in Unlocks`
+                            : `${theme.name} — ${theme.subtitle}`
+                        }
+                        onClick={() => handleSelectTheme(theme.id)}
+                        className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                          !unlocked
+                            ? 'text-slate-500/80 cursor-not-allowed'
+                            : active
+                              ? 'bg-slate-800 text-slate-50 shadow-sm'
+                              : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {unlocked ? (
+                          <span
+                            className="w-2 h-2 rounded-sm border border-slate-950 shrink-0"
+                            style={{ backgroundColor: theme.swatchPrimary }}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Lock className="w-2.5 h-2.5 text-amber-400/80 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>{theme.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Session Duration Selector */}
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1">
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  role="radiogroup"
+                  aria-label="Select Mode"
+                >
+                  {GAME_MODE_LIST.map((mode) => {
+                    const active = selectedMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleSelectMode(mode.id)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                          active
+                            ? 'bg-sky-400 text-slate-950 font-bold shadow-sm'
+                            : 'text-slate-400 hover:text-slate-200 bg-slate-900/70'
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400">
+                  <span className="hidden md:inline">{GAME_MODES[selectedMode].description}</span>
+                  {selectedMode === 'endless' && endlessBestSec > 0 && (
+                    <span className="font-mono font-bold tabular-nums text-amber-400 whitespace-nowrap">
+                      Best {formatClock(endlessBestSec)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Pre-Run Tactical Doctrine Selector */}
+              <div className="mt-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1.5">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span
+                    className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide whitespace-nowrap"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    Tactical Doctrine
+                  </span>
+                  <span
+                    className="font-mono text-[10px] font-bold truncate"
+                    style={{ color: TACTICAL_DOCTRINE_MAP[selectedDoctrine].accentColor }}
+                  >
+                    {TACTICAL_DOCTRINE_MAP[selectedDoctrine].name}
+                  </span>
+                </div>
+
+                <div
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+                  role="radiogroup"
+                  aria-label="Tactical Doctrine"
+                >
+                  {TACTICAL_DOCTRINES.map((doc) => {
+                    const active = selectedDoctrine === doc.id;
+                    return (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleSelectDoctrine(doc.id)}
+                        className={`flex items-start gap-1.5 text-left rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                          active
+                            ? 'bg-slate-800/95 border-sky-400/90 shadow-sm'
+                            : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
+                        }`}
+                      >
+                        <span
+                          className="mt-1 w-2 h-2 rounded-sm border border-slate-950 shrink-0"
+                          style={{ backgroundColor: doc.accentColor }}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
+                            {doc.shortLabel}
+                          </div>
+                          <div className="text-[9px] text-slate-400 leading-tight truncate">
+                            {doc.effectSummary}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional Threat Modifiers Panel */}
+              <div className="mt-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1.5">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide whitespace-nowrap"
+                      style={{ fontFamily: 'var(--font-display)' }}
+                    >
+                      Threat Modifiers
+                    </span>
+                    <EliteThreatBadges />
+                  </div>
+                  <span
+                    className={`font-mono text-[10px] font-bold tabular-nums whitespace-nowrap ${
+                      getThreatMedalBonusPct(selectedThreats) > 0
+                        ? 'text-amber-300'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {getThreatMedalBonusPct(selectedThreats) > 0
+                      ? `+${getThreatMedalBonusPct(selectedThreats)}% Medal Payout`
+                      : 'Optional · +0% Medals'}
+                  </span>
+                </div>
+
+                <div
+                  className="grid grid-cols-3 gap-1.5"
+                  role="group"
+                  aria-label="Threat Modifiers"
+                >
+                  {THREAT_MODIFIERS.map((mod) => {
+                    const active = selectedThreats[mod.id];
+                    return (
+                      <button
+                        key={mod.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={active}
+                        onClick={() => handleToggleThreat(mod.id)}
+                        className={`flex items-center justify-between gap-1.5 text-left rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                          active
+                            ? 'bg-slate-800/95 border-amber-400/85 shadow-sm'
+                            : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`flex items-center justify-center w-5 h-5 rounded border shrink-0 transition-colors ${
+                              active
+                                ? 'border-slate-950 text-slate-950'
+                                : 'bg-slate-950 border-slate-700 text-slate-400'
+                            }`}
+                            style={active ? { backgroundColor: mod.accentColor } : undefined}
+                          >
+                            <ThreatIcon id={mod.id} className="w-3 h-3" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
+                              {mod.name}
+                            </div>
+                            <div className="text-[9px] text-slate-400 leading-tight truncate">
+                              {mod.effectSummary}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <span
+                            className="font-mono text-[9px] sm:text-[10px] font-bold tabular-nums whitespace-nowrap"
+                            style={{ color: active ? mod.accentColor : '#94A3B8' }}
+                          >
+                            +{mod.medalBonusPct}%
+                          </span>
+                          {active && (
+                            <Check className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Character Cards */}
+              <div
+                className="mt-1.5 grid grid-cols-3 min-[540px]:grid-cols-5 min-[960px]:grid-cols-9 gap-1.5"
+                role="radiogroup"
+                aria-label="Select character"
+              >
+                {CHARACTER_LIST.map((char) => {
+                  const unlocked = isCharacterUnlocked(
+                    char.id,
+                    meta.totalMedalsEarned,
+                    unlocks.claimed
+                  );
+                  const milestone = CHARACTER_MEDAL_MILESTONES[char.id];
+                  const milestoneCfg = char.unlockMilestoneId
+                    ? MILESTONE_BY_ID[char.unlockMilestoneId]
+                    : null;
+                  const milestoneReady = Boolean(
+                    char.unlockMilestoneId && unlocks.unlocked[char.unlockMilestoneId]
+                  );
+                  const isSelected = unlocked && selectedCharacter === char.id;
+                  const progressPct =
+                    milestone > 0
+                      ? Math.min(100, Math.round((meta.totalMedalsEarned / milestone) * 100))
+                      : 100;
+
+                  return (
+                    <button
+                      key={char.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      aria-disabled={!unlocked}
+                      disabled={!unlocked}
+                      onClick={() => handleSelectCharacter(char.id)}
+                      className={`relative flex flex-col items-center text-center rounded-lg p-1.5 border-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        !unlocked
+                          ? 'bg-slate-950/80 border-slate-800/80 opacity-85 cursor-not-allowed'
+                          : isSelected
+                            ? 'bg-slate-800 border-sky-400 shadow-md active:scale-[0.98]'
+                            : 'bg-slate-950/60 border-slate-800 hover:border-slate-600 active:scale-[0.98]'
+                      }`}
+                    >
+                      <div className={`relative ${!unlocked ? 'grayscale opacity-50' : ''}`}>
+                        <CharacterIcon
+                          id={char.id}
+                          className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
+                        />
+                      </div>
+
+                      {!unlocked && (
+                        <div className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 rounded bg-slate-900 border border-slate-700 text-amber-400">
+                          <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                        </div>
+                      )}
+
+                      <div
+                        className="mt-1 text-[10px] font-bold text-slate-50 leading-tight"
+                        style={{ fontFamily: 'var(--font-display)' }}
+                      >
+                        {char.name}
+                      </div>
+
+                      {unlocked ? (
+                        <>
+                          <div
+                            className="mt-0.5 text-[9px] font-semibold leading-tight"
+                            style={{ color: char.accentColor }}
+                          >
+                            {char.weaponName}
+                          </div>
+                          <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
+                            {char.statSummary}
+                          </div>
+                          {char.ultimate && (
+                            <div
+                              className="mt-0.5 w-full truncate text-[8.5px] font-mono font-bold text-amber-300/95 leading-tight"
+                              title={char.ultimate.description}
+                            >
+                              ULT: {char.ultimate.name}
+                            </div>
+                          )}
+                          <CharacterThreatBadges
+                            earned={characterThreats[char.id]}
+                            characterName={char.name}
+                          />
+                        </>
+                      ) : milestoneCfg ? (
+                        <div className="mt-0.5 w-full">
+                          <div
+                            className={`text-[9px] font-mono font-bold leading-tight ${
+                              milestoneReady ? 'text-amber-300' : 'text-sky-300'
+                            }`}
+                          >
+                            {milestoneReady ? 'Ready to Claim!' : milestoneCfg.title}
+                          </div>
+                          <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
+                            {milestoneReady ? 'Claim in Unlocks' : 'Unlock via Unlocks'}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-0.5 w-full">
+                          <div className="text-[9px] font-mono font-bold tabular-nums text-amber-400">
+                            {meta.totalMedalsEarned}/{milestone} Medals
+                          </div>
+                          <div className="mt-0.5 mx-auto w-4/5 h-1 bg-slate-800 rounded-sm overflow-hidden">
+                            <div
+                              className="h-full bg-amber-400"
+                              style={{ width: `${progressPct}%` }}
+                            />
+                          </div>
+                          <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
+                            Unlock at {milestone}
+                          </div>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Bottom Launch Bar */}
+              <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 min-w-0">
+                  <span className="font-semibold text-slate-100 truncate">
+                    {CHARACTERS[selectedCharacter].name}
+                  </span>
+                  <span className="text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="truncate">{THEMES[selectedTheme].name}</span>
+                  <span className="text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-mono text-sky-300 whitespace-nowrap">
+                    {GAME_MODES[selectedMode].shortLabel}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setArmoryOpen(true)}
+                    className={`min-h-[38px] flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold text-xs border transition-all duration-150 active:scale-95 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                      canAffordAnyArmory
+                        ? 'bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 border-amber-400/80'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                    }`}
+                  >
+                    <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>Armory</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    aria-label="Open Settings"
                     className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
-                    {isFullscreen ? (
-                      <Minimize2 className="w-4 h-4" />
-                    ) : (
-                      <Maximize2 className="w-4 h-4" />
-                    )}
+                    <Settings className="w-4 h-4" aria-hidden="true" />
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  onClick={handleStart}
-                  className="min-h-[36px] px-5 sm:px-6 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm tracking-wide border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  START
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleStart}
+                    className="min-h-[38px] px-5 sm:px-6 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm tracking-wide border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    DEPLOY MISSION
+                  </button>
+                </div>
               </div>
-            </div>
-          </section>
-        </div>
-      )}
+            </section>
+          </div>
+        )}
 
       {/* Battle Records Modal: Top 5 Personal Deployments */}
       {hud.gameState === 'TITLE' && recordsOpen && !isPortrait && (
@@ -1679,6 +2062,19 @@ export default function App() {
           onClose={() => setUnlocksOpen(false)}
         />
       )}
+
+      {/* Dedicated Settings Modal (accessible from Hub, Setup, or Pause) */}
+      {(hud.gameState === 'TITLE' || hud.gameState === 'PAUSED') &&
+        settingsOpen &&
+        !isPortrait && (
+          <SettingsModal
+            settings={settings}
+            inActiveRun={hud.gameState === 'PAUSED'}
+            onUpdateSettings={handleUpdateSettings}
+            onResetSaveData={handleResetSaveData}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
 
       {/* Armory Modal: Permanent Account-Wide Upgrades (Compact Landscape Layout) */}
       {hud.gameState === 'TITLE' && armoryOpen && !isPortrait && (
@@ -2079,7 +2475,7 @@ export default function App() {
       )}
 
       {/* Compact Landscape Pause Menu (centered clear of left joystick & right ultimate zones) */}
-      {hud.gameState === 'PAUSED' && !isPortrait && (
+      {hud.gameState === 'PAUSED' && !settingsOpen && !isPortrait && (
         <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center px-16 py-2 bg-slate-950/70">
           <section
             className="w-full max-w-[360px] max-h-[90dvh] overflow-y-auto rounded-xl bg-slate-900/95 border-2 border-slate-700 p-3 text-center shadow-2xl"
@@ -2095,12 +2491,23 @@ export default function App() {
               >
                 Paused
               </h2>
-              <p className="text-[11px] text-slate-400 font-mono tabular-nums whitespace-nowrap">
-                {hud.modeId === 'endless'
-                  ? `${formatClock(hud.timeSurvivedSec)} · Endless`
-                  : `${formatClock(hud.timeRemainingSec)} · ${GAME_MODES[hud.modeId].shortLabel}`}{' '}
-                · Lv {hud.level}
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-[11px] text-slate-400 font-mono tabular-nums whitespace-nowrap">
+                  {hud.modeId === 'endless'
+                    ? `${formatClock(hud.timeSurvivedSec)} · Endless`
+                    : `${formatClock(hud.timeRemainingSec)} · ${GAME_MODES[hud.modeId].shortLabel}`}{' '}
+                  · Lv {hud.level}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  aria-label="Open Settings"
+                  title="Settings"
+                  className="flex items-center justify-center w-7 h-7 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150"
+                >
+                  <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             {(hud.doctrineId !== 'standard' || getThreatMedalBonusPct(hud.threatModifiers) > 0) && (

@@ -4,12 +4,23 @@
  * so rapid combat remains crisp and non-fatiguing on mid-range Android phones.
  */
 const HAPTICS_STORAGE_KEY = 'gridline_survivor_haptics_v1';
+const SETTINGS_STORAGE_KEY = 'gridline_survivor_settings_v1';
+
+interface PersistedAudioPrefs {
+  masterVolume: number;
+  sfxVolume: number;
+  muted: boolean;
+  hapticsEnabled: boolean;
+}
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private muted = false;
-  private hapticsEnabled = SoundEngine.loadInitialHaptics();
+  private masterVolume: number;
+  private sfxVolume: number;
+  private muted: boolean;
+  private hapticsEnabled: boolean;
   private autoUnlockBound = false;
 
   private lastShootAt = 0;
@@ -31,14 +42,44 @@ class SoundEngine {
   private gemCombo = 0;
   private lastGemComboAt = 0;
 
-  private static loadInitialHaptics(): boolean {
-    if (typeof window === 'undefined' || !window.localStorage) return true;
+  constructor() {
+    const prefs = SoundEngine.loadInitialPrefs();
+    this.masterVolume = prefs.masterVolume;
+    this.sfxVolume = prefs.sfxVolume;
+    this.muted = prefs.muted;
+    this.hapticsEnabled = prefs.hapticsEnabled;
+  }
+
+  private static loadInitialPrefs(): PersistedAudioPrefs {
+    const fallback: PersistedAudioPrefs = {
+      masterVolume: 0.85,
+      sfxVolume: 1.0,
+      muted: false,
+      hapticsEnabled: true,
+    };
+    if (typeof window === 'undefined' || !window.localStorage) return fallback;
     try {
-      const val = window.localStorage.getItem(HAPTICS_STORAGE_KEY);
-      return val !== '0';
+      const legacyHap = window.localStorage.getItem(HAPTICS_STORAGE_KEY);
+      if (legacyHap === '0') fallback.hapticsEnabled = false;
+      const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as Partial<PersistedAudioPrefs>;
+      if (typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)) {
+        fallback.masterVolume = Math.max(0, Math.min(1, parsed.masterVolume));
+      }
+      if (typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)) {
+        fallback.sfxVolume = Math.max(0, Math.min(1, parsed.sfxVolume));
+      }
+      if (typeof parsed.muted === 'boolean') {
+        fallback.muted = parsed.muted;
+      }
+      if (typeof parsed.hapticsEnabled === 'boolean') {
+        fallback.hapticsEnabled = parsed.hapticsEnabled;
+      }
     } catch {
-      return true;
+      // Ignore storage errors
     }
+    return fallback;
   }
 
   public bindAutoUnlock(): () => void {
@@ -76,12 +117,29 @@ class SoundEngine {
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.connect(this.ctx.destination);
+        this.syncMasterGain();
         this.noiseBuffer = this.createNoiseBuffer(this.ctx);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+  }
+
+  private getOutputNode(): AudioNode {
+    if (this.masterGain) return this.masterGain;
+    return this.ctx!.destination;
+  }
+
+  private syncMasterGain(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const effective =
+      this.muted || this.masterVolume <= 0 || this.sfxVolume <= 0
+        ? 0
+        : Math.max(0, Math.min(1, this.masterVolume)) * Math.max(0, Math.min(1, this.sfxVolume));
+    this.masterGain.gain.setValueAtTime(effective, this.ctx.currentTime);
   }
 
   public suspend(): void {
@@ -108,10 +166,29 @@ class SoundEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    this.syncMasterGain();
   }
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public setMasterVolume(volume: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, volume));
+    this.syncMasterGain();
+  }
+
+  public getMasterVolume(): number {
+    return this.masterVolume;
+  }
+
+  public setSfxVolume(volume: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, volume));
+    this.syncMasterGain();
+  }
+
+  public getSfxVolume(): number {
+    return this.sfxVolume;
   }
 
   public setHapticsEnabled(enabled: boolean): void {
@@ -177,7 +254,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.065);
   }
@@ -202,7 +279,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.028);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.032);
   }
@@ -235,7 +312,7 @@ class SoundEngine {
 
       noise.connect(filter);
       filter.connect(nGain);
-      nGain.connect(this.ctx.destination);
+      nGain.connect(this.getOutputNode());
       noise.start(t);
       noise.stop(t + duration + 0.01);
     }
@@ -249,7 +326,7 @@ class SoundEngine {
     sGain.gain.setValueAtTime(heavy ? 0.11 : 0.065, t);
     sGain.gain.exponentialRampToValueAtTime(0.001, t + duration * 0.9);
     sub.connect(sGain);
-    sGain.connect(this.ctx.destination);
+    sGain.connect(this.getOutputNode());
     sub.start(t);
     sub.stop(t + duration);
   }
@@ -271,7 +348,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.05);
   }
@@ -294,7 +371,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.22);
   }
@@ -316,7 +393,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + (evolved ? 0.12 : 0.07));
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + (evolved ? 0.125 : 0.075));
 
@@ -331,7 +408,7 @@ class SoundEngine {
       nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
       noise.connect(filter);
       filter.connect(nGain);
-      nGain.connect(this.ctx.destination);
+      nGain.connect(this.getOutputNode());
       noise.start(t);
       noise.stop(t + 0.085);
     }
@@ -354,7 +431,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.05);
   }
@@ -376,7 +453,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.055);
   }
@@ -398,7 +475,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.05, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.08);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.085);
     }
@@ -421,7 +498,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.046);
   }
@@ -443,7 +520,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.08);
   }
@@ -477,7 +554,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.065);
   }
@@ -500,7 +577,7 @@ class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.15);
   }
@@ -521,7 +598,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.065, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.18);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.19);
     }
@@ -543,7 +620,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.038, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.095);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.1);
     }
@@ -560,7 +637,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.07, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.getOutputNode());
     osc.start(t);
     osc.stop(t + 0.11);
   }
@@ -584,7 +661,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.06, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.15);
     }
@@ -605,7 +682,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(i % 2 === 0 ? 0.055 : 0.032, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.14);
     }
@@ -625,7 +702,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.055, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.15);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.16);
     }
@@ -644,7 +721,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.075, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.23);
     }
@@ -663,7 +740,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.065, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.15);
     }
@@ -682,7 +759,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(isDanger ? 0.045 : 0.055, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.12);
     }
@@ -701,7 +778,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.065, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.21);
     }
@@ -720,7 +797,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.055, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.09);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.1);
     }
@@ -740,7 +817,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.04, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.13);
     }
@@ -763,7 +840,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.05, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.21);
     }
@@ -779,7 +856,7 @@ class SoundEngine {
       nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
       noise.connect(filter);
       filter.connect(nGain);
-      nGain.connect(this.ctx.destination);
+      nGain.connect(this.getOutputNode());
       noise.start(t);
       noise.stop(t + 0.14);
     }
@@ -801,7 +878,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.055, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.15);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.16);
     }
@@ -820,7 +897,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.06, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(start);
       osc.stop(start + 0.23);
     }
@@ -845,7 +922,7 @@ class SoundEngine {
         gain.gain.setValueAtTime(0.035, start);
         gain.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.getOutputNode());
         osc.start(start);
         osc.stop(start + 0.12);
       }
@@ -865,7 +942,7 @@ class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       noise.start(t);
       noise.stop(t + 0.25);
     }
@@ -889,7 +966,7 @@ class SoundEngine {
       gain.gain.setValueAtTime(0.05, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       osc.start(t);
       osc.stop(t + 0.2);
       return;
@@ -908,7 +985,7 @@ class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.getOutputNode());
       noise.start(t);
       noise.stop(t + 0.25);
     }

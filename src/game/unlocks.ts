@@ -109,6 +109,17 @@ export function saveUnlocksState(state: UnlocksState): void {
   }
 }
 
+export function resetUnlocksState(): UnlocksState {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(UNLOCKS_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return createDefaultUnlocksState();
+}
+
 export function getMilestoneProgress(
   milestone: MilestoneConfig,
   state: UnlocksState

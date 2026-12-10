@@ -192,6 +192,16 @@ export function saveBattleRecords(records: BattleRecord[]): void {
   }
 }
 
+export function clearBattleRecords(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(RECORDS_STORAGE_KEY);
+    window.localStorage.removeItem(ENDLESS_BEST_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function recordBattleRun(
   entry: Omit<BattleRecord, 'id' | 'recordedAt'>
 ): BattleRecord[] {
