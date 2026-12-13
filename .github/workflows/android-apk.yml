@@ -85,6 +85,9 @@ jobs:
           source = Path("android-launcher-icon.jpg")
           if not source.is_file():
               raise FileNotFoundError(f"Launcher icon source is missing: {source}")
+          icon_bytes = source.read_bytes()
+          if not icon_bytes.startswith(b"\\xff\\xd8\\xff") or not icon_bytes.endswith(b"\\xff\\xd9"):
+              raise ValueError(f"Launcher icon is not a valid JPEG: {source}")
 
           res = Path("android/app/src/main/res")
           for density in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"):
