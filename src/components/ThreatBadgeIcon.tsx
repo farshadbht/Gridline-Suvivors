@@ -6,6 +6,7 @@ import {
   ThreatModifierId,
   ThreatModifiersState,
 } from '../config/threats';
+import { DEFAULT_LANGUAGE, getTranslations, LanguageCode } from '../i18n/translations';
 
 interface ThreatIconProps {
   id: ThreatModifierId;
@@ -64,22 +65,30 @@ export function EliteIcon({ id, className = 'w-3.5 h-3.5' }: EliteIconProps) {
   );
 }
 
-export function EliteThreatBadges() {
+export function EliteThreatBadges({
+  language = DEFAULT_LANGUAGE,
+}: {
+  language?: LanguageCode;
+}) {
+  const tr = getTranslations(language);
   return (
     <div
       className="flex items-center gap-1"
-      aria-label="Active elite unit variants"
+      aria-label={tr.codex.fieldElite}
     >
-      {ELITE_ARCHETYPES.map((elite) => (
-        <span
-          key={elite.id}
-          title={`${elite.name}: ${elite.roleSummary}`}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[9px] font-bold text-slate-200 whitespace-nowrap"
-        >
-          <EliteIcon id={elite.id} className="w-3 h-3 shrink-0" />
-          <span style={{ color: elite.accentColor }}>{elite.shortLabel}</span>
-        </span>
-      ))}
+      {ELITE_ARCHETYPES.map((elite) => {
+        const loc = tr.elites[elite.id];
+        return (
+          <span
+            key={elite.id}
+            title={`${loc?.name ?? elite.name}: ${loc?.roleSummary ?? elite.roleSummary}`}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[9px] font-bold text-slate-200 whitespace-nowrap"
+          >
+            <EliteIcon id={elite.id} className="w-3 h-3 shrink-0" />
+            <span style={{ color: elite.accentColor }}>{loc?.shortLabel ?? elite.shortLabel}</span>
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -87,9 +96,15 @@ export function EliteThreatBadges() {
 interface CharacterThreatBadgesProps {
   earned: ThreatModifiersState;
   characterName: string;
+  language?: LanguageCode;
 }
 
-export function CharacterThreatBadges({ earned, characterName }: CharacterThreatBadgesProps) {
+export function CharacterThreatBadges({
+  earned,
+  characterName,
+  language = DEFAULT_LANGUAGE,
+}: CharacterThreatBadgesProps) {
+  const tr = getTranslations(language);
   let clearedCount = 0;
   for (let i = 0; i < THREAT_MODIFIERS.length; i++) {
     if (earned[THREAT_MODIFIERS[i].id]) clearedCount++;
@@ -98,21 +113,20 @@ export function CharacterThreatBadges({ earned, characterName }: CharacterThreat
   return (
     <div
       className="mt-1.5 pt-1.5 border-t border-slate-800/80 w-full flex items-center justify-center gap-1"
-      aria-label={`${characterName}: ${clearedCount} of ${THREAT_MODIFIERS.length} Threat badges earned`}
+      aria-label={`${characterName}: ${clearedCount}/${THREAT_MODIFIERS.length}`}
     >
       {THREAT_MODIFIERS.map((mod) => {
         const isEarned = earned[mod.id];
+        const modName = tr.threats[mod.id]?.name ?? mod.name;
         return (
           <span
             key={mod.id}
             title={
               isEarned
-                ? `${mod.name} Cleared (+${mod.medalBonusPct}%)`
-                : `${mod.name} Not Cleared`
+                ? `${modName} (+${mod.medalBonusPct}%)`
+                : `${modName} (${tr.common.locked})`
             }
-            aria-label={
-              isEarned ? `${mod.name} badge earned` : `${mod.name} badge locked`
-            }
+            aria-label={modName}
             className={`inline-flex items-center justify-center w-5 h-5 rounded-md border transition-colors ${
               isEarned
                 ? 'border-slate-950 text-slate-950 shadow-sm'
@@ -124,7 +138,7 @@ export function CharacterThreatBadges({ earned, characterName }: CharacterThreat
           </span>
         );
       })}
-      <span className="ml-0.5 font-mono text-[10px] font-bold tabular-nums text-slate-400">
+      <span dir="ltr" className="ms-0.5 font-mono text-[10px] font-bold tabular-nums text-slate-400">
         {clearedCount}/{THREAT_MODIFIERS.length}
       </span>
     </div>

@@ -8,42 +8,55 @@ import {
   getUnclaimedMilestoneCount,
   UnlocksState,
 } from '../game/unlocks';
+import { DEFAULT_LANGUAGE, getTranslations, LanguageCode } from '../i18n/translations';
 import { CharacterIcon } from './CharacterIcon';
 
 interface UnlocksModalProps {
   unlocksState: UnlocksState;
+  language?: LanguageCode;
   onClaim: (id: MilestoneId) => void;
   onClose: () => void;
 }
 
-function RewardPreview({ milestone }: { milestone: MilestoneConfig }) {
+function RewardPreview({
+  milestone,
+  language,
+}: {
+  milestone: MilestoneConfig;
+  language: LanguageCode;
+}) {
+  const tr = getTranslations(language);
   const { reward } = milestone;
 
   if (reward.type === 'medals') {
     return (
       <div className="flex items-center gap-1.5 text-xs font-mono font-bold tabular-nums text-amber-300 whitespace-nowrap">
         <Award className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-        <span>+{reward.amount} Medals</span>
+        <span>
+          +{reward.amount} {tr.common.medalsShort}
+        </span>
       </div>
     );
   }
 
   if (reward.type === 'character') {
     const char = CHARACTERS[reward.characterId];
+    const charName = tr.characters[reward.characterId]?.name ?? char.name;
     return (
       <div className="flex items-center gap-2 text-xs font-semibold text-slate-100 whitespace-nowrap">
         <CharacterIcon id={reward.characterId} className="w-7 h-7 shrink-0" />
-        <div className="text-left leading-tight">
+        <div className="text-start leading-tight">
           <div className="text-[10px] font-mono uppercase tracking-wider text-sky-400">
-            Operative
+            {language === 'fa' ? 'سرباز' : 'Operative'}
           </div>
-          <div style={{ color: char.accentColor }}>{char.name}</div>
+          <div style={{ color: char.accentColor }}>{charName}</div>
         </div>
       </div>
     );
   }
 
   const theme = THEMES[reward.themeId];
+  const themeName = tr.themes[reward.themeId]?.name ?? theme.name;
   return (
     <div className="flex items-center gap-2 text-xs font-semibold text-slate-100 whitespace-nowrap">
       <span
@@ -56,19 +69,27 @@ function RewardPreview({ milestone }: { milestone: MilestoneConfig }) {
           style={{ backgroundColor: theme.swatchSecondary }}
         />
       </span>
-      <div className="text-left leading-tight">
+      <div className="text-start leading-tight">
         <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-400">
-          Map Theme
+          {language === 'fa' ? 'منطقه نبرد' : 'Map Theme'}
         </div>
-        <div className="text-slate-100">{theme.name}</div>
+        <div className="text-slate-100">{themeName}</div>
       </div>
     </div>
   );
 }
 
-export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalProps) {
+export function UnlocksModal({
+  unlocksState,
+  language = DEFAULT_LANGUAGE,
+  onClaim,
+  onClose,
+}: UnlocksModalProps) {
+  const tr = getTranslations(language);
+  const uTr = tr.unlocks;
   const claimedCount = getClaimedMilestoneCount(unlocksState);
   const unclaimedCount = getUnclaimedMilestoneCount(unlocksState);
+  const pctSign = language === 'fa' ? '٪' : '%';
 
   return (
     <div
@@ -87,22 +108,20 @@ export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalPro
                 className="text-xl sm:text-2xl font-bold text-slate-50 leading-tight"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Unlocks
+                {uTr.title}
               </h2>
-              <p className="text-[11px] sm:text-xs text-slate-400">
-                Complete field milestones to claim Tactical Medals, Operatives, and Map Themes
-              </p>
+              <p className="text-[11px] sm:text-xs text-slate-400">{uTr.subtitle}</p>
             </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <div className="text-right leading-tight">
+            <div className="text-end leading-tight">
               <div className="font-mono text-xs sm:text-sm font-bold tabular-nums text-slate-100">
-                {claimedCount}/{MILESTONES.length} Claimed
+                {claimedCount}/{MILESTONES.length} {uTr.claimedBadge}
               </div>
               {unclaimedCount > 0 && (
                 <div className="font-mono text-[10px] font-bold tabular-nums text-amber-300">
-                  {unclaimedCount} Ready to Claim
+                  {unclaimedCount} {tr.hub.unlocksTagClaim}
                 </div>
               )}
             </div>
@@ -112,7 +131,7 @@ export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalPro
               onClick={onClose}
               className="min-h-[42px] px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
             >
-              Done
+              {tr.common.close}
             </button>
           </div>
         </div>
@@ -121,7 +140,12 @@ export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalPro
           {MILESTONES.map((milestone, index) => {
             const prog = getMilestoneProgress(milestone, unlocksState);
             const isReadyToClaim = prog.unlocked && !prog.claimed;
-            const unit = milestone.unitLabel ?? '';
+            const unit = milestone.unitLabel
+              ? milestone.unitLabel === 's'
+                ? tr.common.secondsShort
+                : milestone.unitLabel
+              : '';
+            const mLoc = tr.milestones[milestone.id];
 
             const stepBadgeClass = prog.claimed
               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/60'
@@ -157,17 +181,17 @@ export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalPro
                         className="text-xs sm:text-sm font-bold text-slate-50"
                         style={{ fontFamily: 'var(--font-display)' }}
                       >
-                        {milestone.title}
+                        {mLoc?.title ?? milestone.title}
                       </span>
                       {isReadyToClaim && (
                         <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                          Completed
+                          {uTr.completedCount}
                         </span>
                       )}
                     </div>
 
                     <p className="mt-0.5 text-[11px] sm:text-xs text-slate-400 leading-snug">
-                      {milestone.description}
+                      {mLoc?.description ?? milestone.description}
                     </p>
 
                     {!prog.unlocked && (
@@ -175,7 +199,7 @@ export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalPro
                         <div
                           className="flex-1 h-1.5 bg-slate-800 rounded-sm overflow-hidden"
                           role="progressbar"
-                          aria-label={`${milestone.title} progress`}
+                          aria-label={mLoc?.title ?? milestone.title}
                           aria-valuenow={prog.current}
                           aria-valuemin={0}
                           aria-valuemax={prog.target}
@@ -185,7 +209,10 @@ export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalPro
                             style={{ width: `${prog.pct}%` }}
                           />
                         </div>
-                        <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-300 whitespace-nowrap shrink-0">
+                        <span
+                          dir="ltr"
+                          className="font-mono text-[11px] font-semibold tabular-nums text-slate-300 whitespace-nowrap shrink-0"
+                        >
                           {prog.current}
                           {unit} / {prog.target}
                           {unit}
@@ -195,26 +222,32 @@ export function UnlocksModal({ unlocksState, onClaim, onClose }: UnlocksModalPro
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-3 pl-9 sm:pl-0 shrink-0">
-                  <RewardPreview milestone={milestone} />
+                <div className="flex items-center justify-between sm:justify-end gap-3 ps-9 sm:ps-0 shrink-0">
+                  <RewardPreview milestone={milestone} language={language} />
 
                   {isReadyToClaim ? (
                     <button
                       type="button"
                       onClick={() => onClaim(milestone.id)}
-                      className="min-h-[40px] min-w-[82px] px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-mono text-xs font-bold tracking-wider border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-300"
+                      className="min-h-[40px] min-w-[92px] px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-mono text-xs font-bold tracking-wider border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-300"
                     >
-                      CLAIM
+                      {uTr.claimBtn}
                     </button>
                   ) : prog.claimed ? (
-                    <div className="min-w-[82px] flex items-center justify-end gap-1 font-mono text-xs font-bold text-emerald-400 whitespace-nowrap">
+                    <div className="min-w-[92px] flex items-center justify-end gap-1 font-mono text-xs font-bold text-emerald-400 whitespace-nowrap">
                       <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Claimed</span>
+                      <span>{uTr.claimedBadge}</span>
                     </div>
                   ) : (
-                    <div className="min-w-[82px] flex items-center justify-end gap-1 font-mono text-xs font-semibold tabular-nums text-slate-500 whitespace-nowrap">
+                    <div
+                      dir="ltr"
+                      className="min-w-[92px] flex items-center justify-end gap-1 font-mono text-xs font-semibold tabular-nums text-slate-500 whitespace-nowrap"
+                    >
                       <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span>{prog.pct}%</span>
+                      <span>
+                        {prog.pct}
+                        {pctSign}
+                      </span>
                     </div>
                   )}
                 </div>

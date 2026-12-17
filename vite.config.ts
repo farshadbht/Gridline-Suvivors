@@ -23,8 +23,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: './',
-          name: 'Gridline Survivor',
-          short_name: 'Gridline',
+          name: 'Gridline: بازی اکشن بقا',
+          short_name: 'Gridline: بازی اکشن بقا',
           description:
             'High-performance mobile-first HTML5 Canvas survival-arena game with procedural vector graphics and offline play.',
           theme_color: '#0F172A',

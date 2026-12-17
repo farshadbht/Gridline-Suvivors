@@ -144,7 +144,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   arctic: {
     id: 'arctic',
     name: 'Arctic Test Range',
-    subtitle: 'Slick low-traction ice & thermal vent bursts',
+    subtitle: 'Slick ice sheets & erupting thermal vents',
     zoneMechanic: 'arctic_ice',
     swatchPrimary: '#DCE8F5',
     swatchSecondary: '#0284C7',

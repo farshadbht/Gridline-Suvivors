@@ -8,6 +8,7 @@ import {
   ThreatModifiersState,
 } from '../config/threats';
 import { soundEngine } from './audio';
+import type { LanguageCode } from '../i18n/translations';
 import {
   ArmoryRanks,
   calculateRunMedals,
@@ -193,6 +194,7 @@ export class SurvivalEngine {
   private frameDtCount = 0;
   private frameDtSum = 0;
   private performanceMode: PerformanceMode = loadGameSettings().performanceMode;
+  private language: LanguageCode = loadGameSettings().language;
   private lowFpsMode = this.performanceMode === 'saver';
   private gemMergeTimer = 0.35;
   private activeSmokeCount = 0;
@@ -477,6 +479,10 @@ export class SurvivalEngine {
     return this.performanceMode;
   }
 
+  public setLanguage(lang: LanguageCode): void {
+    this.language = lang;
+  }
+
   public startLoop(): void {
     if (this.running) return;
     this.running = true;
@@ -688,6 +694,8 @@ export class SurvivalEngine {
     this.eventTimer = MAP_EVENT_INTERVAL_SEC;
     this.clearMapEvent();
     this.resetZoneHazard();
+    this.camX = 0;
+    this.camY = 0;
     this.bossMilestone1Spawned = false;
     this.bossMilestone2Spawned = false;
     this.bossMilestone3Spawned = false;
@@ -1153,6 +1161,7 @@ export class SurvivalEngine {
       mapEvent: this.mapEvent,
       zoneHazard: this.zoneHazard,
       joystick: this.joystick,
+      language: this.language,
     });
 
     this.rafId = requestAnimationFrame(this.loop);
@@ -1722,6 +1731,8 @@ export class SurvivalEngine {
     const scaling = this.getEnemyScaling();
     const baseAngle = Math.random() * Math.PI * 2;
     const anchor = this.getPerimeterPos(baseAngle);
+    const anchorX = anchor.x;
+    const anchorY = anchor.y;
 
     for (let i = 0; i < groupSize; i++) {
       if (this.enemies.activeCount >= this.enemies.items.length) break;
@@ -1731,8 +1742,8 @@ export class SurvivalEngine {
 
       const offsetAngle = (i / groupSize) * Math.PI * 2;
       const clusterR = i === 0 ? 0 : 28 + Math.random() * 18;
-      e.x = anchor.x + Math.cos(offsetAngle) * clusterR;
-      e.y = anchor.y + Math.sin(offsetAngle) * clusterR;
+      e.x = anchorX + Math.cos(offsetAngle) * clusterR;
+      e.y = anchorY + Math.sin(offsetAngle) * clusterR;
       e.vx = 0;
       e.vy = 0;
       e.kind = EnemyKind.TROOPER;
@@ -2208,11 +2219,11 @@ export class SurvivalEngine {
     ev.convoyStartY = passY - Math.sin(dir) * startDist;
     ev.convoyEndX = passX + Math.cos(dir) * endDist;
     ev.convoyEndY = passY + Math.sin(dir) * endDist;
+    ev.convoyAngle = dir;
     ev.convoyX = ev.convoyStartX;
     ev.convoyY = ev.convoyStartY;
     ev.targetX = ev.convoyX;
     ev.targetY = ev.convoyY;
-    ev.convoyAngle = dir;
     ev.convoySpeed = 138;
     ev.convoyRadius = 24;
     ev.convoyMaxHp = Math.round(160 * scaling.trooperHp);
@@ -4267,6 +4278,10 @@ export class SurvivalEngine {
           }
           e.x += (e.vx + zoneDriftVx) * dt;
           e.y += (e.vy + zoneDriftVy) * dt;
+        }
+
+        if (urbanBlocksActive) {
+          resolveUrbanBlockEnemyCollision(e, e.radius, p.x, p.y, e.speed * 0.75 * dt);
         }
       }
 

@@ -5,6 +5,11 @@ import {
   createDefaultThreatModifiers,
   ThreatModifiersState,
 } from '../config/threats';
+import {
+  DEFAULT_LANGUAGE,
+  getTranslations,
+  LanguageCode,
+} from '../i18n/translations';
 import { CameraZoomLevel, RunMedalReward } from './types';
 
 export type ArmoryUpgradeId =
@@ -110,17 +115,28 @@ export const ARMORY_UPGRADES: ArmoryUpgradeConfig[] = [
   },
 ];
 
-export function getArmoryActiveLabel(cfg: ArmoryUpgradeConfig, rank: number): string {
+export function getArmoryActiveLabel(
+  cfg: ArmoryUpgradeConfig,
+  rank: number,
+  lang: LanguageCode = DEFAULT_LANGUAGE
+): string {
+  const tr = getTranslations(lang);
   if (cfg.id === 'rerollTokens') {
-    return rank > 0 ? `+${rank} Start Reroll` : 'Inactive';
+    if (rank <= 0) return tr.common.inactive;
+    return lang === 'fa' ? `+${rank} تعویض شروع` : `+${rank} Start Reroll`;
   }
   if (cfg.id === 'banishTokens') {
-    return rank > 0 ? `+${rank} Start Banish` : 'Inactive';
+    if (rank <= 0) return tr.common.inactive;
+    return lang === 'fa' ? `+${rank} حذف شروع` : `+${rank} Start Banish`;
   }
   if (cfg.id === 'emergencySupply') {
-    return rank > 0 ? `+${rank} Each / Boss` : 'Inactive';
+    if (rank <= 0) return tr.common.inactive;
+    return lang === 'fa' ? `+${rank} سهمیه هر غول` : `+${rank} Each / Boss`;
   }
-  return `Active +${rank * cfg.bonusPerRankPct}%`;
+  if (rank <= 0) return tr.common.inactive;
+  return lang === 'fa'
+    ? `فعال +${rank * cfg.bonusPerRankPct}٪`
+    : `Active +${rank * cfg.bonusPerRankPct}%`;
 }
 
 export const CHARACTER_MEDAL_MILESTONES: Record<CharacterId, number> = CHARACTER_LIST.reduce(
@@ -505,15 +521,17 @@ export function getNextCameraZoom(current: CameraZoomLevel): CameraZoomLevel {
   return CAMERA_ZOOM_LEVELS[(idx + 1) % CAMERA_ZOOM_LEVELS.length];
 }
 
-export function getCameraZoomLabel(zoom: CameraZoomLevel): string {
-  if (zoom === 0.55) return 'Far';
-  if (zoom === 0.85) return 'Close';
-  return 'Med';
+export function getCameraZoomLabel(
+  zoom: CameraZoomLevel,
+  lang: LanguageCode = DEFAULT_LANGUAGE
+): string {
+  return getTranslations(lang).zoomLabels[zoom] ?? getTranslations(lang).zoomLabels[0.65];
 }
 
 export type PerformanceMode = 'auto' | 'quality' | 'saver';
 
 export interface GameSettings {
+  language: LanguageCode;
   masterVolume: number;
   sfxVolume: number;
   muted: boolean;
@@ -523,9 +541,11 @@ export interface GameSettings {
 }
 
 export const SETTINGS_STORAGE_KEY = 'gridline_survivor_settings_v1';
+export const LANGUAGE_STORAGE_KEY = 'gridline_survivor_lang_v1';
 const HAPTICS_LEGACY_KEY = 'gridline_survivor_haptics_v1';
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  language: DEFAULT_LANGUAGE,
   masterVolume: 0.85,
   sfxVolume: 1.0,
   muted: false,
@@ -546,13 +566,23 @@ function normalizePerformanceMode(val: unknown): PerformanceMode {
   return 'auto';
 }
 
+function normalizeLanguage(val: unknown, fallback: LanguageCode = DEFAULT_LANGUAGE): LanguageCode {
+  if (val === 'en' || val === 'fa') {
+    return val;
+  }
+  return fallback;
+}
+
 export function loadGameSettings(): GameSettings {
   const legacyZoom = loadCameraZoom();
   let legacyHaptics = true;
+  let storedLang: LanguageCode = DEFAULT_LANGUAGE;
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       const rawHap = window.localStorage.getItem(HAPTICS_LEGACY_KEY);
       if (rawHap === '0') legacyHaptics = false;
+      const rawLang = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      storedLang = normalizeLanguage(rawLang, DEFAULT_LANGUAGE);
     } catch {
       // Ignore storage errors
     }
@@ -560,6 +590,7 @@ export function loadGameSettings(): GameSettings {
 
   const fallback: GameSettings = {
     ...DEFAULT_GAME_SETTINGS,
+    language: storedLang,
     cameraZoom: legacyZoom,
     hapticsEnabled: legacyHaptics,
   };
@@ -572,6 +603,7 @@ export function loadGameSettings(): GameSettings {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
+      language: normalizeLanguage(parsed.language, fallback.language),
       masterVolume: clampUnit(parsed.masterVolume, fallback.masterVolume),
       sfxVolume: clampUnit(parsed.sfxVolume, fallback.sfxVolume),
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : fallback.muted,
@@ -591,6 +623,7 @@ export function saveGameSettings(settings: GameSettings): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, settings.language);
     window.localStorage.setItem(CAMERA_ZOOM_STORAGE_KEY, String(settings.cameraZoom));
     window.localStorage.setItem(HAPTICS_LEGACY_KEY, settings.hapticsEnabled ? '1' : '0');
   } catch {

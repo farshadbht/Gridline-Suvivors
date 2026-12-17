@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Plus } from 'lucide-react';
+import { ELITE_ARCHETYPES, THREAT_MODIFIERS } from '../config/threats';
 import {
   EVOLUTION_BY_PASSIVE,
   EVOLUTION_BY_WEAPON,
@@ -10,23 +11,38 @@ import {
   UPGRADE_POOL,
   WeaponUpgradeId,
 } from '../config/weapons';
+import {
+  DEFAULT_LANGUAGE,
+  formatLoc,
+  getTranslations,
+  LanguageCode,
+} from '../i18n/translations';
+import { EliteIcon, ThreatIcon } from './ThreatBadgeIcon';
 import { UpgradeIcon } from './UpgradeIcon';
 
-type CodexTab = 'all' | 'evolutions' | 'weapons' | 'passives';
+type CodexTab = 'all' | 'evolutions' | 'weapons' | 'passives' | 'threats';
 
 interface ArsenalCodexModalProps {
+  language?: LanguageCode;
   onClose: () => void;
 }
 
 const WEAPONS = UPGRADE_POOL.filter((item) => item.category === 'Weapon');
 const PASSIVES = UPGRADE_POOL.filter((item) => item.category === 'Passive');
 
-export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
+export function ArsenalCodexModal({
+  language = DEFAULT_LANGUAGE,
+  onClose,
+}: ArsenalCodexModalProps) {
   const [tab, setTab] = useState<CodexTab>('all');
+  const tr = getTranslations(language);
+  const cTr = tr.codex;
+  const isRtl = language === 'fa';
 
   const showEvolutions = tab === 'all' || tab === 'evolutions';
   const showWeapons = tab === 'all' || tab === 'weapons';
   const showPassives = tab === 'all' || tab === 'passives';
+  const showThreats = tab === 'all' || tab === 'threats';
 
   return (
     <div
@@ -46,11 +62,9 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                 className="text-base sm:text-lg font-bold text-slate-50 leading-tight"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Arsenal Codex
+                {cTr.title}
               </h2>
-              <p className="text-[10px] sm:text-[11px] text-slate-400">
-                Weapons, passives & evolutions · Max weapon at Lv {MAX_UPGRADE_RANK} + paired passive
-              </p>
+              <p className="text-[10px] sm:text-[11px] text-slate-400">{cTr.subtitle}</p>
             </div>
           </div>
 
@@ -59,22 +73,26 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
             onClick={onClose}
             className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
           >
-            Done
+            {tr.common.close}
           </button>
         </div>
 
         {/* Segmented Filter Tabs */}
         <div
-          className="mt-2 inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-950 border border-slate-800"
+          className="mt-2 inline-flex flex-wrap items-center gap-0.5 p-0.5 rounded-lg bg-slate-950 border border-slate-800"
           role="tablist"
-          aria-label="Arsenal categories"
+          aria-label={cTr.title}
         >
           {(
             [
-              { id: 'all', label: 'All Gear' },
-              { id: 'evolutions', label: `Evolutions (${EVOLUTION_POOL.length})` },
-              { id: 'weapons', label: `Weapons (${WEAPONS.length})` },
-              { id: 'passives', label: `Passives (${PASSIVES.length})` },
+              { id: 'all', label: language === 'fa' ? 'همه موارد' : 'All Gear' },
+              { id: 'evolutions', label: `${cTr.tabEvolutions} (${EVOLUTION_POOL.length})` },
+              { id: 'weapons', label: `${cTr.tabWeapons} (${WEAPONS.length})` },
+              { id: 'passives', label: `${cTr.tabPassives} (${PASSIVES.length})` },
+              {
+                id: 'threats',
+                label: `${cTr.tabThreats} (${THREAT_MODIFIERS.length + ELITE_ARCHETYPES.length})`,
+              },
             ] as const
           ).map((item) => {
             const active = tab === item.id;
@@ -105,17 +123,18 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                 className="text-xs sm:text-sm font-bold text-amber-300"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Evolution Recipes
+                {cTr.tabEvolutions}
               </h3>
               <span className="text-[10px] font-mono tabular-nums text-slate-400">
-                Weapon Lv {MAX_UPGRADE_RANK} + Passive Lv 1+
+                {cTr.maxRankReq}
               </span>
             </div>
 
             <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[740px]:grid-cols-3 gap-2">
               {EVOLUTION_POOL.map((evo) => {
-                const weapon = UPGRADE_BY_ID[evo.weaponKey];
-                const passive = UPGRADE_BY_ID[evo.passiveKey];
+                const evoLoc = tr.upgrades[evo.id];
+                const weaponLoc = tr.upgrades[evo.weaponKey];
+                const passiveLoc = tr.upgrades[evo.passiveKey];
                 return (
                   <div
                     key={evo.id}
@@ -127,11 +146,21 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                           <UpgradeIcon id={evo.weaponKey} className="w-5 h-5 shrink-0" />
                           <Plus className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
                           <UpgradeIcon id={evo.passiveKey} className="w-5 h-5 shrink-0" />
-                          <ArrowRight className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                          {isRtl ? (
+                            <ArrowLeft
+                              className="w-3 h-3 text-amber-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <ArrowRight
+                              className="w-3 h-3 text-amber-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
                           <UpgradeIcon id={evo.id} className="w-6 h-6 shrink-0" />
                         </div>
                         <span className="font-mono text-[9px] font-bold tracking-wider text-amber-300 whitespace-nowrap">
-                          EVOLVED
+                          {tr.records.evolvedTag}
                         </span>
                       </div>
 
@@ -139,19 +168,24 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                         className="mt-1.5 text-xs font-bold text-amber-100 leading-tight"
                         style={{ fontFamily: 'var(--font-display)' }}
                       >
-                        {evo.title}
+                        {evoLoc?.title ?? evo.title}
                       </div>
 
                       <div className="mt-0.5 text-[10px] text-slate-400 leading-tight">
-                        <span>{weapon.title} (Lv 5)</span>
+                        <span>
+                          {weaponLoc?.title ?? UPGRADE_BY_ID[evo.weaponKey].title} ({tr.common.lv}{' '}
+                          {MAX_UPGRADE_RANK})
+                        </span>
                         <span className="mx-1 text-slate-600" aria-hidden="true">
                           +
                         </span>
-                        <span>{passive.title}</span>
+                        <span>{passiveLoc?.title ?? UPGRADE_BY_ID[evo.passiveKey].title}</span>
                       </div>
                     </div>
 
-                    <p className="mt-1.5 text-[11px] text-slate-300 leading-snug">{evo.effect}</p>
+                    <p className="mt-1.5 text-[11px] text-slate-300 leading-snug">
+                      {evoLoc?.newEffect ?? evo.effect}
+                    </p>
                   </div>
                 );
               })}
@@ -166,13 +200,16 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
               className="text-xs sm:text-sm font-bold text-slate-100 mb-1.5"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              Weapons
+              {cTr.tabWeapons}
             </h3>
 
             <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[740px]:grid-cols-3 gap-2">
               {WEAPONS.map((weapon) => {
                 const evo = EVOLUTION_BY_WEAPON[weapon.id as WeaponUpgradeId];
                 const partner = evo ? UPGRADE_BY_ID[evo.passiveKey] : null;
+                const wLoc = tr.upgrades[weapon.id];
+                const pLoc = partner ? tr.upgrades[partner.id] : null;
+                const eLoc = evo ? tr.upgrades[evo.id] : null;
                 return (
                   <div
                     key={weapon.id}
@@ -186,20 +223,21 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                             className="text-xs sm:text-sm font-bold text-slate-50 leading-tight"
                             style={{ fontFamily: 'var(--font-display)' }}
                           >
-                            {weapon.title}
+                            {wLoc?.title ?? weapon.title}
                           </div>
                           <span
                             className="font-mono text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0"
                             style={{ color: weapon.accentColor }}
                           >
-                            Max Lv {MAX_UPGRADE_RANK}
+                            {tr.common.max} {tr.common.lv} {MAX_UPGRADE_RANK}
                           </span>
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
-                          {weapon.newEffect}
+                          {wLoc?.newEffect ?? weapon.newEffect}
                         </p>
                         <p className="mt-0.5 text-[10px] text-slate-400 leading-snug">
-                          Rank up: {weapon.rankEffect}
+                          {language === 'fa' ? 'ارتقا:' : 'Rank up:'}{' '}
+                          {wLoc?.rankEffect ?? weapon.rankEffect}
                         </p>
                       </div>
                     </div>
@@ -208,12 +246,14 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                       <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center gap-1 text-[10px] text-slate-400">
                         <UpgradeIcon id={partner.id} className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">
-                          + <strong className="text-slate-200">{partner.title}</strong>
+                          + <strong className="text-slate-200">{pLoc?.title ?? partner.title}</strong>
                         </span>
                         <span className="text-slate-600 shrink-0" aria-hidden="true">
-                          →
+                          {isRtl ? '←' : '→'}
                         </span>
-                        <span className="text-amber-300 font-semibold truncate">{evo.title}</span>
+                        <span className="text-amber-300 font-semibold truncate">
+                          {eLoc?.title ?? evo.title}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -230,13 +270,15 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
               className="text-xs sm:text-sm font-bold text-slate-100 mb-1.5"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              Passives
+              {cTr.tabPassives}
             </h3>
 
             <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[740px]:grid-cols-3 gap-2">
               {PASSIVES.map((passive) => {
                 const evo = EVOLUTION_BY_PASSIVE[passive.id as PassiveUpgradeId];
                 const partner = evo ? UPGRADE_BY_ID[evo.weaponKey] : null;
+                const pLoc = tr.upgrades[passive.id];
+                const wLoc = partner ? tr.upgrades[partner.id] : null;
                 return (
                   <div
                     key={passive.id}
@@ -250,17 +292,17 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                             className="text-xs font-bold text-slate-50 leading-tight"
                             style={{ fontFamily: 'var(--font-display)' }}
                           >
-                            {passive.title}
+                            {pLoc?.title ?? passive.title}
                           </div>
                           <span
                             className="font-mono text-[10px] font-semibold tabular-nums whitespace-nowrap shrink-0"
                             style={{ color: passive.accentColor }}
                           >
-                            Lv {MAX_UPGRADE_RANK}
+                            {tr.common.lv} {MAX_UPGRADE_RANK}
                           </span>
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
-                          {passive.newEffect}
+                          {pLoc?.newEffect ?? passive.newEffect}
                         </p>
                       </div>
                     </div>
@@ -269,10 +311,82 @@ export function ArsenalCodexModal({ onClose }: ArsenalCodexModalProps) {
                       <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center gap-1 text-[10px] text-slate-400">
                         <UpgradeIcon id={partner.id} className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">
-                          Evolves <strong className="text-slate-200">{partner.title}</strong>
+                          {cTr.evolvesInto}{' '}
+                          <strong className="text-slate-200">{wLoc?.title ?? partner.title}</strong>
                         </span>
                       </div>
                     )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Threats & Elites */}
+        {showThreats && (
+          <div className="mt-2.5">
+            <h3
+              className="text-xs sm:text-sm font-bold text-rose-300 mb-1.5"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              {cTr.tabThreats}
+            </h3>
+
+            <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[740px]:grid-cols-3 gap-2">
+              {THREAT_MODIFIERS.map((mod) => {
+                const mLoc = tr.threats[mod.id];
+                return (
+                  <div
+                    key={mod.id}
+                    className="rounded-lg bg-slate-950/75 border border-slate-800 p-2 flex items-start gap-2"
+                  >
+                    <span
+                      className="w-7 h-7 rounded-md flex items-center justify-center border border-slate-950 text-slate-950 shrink-0"
+                      style={{ backgroundColor: mod.accentColor }}
+                    >
+                      <ThreatIcon id={mod.id} className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="text-xs font-bold text-slate-50 leading-tight">
+                          {mLoc?.name ?? mod.name}
+                        </div>
+                        <span className="font-mono text-[10px] font-bold text-amber-300 whitespace-nowrap">
+                          {formatLoc(cTr.medalBonus, mod.medalBonusPct)}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400">{cTr.activeThreatMod}</div>
+                      <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
+                        {mLoc?.effectSummary ?? mod.effectSummary}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {ELITE_ARCHETYPES.map((elite) => {
+                const eLoc = tr.elites[elite.id];
+                return (
+                  <div
+                    key={elite.id}
+                    className="rounded-lg bg-slate-950/75 border border-slate-800 p-2 flex items-start gap-2"
+                  >
+                    <span className="w-7 h-7 rounded-md flex items-center justify-center bg-slate-900 border border-slate-700 shrink-0">
+                      <EliteIcon id={elite.id} className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="text-xs font-bold leading-tight"
+                        style={{ color: elite.accentColor }}
+                      >
+                        {eLoc?.name ?? elite.name}
+                      </div>
+                      <div className="text-[10px] text-slate-400">{cTr.fieldElite}</div>
+                      <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
+                        {eLoc?.roleSummary ?? elite.roleSummary}
+                      </p>
+                    </div>
                   </div>
                 );
               })}

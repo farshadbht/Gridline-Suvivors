@@ -3,6 +3,12 @@ import { GAME_MODES, GameModeId } from '../config/modes';
 import { THEMES, ThemeId } from '../config/themes';
 import { EVOLUTION_POOL, UPGRADE_POOL } from '../config/weapons';
 import {
+  DEFAULT_LANGUAGE,
+  getLocalizedUpgradeNameByEnglishTitle,
+  getTranslations,
+  LanguageCode,
+} from '../i18n/translations';
+import {
   EvolutionsState,
   TACTICAL_DOCTRINE_MAP,
   TacticalDoctrineId,
@@ -234,18 +240,41 @@ export function formatShareResultText(params: {
   highestWeaponName: string;
   highestWeaponLevel: number;
   highestWeaponEvolved: boolean;
+  language?: LanguageCode;
 }): string {
-  const charName = CHARACTERS[params.characterId].name;
-  const themeName = THEMES[params.themeId].name;
-  const modeLabel = GAME_MODES[params.modeId].label;
-  const doctrineName =
+  const lang = params.language ?? DEFAULT_LANGUAGE;
+  const tr = getTranslations(lang);
+  const charName = tr.characters[params.characterId]?.name ?? CHARACTERS[params.characterId].name;
+  const themeName = tr.themes[params.themeId]?.name ?? THEMES[params.themeId].name;
+  const modeLabel = tr.modes[params.modeId]?.label ?? GAME_MODES[params.modeId].label;
+  const localizedWeapon = getLocalizedUpgradeNameByEnglishTitle(params.highestWeaponName, lang);
+  const doctrineShort =
     params.doctrineId && params.doctrineId !== 'standard'
-      ? ` · Doctrine: ${TACTICAL_DOCTRINE_MAP[params.doctrineId].shortLabel}`
+      ? tr.doctrines[params.doctrineId]?.shortLabel ??
+        TACTICAL_DOCTRINE_MAP[params.doctrineId].shortLabel
       : '';
+
+  if (lang === 'fa') {
+    const doctrinePart = doctrineShort ? ` · دکترین: ${doctrineShort}` : '';
+    const outcome = params.victory ? tr.endScreen.victoryTitle : tr.endScreen.defeatTitle;
+    const weaponTag = params.highestWeaponEvolved
+      ? `${localizedWeapon} (${tr.records.evolvedTag})`
+      : `${localizedWeapon} (${tr.common.lv} ${params.highestWeaponLevel})`;
+    return [
+      `${tr.common.gameTitleFull} — ${outcome}`,
+      `حالت: ${modeLabel} · سرباز: ${charName}${doctrinePart}`,
+      `مدت بقا: ${formatRunDuration(params.timeSurvivedSec)} | حذف‌شده: ${params.kills}`,
+      `برترین سلاح: ${weaponTag}`,
+      `منطقه نبرد: ${themeName}`,
+      `می‌تونی رکوردم رو بزنی؟`,
+    ].join('\n');
+  }
+
+  const doctrineName = doctrineShort ? ` · Doctrine: ${doctrineShort}` : '';
   const outcome = params.victory ? 'SECTOR CLEARED!' : 'OPERATIVE DOWN';
   const weaponTag = params.highestWeaponEvolved
-    ? `${params.highestWeaponName} (Evolved)`
-    : `${params.highestWeaponName} (Lv ${params.highestWeaponLevel})`;
+    ? `${localizedWeapon} (Evolved)`
+    : `${localizedWeapon} (Lv ${params.highestWeaponLevel})`;
 
   return [
     `GRIDLINE SURVIVOR — ${outcome}`,

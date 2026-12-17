@@ -1,13 +1,21 @@
 import { Trophy } from 'lucide-react';
 import { MilestoneConfig } from '../config/milestones';
+import { DEFAULT_LANGUAGE, getTranslations, LanguageCode } from '../i18n/translations';
 
 interface AchievementBannerProps {
   milestone: MilestoneConfig | null;
   visible: boolean;
+  language?: LanguageCode;
 }
 
-export function AchievementBanner({ milestone, visible }: AchievementBannerProps) {
+export function AchievementBanner({
+  milestone,
+  visible,
+  language = DEFAULT_LANGUAGE,
+}: AchievementBannerProps) {
   if (!milestone) return null;
+  const tr = getTranslations(language);
+  const mLoc = tr.milestones[milestone.id];
 
   return (
     <div
@@ -23,20 +31,20 @@ export function AchievementBanner({ milestone, visible }: AchievementBannerProps
         </div>
         <div className="min-w-0">
           <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300 leading-none">
-            Milestone Unlocked
+            {tr.banner.unlockedTitle}
           </div>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs sm:text-sm leading-tight">
             <span
               className="font-bold text-slate-50"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              {milestone.title}
+              {mLoc?.title ?? milestone.title}
             </span>
             <span className="text-slate-600" aria-hidden="true">
               ·
             </span>
             <span className="text-[11px] sm:text-xs font-semibold text-emerald-300">
-              {milestone.reward.label}
+              {mLoc?.rewardLabel ?? milestone.reward.label}
             </span>
           </div>
         </div>

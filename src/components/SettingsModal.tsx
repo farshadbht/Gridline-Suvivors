@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Check,
   Gauge,
+  Globe,
   SlidersHorizontal,
   Smartphone,
   Trash2,
@@ -16,6 +17,7 @@ import {
   PerformanceMode,
 } from '../game/meta';
 import { CameraZoomLevel } from '../game/types';
+import { getTranslations, LanguageCode } from '../i18n/translations';
 
 interface SettingsModalProps {
   settings: GameSettings;
@@ -24,28 +26,6 @@ interface SettingsModalProps {
   onResetSaveData: () => void;
   onClose: () => void;
 }
-
-const PERFORMANCE_OPTIONS: Array<{
-  id: PerformanceMode;
-  label: string;
-  detail: string;
-}> = [
-  {
-    id: 'auto',
-    label: 'Auto (<45 FPS)',
-    detail: 'Dynamically throttles extra sparks & smoke below 45 FPS',
-  },
-  {
-    id: 'quality',
-    label: 'High FX',
-    detail: 'Always render full particles, damage numbers & smoke trails',
-  },
-  {
-    id: 'saver',
-    label: 'Battery Saver',
-    detail: 'Keep reduced FX active for maximum framerate & battery life',
-  },
-];
 
 export function SettingsModal({
   settings,
@@ -57,14 +37,55 @@ export function SettingsModal({
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetDone, setResetDone] = useState(false);
 
+  const lang = settings.language;
+  const tr = getTranslations(lang);
+  const s = tr.settings;
+  const pctSign = lang === 'fa' ? '٪' : '%';
+  const zoomMult = lang === 'fa' ? '×' : 'x';
+
+  const perfOptions: Array<{
+    id: PerformanceMode;
+    shortLabel: string;
+    label: string;
+    detail: string;
+  }> = [
+    {
+      id: 'auto',
+      shortLabel: s.perfAuto,
+      label: lang === 'fa' ? `${s.perfAuto} (<۴۵ FPS)` : 'Auto (<45 FPS)',
+      detail:
+        lang === 'fa'
+          ? 'کاهش خودکار ذرات و دود هنگام افت نرخ فریم زیر ۴۵ روی موبایل'
+          : 'Dynamically throttles extra sparks & smoke below 45 FPS',
+    },
+    {
+      id: 'quality',
+      shortLabel: s.perfQuality,
+      label: s.perfQuality,
+      detail:
+        lang === 'fa'
+          ? 'نمایش کامل تمام ذرات، اعداد آسیب و رد دود'
+          : 'Always render full particles, damage numbers & smoke trails',
+    },
+    {
+      id: 'saver',
+      shortLabel: s.perfSaver,
+      label: s.perfSaver,
+      detail:
+        lang === 'fa'
+          ? 'افکت‌های سبک‌تر برای بیشترین نرمی ۶۰ فریم و مصرف باتری کمتر'
+          : 'Keep reduced FX active for maximum framerate & battery life',
+    },
+  ];
+
+  const activePerf = perfOptions.find((opt) => opt.id === settings.performanceMode);
+
   const handleConfirmReset = () => {
     if (inActiveRun) return;
     onResetSaveData();
     setConfirmReset(false);
     setResetDone(true);
   };
-
-  const activePerf = PERFORMANCE_OPTIONS.find((opt) => opt.id === settings.performanceMode);
 
   return (
     <div
@@ -84,11 +105,9 @@ export function SettingsModal({
                 className="text-lg sm:text-xl font-bold text-slate-50 leading-tight"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Settings
+                {s.title}
               </h2>
-              <p className="text-[11px] text-slate-400">
-                Audio, tactile feedback, camera framing & performance preferences
-              </p>
+              <p className="text-[11px] text-slate-400">{s.subtitle}</p>
             </div>
           </div>
 
@@ -97,8 +116,55 @@ export function SettingsModal({
             onClick={onClose}
             className="min-h-[40px] px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs sm:text-sm border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
           >
-            Done
+            {tr.common.close}
           </button>
+        </div>
+
+        {/* Language Toggle Card */}
+        <div className="mt-2.5 rounded-xl bg-slate-950/80 border border-sky-500/40 p-2.5 sm:p-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <Globe className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <h3
+                className="text-xs font-bold text-slate-100"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                {s.languageTitle}
+              </h3>
+              <p className="text-[10px] text-slate-400 leading-snug">{s.languageDesc}</p>
+            </div>
+          </div>
+
+          <div
+            className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-slate-800 shrink-0"
+            role="radiogroup"
+            aria-label={s.languageTitle}
+          >
+            {(
+              [
+                { code: 'fa' as LanguageCode, label: s.languageFa },
+                { code: 'en' as LanguageCode, label: s.languageEn },
+              ] as const
+            ).map((opt) => {
+              const active = settings.language === opt.code;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onUpdateSettings({ language: opt.code })}
+                  className={`min-h-[34px] px-3 py-1 rounded-md text-xs font-bold transition-colors duration-150 whitespace-nowrap ${
+                    active
+                      ? 'bg-sky-400 text-slate-950 shadow-sm'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -109,7 +175,7 @@ export function SettingsModal({
                 className="text-xs font-bold uppercase tracking-wider text-slate-200"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Audio & Feedback
+                {lang === 'fa' ? 'صدا و بازخورد' : 'Audio & Feedback'}
               </h3>
               <button
                 type="button"
@@ -126,20 +192,31 @@ export function SettingsModal({
                 ) : (
                   <Volume2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
                 )}
-                <span>{settings.muted ? 'Muted' : 'Audio On'}</span>
+                <span>
+                  {settings.muted
+                    ? lang === 'fa'
+                      ? 'بی‌صدا'
+                      : 'Muted'
+                    : lang === 'fa'
+                      ? 'صدا روشن'
+                      : 'Audio On'}
+                </span>
               </button>
             </div>
 
             {/* Master Volume */}
             <label className="flex flex-col gap-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-300">Master Volume</span>
-                <span className="font-mono font-bold tabular-nums text-sky-300">
-                  {settings.muted ? '0%' : `${Math.round(settings.masterVolume * 100)}%`}
+                <span className="font-medium text-slate-300">{s.masterVolume}</span>
+                <span className="font-mono font-bold tabular-nums text-sky-300" dir="ltr">
+                  {settings.muted
+                    ? `0${pctSign}`
+                    : `${Math.round(settings.masterVolume * 100)}${pctSign}`}
                 </span>
               </div>
               <input
                 type="range"
+                dir="ltr"
                 min={0}
                 max={100}
                 step={5}
@@ -148,7 +225,7 @@ export function SettingsModal({
                 onChange={(e) =>
                   onUpdateSettings({ masterVolume: Number(e.target.value) / 100 })
                 }
-                aria-label="Master Volume"
+                aria-label={s.masterVolume}
                 className="w-full h-2 accent-sky-400 cursor-pointer disabled:opacity-45"
               />
             </label>
@@ -156,20 +233,23 @@ export function SettingsModal({
             {/* SFX Volume */}
             <label className="flex flex-col gap-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-300">SFX Volume</span>
-                <span className="font-mono font-bold tabular-nums text-sky-300">
-                  {settings.muted ? '0%' : `${Math.round(settings.sfxVolume * 100)}%`}
+                <span className="font-medium text-slate-300">{s.sfxVolume}</span>
+                <span className="font-mono font-bold tabular-nums text-sky-300" dir="ltr">
+                  {settings.muted
+                    ? `0${pctSign}`
+                    : `${Math.round(settings.sfxVolume * 100)}${pctSign}`}
                 </span>
               </div>
               <input
                 type="range"
+                dir="ltr"
                 min={0}
                 max={100}
                 step={5}
                 value={Math.round(settings.sfxVolume * 100)}
                 disabled={settings.muted}
                 onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) / 100 })}
-                aria-label="SFX Volume"
+                aria-label={s.sfxVolume}
                 className="w-full h-2 accent-sky-400 cursor-pointer disabled:opacity-45"
               />
             </label>
@@ -184,10 +264,8 @@ export function SettingsModal({
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-200">Haptic Vibration</div>
-                  <div className="text-[10px] text-slate-400 truncate">
-                    Tactile pulses on hits, ultimates & crates
-                  </div>
+                  <div className="text-xs font-semibold text-slate-200">{s.haptics}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{s.hapticsDesc}</div>
                 </div>
               </div>
 
@@ -201,7 +279,7 @@ export function SettingsModal({
                     : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {settings.hapticsEnabled ? 'On' : 'Off'}
+                {settings.hapticsEnabled ? tr.common.on : tr.common.off}
               </button>
             </div>
           </div>
@@ -217,15 +295,20 @@ export function SettingsModal({
                     className="text-xs font-bold uppercase tracking-wider text-slate-200"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    Camera Zoom
+                    {s.cameraZoom}
                   </h3>
                 </div>
                 <span className="font-mono text-[11px] font-bold tabular-nums text-sky-400">
-                  {settings.cameraZoom}x · {getCameraZoomLabel(settings.cameraZoom)}
+                  {settings.cameraZoom}
+                  {zoomMult} · {getCameraZoomLabel(settings.cameraZoom, lang)}
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Camera Zoom">
+              <div
+                className="grid grid-cols-3 gap-1.5"
+                role="radiogroup"
+                aria-label={s.cameraZoom}
+              >
                 {CAMERA_ZOOM_LEVELS.map((z: CameraZoomLevel) => {
                   const active = settings.cameraZoom === z;
                   return (
@@ -241,11 +324,13 @@ export function SettingsModal({
                           : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600'
                       }`}
                     >
-                      {z}x {getCameraZoomLabel(z)}
+                      {z}
+                      {zoomMult} {getCameraZoomLabel(z, lang)}
                     </button>
                   );
                 })}
               </div>
+              <p className="mt-1 text-[10px] text-slate-400 leading-snug">{s.cameraZoomDesc}</p>
             </div>
 
             {/* Performance / FPS Governor */}
@@ -257,7 +342,7 @@ export function SettingsModal({
                     className="text-xs font-bold uppercase tracking-wider text-slate-200"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    FPS Governor
+                    {s.performanceGovernor}
                   </h3>
                 </div>
                 <span className="font-mono text-[10px] font-bold text-amber-300">
@@ -268,9 +353,9 @@ export function SettingsModal({
               <div
                 className="grid grid-cols-3 gap-1.5"
                 role="radiogroup"
-                aria-label="FPS Governor Mode"
+                aria-label={s.performanceGovernor}
               >
-                {PERFORMANCE_OPTIONS.map((opt) => {
+                {perfOptions.map((opt) => {
                   const active = settings.performanceMode === opt.id;
                   return (
                     <button
@@ -285,7 +370,7 @@ export function SettingsModal({
                           : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600'
                       }`}
                     >
-                      {opt.id === 'auto' ? 'Auto' : opt.id === 'quality' ? 'High FX' : 'Saver'}
+                      {opt.shortLabel}
                     </button>
                   );
                 })}
@@ -306,21 +391,25 @@ export function SettingsModal({
                 className="text-xs font-bold uppercase tracking-wider text-slate-200"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Save Data
+                {s.saveManagement}
               </h3>
               <p className="text-[11px] text-slate-400">
                 {inActiveRun
-                  ? 'Return to the Main Hub before erasing progression data.'
+                  ? lang === 'fa'
+                    ? 'برای پاک‌سازی ذخیره ابتدا به مرکز فرماندهی برگردید.'
+                    : 'Return to the Main Hub before erasing progression data.'
                   : resetDone
-                    ? 'Progression save data cleared. Audio & display settings kept.'
-                    : 'Clear Medals, Armory ranks, Battle Records, and Unlocks.'}
+                    ? lang === 'fa'
+                      ? 'اطلاعات پیشرفت پاک شد. تنظیمات صدا و زبان حفظ گردید.'
+                      : 'Progression save data cleared. Audio, display & language settings kept.'
+                    : s.resetConfirmDesc}
               </p>
             </div>
 
             {resetDone ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-950/80 border border-emerald-500/60 text-emerald-300 text-xs font-semibold whitespace-nowrap">
                 <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Save Reset Complete</span>
+                <span>{lang === 'fa' ? 'بازنشانی انجام شد' : 'Save Reset Complete'}</span>
               </span>
             ) : !confirmReset ? (
               <button
@@ -334,7 +423,7 @@ export function SettingsModal({
                 }`}
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Reset Save Data</span>
+                <span>{s.resetProgress}</span>
               </button>
             ) : (
               <div className="flex items-center gap-2 shrink-0">
@@ -343,14 +432,14 @@ export function SettingsModal({
                   onClick={() => setConfirmReset(false)}
                   className="min-h-[40px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-600 whitespace-nowrap"
                 >
-                  Cancel
+                  {s.cancel}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmReset}
                   className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-bold border border-slate-950 whitespace-nowrap"
                 >
-                  Confirm Reset
+                  {s.confirmReset}
                 </button>
               </div>
             )}
@@ -359,12 +448,13 @@ export function SettingsModal({
 
         {!inActiveRun && (
           <footer className="mt-2.5 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-slate-400">
-            <span className="font-mono uppercase tracking-wider text-slate-500">Credits</span>
+            <span className="font-mono uppercase tracking-wider text-slate-500">
+              {s.creditsHeading}
+            </span>
             <span>
-              Created by{' '}
-              <strong className="font-semibold text-slate-200">
-                Mohammad Eskandari &amp; Farshad Beigi
-              </strong>
+              <strong className="font-semibold text-slate-200">{tr.common.createdByLine}</strong>
+              <span className="mx-1.5 text-slate-600">·</span>
+              <span>{s.creditsSub}</span>
             </span>
           </footer>
         )}

@@ -136,7 +136,7 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
   }
 
   if (id === 'nuclear_scientist') {
-    // The Nuclear Scientist
+    // Prof. Sparkplug
     return (
       <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
         {/* Oversized lab coat */}
@@ -183,10 +183,10 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
   }
 
   if (id === 'admiral') {
-    // The Admiral: Oversized captain's hat, rubber ducky sidekick, and giant binoculars
+    // Commodore Tubboat: Oversized captain's hat, rubber ducky sidekick, and giant binoculars
     return (
       <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-        {/* Navy admiral coat */}
+        {/* Navy commodore coat */}
         <path
           d="M14 58 L19 34 L45 34 L50 58 Z"
           fill="#1E3A8A"
@@ -237,7 +237,7 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
   }
 
   if (id === 'artillery_ace') {
-    // The Ordnance Ace: Blast helmet, bright orange safety earmuffs, brass rangefinder goggles & flak vest
+    // Capt. Triggerfinger: Blast helmet, bright orange safety earmuffs, brass rangefinder goggles & flak vest
     return (
       <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
         {/* Blast-orange flak torso */}
@@ -292,7 +292,7 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
   }
 
   if (id === 'cyber_commando') {
-    // The Cyber Vanguard: Sleek dark-violet tactical visor helmet, shoulder antenna & glowing cyan core
+    // Lt. Glitchbyte: Sleek dark-violet tactical visor helmet, shoulder antenna & glowing cyan core
     return (
       <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
         {/* Shoulder antenna */}
@@ -339,7 +339,7 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
   }
 
   if (id === 'ballistics_engineer') {
-    // The Ballistics Engineer: Cyan magnetic coil visor, rangefinder helmet & compact rail-carbine
+    // Eng. Ricochet: Cyan magnetic coil visor, rangefinder helmet & compact rail-carbine
     return (
       <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
         {/* Tech jacket torso */}
@@ -393,7 +393,7 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
   }
 
   if (id === 'fortification_officer') {
-    // The Fortification Officer: Emerald pioneer vest, amber safety hard-hat, headset & mini-turret pod
+    // Corp. Sandbag: Emerald pioneer vest, amber safety hard-hat, headset & mini-turret pod
     return (
       <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
         {/* Emerald armored pioneer coat */}
@@ -446,7 +446,7 @@ export function CharacterIcon({ id, className = 'w-12 h-12' }: CharacterIconProp
     );
   }
 
-  // The Logistics Chief: Clipboards, coffee mug, and cargo vest
+  // Quartermaster Crate: Clipboards, coffee mug, and cargo vest
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
       {/* Slate long-sleeve shirt */}

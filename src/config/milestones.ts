@@ -109,7 +109,7 @@ export const MILESTONES: MilestoneConfig[] = [
     reward: {
       type: 'character',
       characterId: 'artillery_ace',
-      label: 'Operative: The Ordnance Ace',
+      label: 'Operative: Capt. Triggerfinger',
     },
   },
   {
@@ -145,7 +145,7 @@ export const MILESTONES: MilestoneConfig[] = [
     reward: {
       type: 'character',
       characterId: 'cyber_commando',
-      label: 'Operative: The Cyber Vanguard',
+      label: 'Operative: Lt. Glitchbyte',
     },
   },
   {

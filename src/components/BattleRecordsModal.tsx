@@ -1,22 +1,31 @@
 import { Trophy } from 'lucide-react';
-import { CHARACTERS } from '../config/characters';
-import { GAME_MODES } from '../config/modes';
-import { THEMES } from '../config/themes';
 import { BattleRecord, formatRunDuration } from '../game/records';
 import { TACTICAL_DOCTRINE_MAP } from '../game/types';
+import { THEMES } from '../config/themes';
+import {
+  DEFAULT_LANGUAGE,
+  getLocalizedUpgradeNameByEnglishTitle,
+  getTranslations,
+  LanguageCode,
+} from '../i18n/translations';
 import { CharacterIcon } from './CharacterIcon';
 
 interface BattleRecordsModalProps {
   records: BattleRecord[];
   endlessBestSec: number;
+  language?: LanguageCode;
   onClose: () => void;
 }
 
 export function BattleRecordsModal({
   records,
   endlessBestSec,
+  language = DEFAULT_LANGUAGE,
   onClose,
 }: BattleRecordsModalProps) {
+  const tr = getTranslations(language);
+  const recTr = tr.records;
+
   return (
     <div
       className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/75"
@@ -34,11 +43,13 @@ export function BattleRecordsModal({
                 className="text-xl sm:text-2xl font-bold text-slate-50 leading-tight"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Battle Records
+                {recTr.title}
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-400">
-                Top 5 personal deployments saved locally
-                {endlessBestSec > 0 ? ` · Endless Best: ${formatRunDuration(endlessBestSec)}` : ''}
+                {recTr.subtitle}
+                {endlessBestSec > 0
+                  ? ` · ${recTr.endlessBest}: ${formatRunDuration(endlessBestSec)}`
+                  : ''}
               </p>
             </div>
           </div>
@@ -48,23 +59,26 @@ export function BattleRecordsModal({
             onClick={onClose}
             className="min-h-[42px] px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
           >
-            Done
+            {tr.common.close}
           </button>
         </div>
 
         {records.length === 0 ? (
           <div className="my-6 rounded-xl bg-slate-950/70 border border-slate-800 p-6 text-center">
-            <p className="text-sm font-semibold text-slate-200">No battle records yet</p>
-            <p className="mt-1 text-xs text-slate-400">
-              Complete a deployment to record your survival time, defeated count, and top gear.
-            </p>
+            <p className="text-sm font-semibold text-slate-200">{recTr.emptyTitle}</p>
+            <p className="mt-1 text-xs text-slate-400">{recTr.emptyDesc}</p>
           </div>
         ) : (
           <ol className="mt-3 flex flex-col gap-2">
             {records.map((rec, index) => {
-              const charCfg = CHARACTERS[rec.characterId];
+              const charName = tr.characters[rec.characterId]?.name ?? rec.characterId;
               const themeCfg = THEMES[rec.themeId];
-              const modeCfg = GAME_MODES[rec.modeId];
+              const themeName = tr.themes[rec.themeId]?.name ?? themeCfg.name;
+              const modeShort = tr.modes[rec.modeId]?.shortLabel ?? rec.modeId;
+              const localizedWeapon = getLocalizedUpgradeNameByEnglishTitle(
+                rec.highestWeaponName,
+                language
+              );
               const rankBadgeClass =
                 index === 0
                   ? 'bg-amber-400 text-slate-950 border-slate-950'
@@ -75,8 +89,8 @@ export function BattleRecordsModal({
                       : 'bg-slate-800 text-slate-300 border-slate-700';
 
               const weaponLabel = rec.highestWeaponEvolved
-                ? `${rec.highestWeaponName} · Evolved`
-                : `${rec.highestWeaponName} · Lv ${rec.highestWeaponLevel}`;
+                ? `${localizedWeapon} · ${recTr.evolvedTag}`
+                : `${localizedWeapon} · ${tr.common.lv} ${rec.highestWeaponLevel}`;
 
               return (
                 <li
@@ -85,6 +99,7 @@ export function BattleRecordsModal({
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
+                      dir="ltr"
                       className={`flex items-center justify-center w-7 h-7 rounded-lg font-mono text-xs font-bold border shrink-0 ${rankBadgeClass}`}
                     >
                       #{index + 1}
@@ -93,29 +108,29 @@ export function BattleRecordsModal({
                     <CharacterIcon id={rec.characterId} className="w-9 h-9 shrink-0" />
 
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span
                           className="text-xs sm:text-sm font-bold text-slate-50 truncate"
                           style={{ fontFamily: 'var(--font-display)' }}
                         >
-                          {charCfg.name}
+                          {charName}
                         </span>
                         <span
                           className={`text-[10px] font-bold uppercase tracking-wide ${
                             rec.victory ? 'text-emerald-400' : 'text-rose-400'
                           }`}
                         >
-                          {rec.victory ? 'Cleared' : 'Down'}
+                          {rec.victory ? recTr.victory : recTr.defeat}
                         </span>
                         <span className="text-[10px] font-mono font-semibold text-slate-400">
-                          {modeCfg.shortLabel}
+                          {modeShort}
                         </span>
                         {rec.doctrineId && rec.doctrineId !== 'standard' && (
                           <span
                             className="text-[10px] font-mono font-bold"
                             style={{ color: TACTICAL_DOCTRINE_MAP[rec.doctrineId].accentColor }}
                           >
-                            · {TACTICAL_DOCTRINE_MAP[rec.doctrineId].shortLabel}
+                            · {tr.doctrines[rec.doctrineId]?.shortLabel}
                           </span>
                         )}
                       </div>
@@ -127,7 +142,7 @@ export function BattleRecordsModal({
                             style={{ backgroundColor: themeCfg.swatchPrimary }}
                             aria-hidden="true"
                           />
-                          <span>{themeCfg.name}</span>
+                          <span>{themeName}</span>
                         </span>
                         <span className="text-slate-600" aria-hidden="true">
                           ·
@@ -145,16 +160,24 @@ export function BattleRecordsModal({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 ml-auto shrink-0 text-right">
+                  <div className="flex items-center gap-4 ms-auto shrink-0 text-end">
                     <div>
-                      <div className="text-[10px] text-slate-400">Time</div>
-                      <div className="font-mono text-xs sm:text-sm font-bold tabular-nums text-slate-100">
+                      <div className="text-[10px] text-slate-400">
+                        {language === 'fa' ? 'زمان' : 'Time'}
+                      </div>
+                      <div
+                        dir="ltr"
+                        className="font-mono text-xs sm:text-sm font-bold tabular-nums text-slate-100"
+                      >
                         {formatRunDuration(rec.timeSurvivedSec)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-slate-400">Defeated</div>
-                      <div className="font-mono text-xs sm:text-sm font-bold tabular-nums text-amber-400">
+                      <div className="text-[10px] text-slate-400">{tr.common.defeated}</div>
+                      <div
+                        dir="ltr"
+                        className="font-mono text-xs sm:text-sm font-bold tabular-nums text-amber-400"
+                      >
                         {rec.kills}
                       </div>
                     </div>

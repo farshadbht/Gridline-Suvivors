@@ -6,7 +6,7 @@
  * 2. Add a new entry to `CHARACTER_CONFIGS` matching `CharacterConfig`:
  *      my_hero: {
  *        id: 'my_hero',
- *        name: 'The Quartermaster',
+ *        name: 'Sgt. Toybox',
  *        weaponName: 'Tactical Mortar Shells',
  *        startingWeapon: 'mortar_shells',
  *        statSummary: '+20% Max HP · +15% Area',
@@ -95,7 +95,7 @@ export interface CharacterConfig {
 export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   supreme_leader: {
     id: 'supreme_leader',
-    name: 'The Supreme Leader',
+    name: 'Generalissimo Plastic',
     weaponName: 'Homing Micro-Missiles',
     startingWeapon: 'homing_missiles',
     statSummary: 'High Max HP · +20% XP Magnet',
@@ -115,7 +115,7 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   },
   field_marshal: {
     id: 'field_marshal',
-    name: 'The Field Marshal',
+    name: 'Sgt. Tinplate',
     weaponName: 'Tactical Mortar Shells',
     startingWeapon: 'mortar_shells',
     statSummary: '+15% Armor · +15% Proj. Speed',
@@ -135,7 +135,7 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   },
   nuclear_scientist: {
     id: 'nuclear_scientist',
-    name: 'The Nuclear Scientist',
+    name: 'Prof. Sparkplug',
     weaponName: 'Orbiting Isotope Orbs',
     startingWeapon: 'isotope_orbs',
     statSummary: '+20% Move Speed · +15% Cooldown',
@@ -155,7 +155,7 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   },
   admiral: {
     id: 'admiral',
-    name: 'The Admiral',
+    name: 'Commodore Tubboat',
     weaponName: 'EMP Shockwave Pulse',
     startingWeapon: 'emp_pulse',
     statSummary: '+25% Area of Effect Radius',
@@ -175,7 +175,7 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   },
   logistics_chief: {
     id: 'logistics_chief',
-    name: 'The Logistics Chief',
+    name: 'Quartermaster Crate',
     weaponName: 'Homing Micro-Missiles',
     startingWeapon: 'homing_missiles',
     statSummary: '+30% XP Gain · +1 Level Choice',
@@ -195,7 +195,7 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   },
   artillery_ace: {
     id: 'artillery_ace',
-    name: 'The Ordnance Ace',
+    name: 'Capt. Triggerfinger',
     weaponName: 'Tactical Mortar Shells',
     startingWeapon: 'mortar_shells',
     statSummary: '+20% Area · +15% Cooldown',
@@ -216,7 +216,7 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   },
   cyber_commando: {
     id: 'cyber_commando',
-    name: 'The Cyber Vanguard',
+    name: 'Lt. Glitchbyte',
     weaponName: 'EMP Shockwave Pulse',
     startingWeapon: 'emp_pulse',
     statSummary: '+15% Speed · +15% Armor · +15% CD',
@@ -237,7 +237,7 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   },
   ballistics_engineer: {
     id: 'ballistics_engineer',
-    name: 'The Ballistics Engineer',
+    name: 'Eng. Ricochet',
     weaponName: 'Ricochet Gauss Slug',
     startingWeapon: 'gauss_slug',
     statSummary: '+1 Pierce/Bounce · +20% Proj. Speed',
@@ -264,7 +264,7 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   },
   fortification_officer: {
     id: 'fortification_officer',
-    name: 'The Fortification Officer',
+    name: 'Corp. Sandbag',
     weaponName: 'Deployable Sentry Turret',
     startingWeapon: 'sentry_turret',
     statSummary: '+25% Turret Uptime · +20% Turret Rate',

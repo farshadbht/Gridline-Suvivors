@@ -1,4 +1,5 @@
 import { ThemeConfig } from '../config/themes';
+import { DEFAULT_LANGUAGE, getTranslations, LanguageCode } from '../i18n/translations';
 import { ObjectPool } from './pools';
 import {
   ActiveMapEvent,
@@ -81,6 +82,7 @@ export interface RenderContext {
   mapEvent: ActiveMapEvent;
   zoneHazard: ZoneHazardState;
   joystick: JoystickState;
+  language?: LanguageCode;
 }
 
 export function renderFrame(rc: RenderContext): void {
@@ -110,6 +112,8 @@ export function renderFrame(rc: RenderContext): void {
     zoneHazard,
     joystick,
   } = rc;
+  const lang: LanguageCode = rc.language ?? DEFAULT_LANGUAGE;
+  const canvasTr = getTranslations(lang).canvas;
 
   const zoom = Math.max(0.4, Math.min(1.5, cameraZoom || 0.65));
   const viewCamX = camX - shakeX;
@@ -474,7 +478,8 @@ export function renderFrame(rc: RenderContext): void {
         sx,
         sy,
         mapEvent.accentColor,
-        `${distMeters}m`
+        lang === 'fa' ? `${distMeters} ${canvasTr.metersSuffix}` : `${distMeters}${canvasTr.metersSuffix}`,
+        lang
       );
     }
   }
@@ -484,7 +489,7 @@ export function renderFrame(rc: RenderContext): void {
     zoneHazard.phase !== 'idle' &&
     (zoneHazard.mechanic === 'desert_gust' || zoneHazard.mechanic === 'naval_swell')
   ) {
-    drawZoneDirectionalCue(ctx, width, height, zoneHazard);
+    drawZoneDirectionalCue(ctx, width, height, zoneHazard, lang);
   }
 
   // 14. Screen-space Floating Virtual Joystick
@@ -1350,7 +1355,8 @@ function drawObjectiveEdgeArrow(
   sx: number,
   sy: number,
   color: string,
-  distanceText: string
+  distanceText: string,
+  lang: LanguageCode = DEFAULT_LANGUAGE
 ): void {
   const cx = width * 0.5;
   const cy = height * 0.5;
@@ -1397,7 +1403,10 @@ function drawObjectiveEdgeArrow(
   const ly = Math.max(76, Math.min(height - 24, iy - Math.sin(angle) * labelDist));
 
   ctx.save();
-  ctx.font = '700 11px "JetBrains Mono", monospace';
+  ctx.font =
+    lang === 'fa'
+      ? '700 11px "Vazirmatn", "Tahoma", "Segoe UI", sans-serif'
+      : '700 11px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const tw = Math.max(30, ctx.measureText(distanceText).width + 10);
@@ -2245,7 +2254,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.arc(gx + 4, gy - 4, 1.8, 0, Math.PI * 2);
     ctx.fill();
   } else if (p.characterId === 'admiral') {
-    // The Admiral: Oversized captain's hat, rubber ducky sidekick, and giant binoculars
+    // Commodore Tubboat: Oversized captain's hat, rubber ducky sidekick, and giant binoculars
     drawBoots(ctx, r, stride);
 
     // Giant binoculars held forward toward aimAngle
@@ -2266,7 +2275,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.fillRect(r * 1.05, 3, 3, 4.5);
     ctx.restore();
 
-    // Navy admiral coat & gold epaulettes
+    // Navy commodore coat & gold epaulettes
     ctx.fillStyle = '#1E3A8A';
     ctx.strokeStyle = OUTLINE_COLOR;
     ctx.lineWidth = 3;
@@ -2342,7 +2351,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.fill();
     ctx.restore();
   } else if (p.characterId === 'artillery_ace') {
-    // The Ordnance Ace: Orange flak vest, dome helmet, brass goggles & mortar rangefinder
+    // Capt. Triggerfinger: Orange flak vest, dome helmet, brass goggles & mortar rangefinder
     drawBoots(ctx, r, stride);
 
     ctx.save();
@@ -2411,7 +2420,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.arc(gx + 5, gy - 2, 2.2, 0, Math.PI * 2);
     ctx.fill();
   } else if (p.characterId === 'cyber_commando') {
-    // The Cyber Vanguard: Indigo armor, violet pauldrons, cyan visor & shoulder antenna
+    // Lt. Glitchbyte: Indigo armor, violet pauldrons, cyan visor & shoulder antenna
     drawBoots(ctx, r, stride);
 
     // Subtle energy pulse emitter forward
@@ -2480,7 +2489,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.fill();
     ctx.stroke();
   } else if (p.characterId === 'ballistics_engineer') {
-    // The Ballistics Engineer: Cyan tech jacket, railgun carbine & dual cyan visor helmet
+    // Eng. Ricochet: Cyan tech jacket, railgun carbine & dual cyan visor helmet
     drawBoots(ctx, r, stride);
 
     // Sleek coil rail-carbine held toward aimAngle
@@ -2549,7 +2558,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.arc(gx + 4, gy - 1.2, 2.2, 0, Math.PI * 2);
     ctx.fill();
   } else if (p.characterId === 'fortification_officer') {
-    // The Fortification Officer: Emerald armored vest, metallic pads, amber hard-hat & turret beacon
+    // Corp. Sandbag: Emerald armored vest, metallic pads, amber hard-hat & turret beacon
     drawBoots(ctx, r, stride);
 
     // Compact turret-deployer transceiver pod held toward aimAngle
@@ -2609,7 +2618,7 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.fill();
     ctx.stroke();
   } else {
-    // The Logistics Chief: Clipboards, steaming coffee mug, and cargo vest
+    // Quartermaster Crate: Clipboards, steaming coffee mug, and cargo vest
     drawBoots(ctx, r, stride);
 
     // Held clipboard toward aimAngle
@@ -3369,26 +3378,28 @@ function drawZoneDirectionalCue(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  zh: ZoneHazardState
+  zh: ZoneHazardState,
+  lang: LanguageCode = DEFAULT_LANGUAGE
 ): void {
   const isWind = zh.mechanic === 'desert_gust';
   const isTelegraph = zh.phase === 'telegraph';
   const angle = Math.atan2(zh.dirY, zh.dirX);
   const accent = isWind ? '#F59E0B' : '#38BDF8';
+  const canvasTr = getTranslations(lang).canvas;
   const label = isWind
     ? isTelegraph
-      ? 'SAND GUST INBOUND'
-      : 'SAND GUST'
+      ? canvasTr.sandGustInbound
+      : canvasTr.sandGustActive
     : isTelegraph
-      ? 'DECK ROLL INBOUND'
-      : 'DECK ROLL';
+      ? canvasTr.deckRollInbound
+      : canvasTr.deckRollActive;
 
   const pulse = isTelegraph
     ? 0.55 + Math.sin((zh.timer / Math.max(0.1, zh.maxTimer)) * Math.PI * 8) * 0.3
     : 0.45 + zh.strength * 0.4;
 
   // Compact top-center indicator badge below HUD timer bar
-  const boxW = 152;
+  const boxW = lang === 'fa' ? 182 : 152;
   const boxH = 22;
   const cx = width * 0.5;
   const cy = Math.min(height * 0.22, 86);
@@ -3416,11 +3427,14 @@ function drawZoneDirectionalCue(
   ctx.fill();
   ctx.restore();
 
-  ctx.font = '700 10px "JetBrains Mono", monospace';
+  ctx.font =
+    lang === 'fa'
+      ? '700 11px "Vazirmatn", "Tahoma", "Segoe UI", sans-serif'
+      : '700 10px "JetBrains Mono", monospace';
   ctx.fillStyle = '#F8FAFC';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, cx + 8, cy + 0.5);
+  ctx.fillText(label, cx + 10, cy + 0.5);
   ctx.restore();
 }
 

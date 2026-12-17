@@ -1,7 +1,9 @@
 import { ArrowUpCircle, Award, Heart, Plane, X } from 'lucide-react';
+import { DEFAULT_LANGUAGE, getTranslations, LanguageCode } from '../i18n/translations';
 
 interface DevTestPanelProps {
   inRun: boolean;
+  language?: LanguageCode;
   onLevelUp: () => void;
   onSpawnBoss: () => void;
   onHealFull: () => void;
@@ -11,16 +13,20 @@ interface DevTestPanelProps {
 
 export function DevTestPanel({
   inRun,
+  language = DEFAULT_LANGUAGE,
   onLevelUp,
   onSpawnBoss,
   onHealFull,
   onAddMedals,
   onClose,
 }: DevTestPanelProps) {
+  const tr = getTranslations(language);
+  const dTr = tr.dev;
+
   return (
     <aside
       role="dialog"
-      aria-label="Dev Test Panel"
+      aria-label={dTr.title}
       className="fixed bottom-8 left-2.5 z-50 w-64 rounded-xl bg-slate-900/95 border-2 border-amber-400/80 p-3 shadow-2xl"
     >
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
@@ -28,12 +34,12 @@ export function DevTestPanel({
           className="text-xs font-bold uppercase tracking-wider text-amber-300"
           style={{ fontFamily: 'var(--font-display)' }}
         >
-          Dev Test Panel
+          {dTr.title}
         </span>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close Dev Test Panel"
+          aria-label={dTr.close}
           className="p-1 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800"
         >
           <X className="w-3.5 h-3.5" />
@@ -52,7 +58,7 @@ export function DevTestPanel({
           }`}
         >
           <ArrowUpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>+1 Level</span>
+          <span>{dTr.grantLevel}</span>
         </button>
 
         <button
@@ -66,7 +72,7 @@ export function DevTestPanel({
           }`}
         >
           <Plane className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Spawn Boss</span>
+          <span>{dTr.forceBoss}</span>
         </button>
 
         <button
@@ -80,7 +86,7 @@ export function DevTestPanel({
           }`}
         >
           <Heart className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Heal Full</span>
+          <span>{language === 'fa' ? 'شفای کامل' : 'Heal Full'}</span>
         </button>
 
         <button
@@ -89,14 +95,12 @@ export function DevTestPanel({
           className="min-h-[38px] flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-400/70 active:scale-95 transition-all duration-150 whitespace-nowrap"
         >
           <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>+500 Medals</span>
+          <span>{dTr.addMedals}</span>
         </button>
       </div>
 
       {!inRun && (
-        <p className="mt-2 text-[10px] text-slate-400 leading-tight">
-          Start a run to enable +1 Level, Spawn Boss, and Heal Full.
-        </p>
+        <p className="mt-2 text-[10px] text-slate-400 leading-tight">{dTr.statusReady}</p>
       )}
     </aside>
   );

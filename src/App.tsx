@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
   Ban,
   BookOpen,
@@ -108,6 +109,12 @@ import {
   TacticalDoctrineId,
   UpgradeOption,
 } from './game/types';
+import {
+  formatLoc,
+  getLocalizedEventText,
+  getLocalizedUpgradeOption,
+  getTranslations,
+} from './i18n/translations';
 
 type TitleStage = 'attract' | 'hub' | 'setup';
 
@@ -388,6 +395,7 @@ export default function App() {
     soundEngine.setHapticsEnabled(initialSettings.hapticsEnabled);
     engine.setCameraZoom(initialSettings.cameraZoom);
     engine.setPerformanceMode(initialSettings.performanceMode);
+    engine.setLanguage(initialSettings.language);
 
     engineRef.current = engine;
     engine.startLoop();
@@ -398,6 +406,14 @@ export default function App() {
       engineRef.current = null;
     };
   }, []);
+
+  // Sync document language, RTL/LTR direction, and title with saved preference
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = settings.language;
+    document.documentElement.dir = settings.language === 'fa' ? 'rtl' : 'ltr';
+    document.title = 'Gridline: بازی اکشن بقا';
+  }, [settings.language]);
 
   // Sequentially display queued live achievement banners
   useEffect(() => {
@@ -687,6 +703,9 @@ export default function App() {
       if (patch.performanceMode !== undefined) {
         engineRef.current?.setPerformanceMode(next.performanceMode);
       }
+      if (patch.language !== undefined) {
+        engineRef.current?.setLanguage(next.language);
+      }
       return next;
     });
   }, []);
@@ -812,7 +831,8 @@ export default function App() {
           const ok = engineRef.current?.banishUpgrade(opt.id);
           setBanishMode(false);
           if (ok) {
-            setBanishNotice({ title: opt.title, slotIndex });
+            const locTitle = getLocalizedUpgradeOption(opt, settings.language).title;
+            setBanishNotice({ title: locTitle, slotIndex });
             if (banishNoticeTimerRef.current !== null) {
               window.clearTimeout(banishNoticeTimerRef.current);
             }
@@ -826,7 +846,7 @@ export default function App() {
       }
       engineRef.current?.selectUpgrade(opt.id);
     },
-    [banishMode]
+    [banishMode, settings.language]
   );
 
   const handleReturnToTitle = useCallback(() => {
@@ -853,12 +873,13 @@ export default function App() {
       highestWeaponName: hud.highestWeaponName,
       highestWeaponLevel: hud.highestWeaponLevel,
       highestWeaponEvolved: hud.highestWeaponEvolved,
+      language: settings.language,
     });
 
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: 'Gridline Survivor',
+          title: getTranslations(settings.language).common.gameTitleFull,
           text,
         });
         setShareFeedback('shared');
@@ -902,7 +923,7 @@ export default function App() {
       setShareFeedback('copied');
       window.setTimeout(() => setShareFeedback('idle'), 2200);
     }
-  }, [hud]);
+  }, [hud, settings.language]);
 
   const handleVersionTap = useCallback(() => {
     const now = Date.now();
@@ -945,6 +966,11 @@ export default function App() {
 
   const canAffordAnyArmory = hasAffordableArmoryUpgrade(meta);
   const unclaimedUnlocksCount = getUnclaimedMilestoneCount(unlocks);
+  const lang = settings.language;
+  const isRtl = lang === 'fa';
+  const tr = getTranslations(lang);
+  const pctSign = isRtl ? '٪' : '%';
+  const zoomMult = isRtl ? '×' : 'x';
 
   const hpPct = hud.maxHp > 0 ? Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100)) : 0;
   const xpPct = hud.xpToNext > 0 ? Math.max(0, Math.min(100, (hud.xp / hud.xpToNext) * 100)) : 0;
@@ -953,20 +979,28 @@ export default function App() {
     hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED' || hud.gameState === 'LEVEL_UP';
 
   const activeDoctrine = TACTICAL_DOCTRINE_MAP[hud.doctrineId];
+  const activeDoctrineLoc = tr.doctrines[hud.doctrineId];
   const activeWeapons = isPlayingHudVisible
     ? UPGRADE_POOL.filter((entry) => entry.category === 'Weapon' && hud.ranks[entry.id] > 0)
     : [];
   const activePassives = isPlayingHudVisible
     ? UPGRADE_POOL.filter((entry) => entry.category === 'Passive' && hud.ranks[entry.id] > 0)
     : [];
+  const localizedActiveEvent =
+    hud.activeEvent && hud.gameState === 'PLAYING'
+      ? getLocalizedEventText(hud.activeEvent, lang)
+      : null;
 
   return (
-    <main className="relative w-full h-[100dvh] overflow-hidden bg-[#090D16] select-none">
+    <main
+      dir={isRtl ? 'rtl' : 'ltr'}
+      className="relative w-full h-[100dvh] overflow-hidden bg-[#090D16] select-none"
+    >
       {/* Single full-screen procedural 2D Canvas */}
       <canvas
         ref={canvasRef}
         className="block w-full h-full touch-none"
-        aria-label="Gridline Survivor arena"
+        aria-label={tr.common.gameTitleFull}
       />
 
       {/* Active Gameplay HUD */}
@@ -976,7 +1010,7 @@ export default function App() {
           <div
             className="w-full h-2 bg-slate-950/90 border-b border-slate-800/80 overflow-hidden"
             role="progressbar"
-            aria-label="Experience progress"
+            aria-label={isRtl ? 'نوار تجربه' : 'Experience progress'}
             aria-valuenow={hud.xp}
             aria-valuemin={0}
             aria-valuemax={hud.xpToNext}
@@ -989,7 +1023,7 @@ export default function App() {
 
           {/* Single-row tactical HUD with Safe Area Insets */}
           <div className="hud-safe-x flex items-center justify-between gap-2 py-1 sm:py-1.5">
-            {/* Left: Player Health Bar & Level */}
+            {/* Start: Player Health Bar & Level */}
             <div className="flex items-center gap-2 min-w-0">
               <div className="flex items-center gap-1.5 bg-slate-950/85 border border-slate-700/80 rounded-lg px-2 py-1">
                 <div className="w-20 sm:w-28 h-2 bg-slate-800 rounded-sm overflow-hidden border border-slate-950">
@@ -1001,16 +1035,18 @@ export default function App() {
                   />
                 </div>
                 <span className="font-mono text-[11px] sm:text-xs font-bold tabular-nums text-slate-100 whitespace-nowrap">
-                  HP {hud.hp}/{hud.maxHp}
+                  {tr.hud.hp} <span dir="ltr">{hud.hp}/{hud.maxHp}</span>
                 </span>
               </div>
 
               <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2 py-1 whitespace-nowrap">
-                <span className="font-mono tabular-nums text-sky-400">Lv {hud.level}</span>
+                <span className="font-mono tabular-nums text-sky-400">
+                  {tr.common.lv} {hud.level}
+                </span>
                 <span className="text-slate-600" aria-hidden="true">
                   ·
                 </span>
-                <span className="font-mono tabular-nums text-slate-300">
+                <span dir="ltr" className="font-mono tabular-nums text-slate-300">
                   {hud.xp}/{hud.xpToNext} XP
                 </span>
               </div>
@@ -1018,12 +1054,18 @@ export default function App() {
               {hud.overclockSec > 0 && (
                 <div className="flex items-center gap-1 bg-cyan-950/90 border border-cyan-400/80 rounded-lg px-2 py-1 text-[10px] sm:text-[11px] font-mono font-bold tabular-nums text-cyan-300 whitespace-nowrap shadow-sm">
                   <Zap className="w-3 h-3 text-amber-300 fill-current shrink-0" aria-hidden="true" />
-                  <span>SURGE {hud.overclockSec}s</span>
+                  <span>
+                    {tr.hud.overclockActive} {hud.overclockSec}
+                    {tr.common.secondsShort}
+                  </span>
                 </div>
               )}
 
               {hud.bonusMedals > 0 && (
-                <div className="hidden sm:flex items-center gap-1 bg-amber-950/85 border border-amber-500/70 rounded-lg px-1.5 py-1 text-[10px] sm:text-[11px] font-mono font-bold tabular-nums text-amber-300 whitespace-nowrap">
+                <div
+                  dir="ltr"
+                  className="hidden sm:flex items-center gap-1 bg-amber-950/85 border border-amber-500/70 rounded-lg px-1.5 py-1 text-[10px] sm:text-[11px] font-mono font-bold tabular-nums text-amber-300 whitespace-nowrap"
+                >
                   <Award className="w-3 h-3 shrink-0" aria-hidden="true" />
                   <span>+{hud.bonusMedals}</span>
                 </div>
@@ -1031,7 +1073,10 @@ export default function App() {
             </div>
 
             {/* Center: Countdown Timer (or Endless Count-Up Timer) */}
-            <div className="flex items-center gap-1 bg-slate-950/85 border border-slate-700/80 rounded-lg px-2.5 sm:px-3 py-0.5 sm:py-1 shadow-sm">
+            <div
+              dir="ltr"
+              className="flex items-center gap-1 bg-slate-950/85 border border-slate-700/80 rounded-lg px-2.5 sm:px-3 py-0.5 sm:py-1 shadow-sm"
+            >
               {hud.modeId === 'endless' && (
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400">
                   ∞
@@ -1039,7 +1084,7 @@ export default function App() {
               )}
               <span
                 className="font-mono text-sm sm:text-base font-bold tracking-wider tabular-nums text-slate-50"
-                aria-label={hud.modeId === 'endless' ? 'Time survived' : 'Time remaining'}
+                aria-label={hud.modeId === 'endless' ? tr.endScreen.timeSurvived : tr.hud.endlessTag}
               >
                 {formatClock(
                   hud.modeId === 'endless' ? hud.timeSurvivedSec : hud.timeRemainingSec
@@ -1047,30 +1092,29 @@ export default function App() {
               </span>
             </div>
 
-            {/* Right: Defeated Counter + Zoom, 1x/2x Speed, Mute, Fullscreen & Pause Controls */}
+            {/* End: Defeated Counter + Zoom, 1x/2x Speed, Mute, Fullscreen & Pause Controls */}
             <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
               <div className="hidden md:flex items-center gap-1.5 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-200 whitespace-nowrap">
                 <span className="font-mono font-bold tabular-nums text-amber-400">{hud.kills}</span>
-                <span className="text-slate-400">Defeated</span>
+                <span className="text-slate-400">{tr.hud.waveDefeated}</span>
               </div>
 
               <button
                 type="button"
                 onClick={handleCycleZoom}
-                aria-label={`Camera zoom ${hud.cameraZoom}x (${getCameraZoomLabel(hud.cameraZoom)}). Tap to cycle`}
-                title={`Zoom: ${hud.cameraZoom}x (${getCameraZoomLabel(hud.cameraZoom)})`}
+                aria-label={tr.hud.zoomToggleTitle}
+                title={`${tr.settings.cameraZoom}: ${hud.cameraZoom}${zoomMult} (${getCameraZoomLabel(hud.cameraZoom, lang)})`}
                 className="flex items-center justify-center gap-1 h-9 px-2 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 font-mono text-[11px] font-bold tabular-nums active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 <ZoomOut className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
-                <span>{hud.cameraZoom}x</span>
+                <span dir="ltr">{hud.cameraZoom}x</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleToggleSpeed}
-                aria-label={
-                  hud.gameSpeed === 2 ? 'Switch to 1x normal speed' : 'Switch to 2x fast-forward'
-                }
+                aria-label={tr.hud.speedToggleTitle}
+                title={tr.hud.speedToggleTitle}
                 aria-pressed={hud.gameSpeed === 2}
                 className={`flex items-center justify-center min-w-[36px] h-9 px-2 rounded-lg font-mono text-[11px] font-bold tabular-nums border active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                   hud.gameSpeed === 2
@@ -1078,13 +1122,14 @@ export default function App() {
                     : 'bg-slate-950/85 border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500'
                 }`}
               >
-                {hud.gameSpeed}x
+                <span dir="ltr">{hud.gameSpeed}x</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleToggleMute}
-                aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                aria-label={tr.hud.muteTitle}
+                title={tr.hud.muteTitle}
                 className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -1094,8 +1139,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleToggleFullscreen}
-                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                  title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                  aria-label={tr.hud.fullscreenTitle}
+                  title={tr.hud.fullscreenTitle}
                   className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
                 >
                   {isFullscreen ? (
@@ -1109,7 +1154,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleTogglePause}
-                aria-label={hud.gameState === 'PAUSED' ? 'Resume game' : 'Pause game'}
+                aria-label={hud.gameState === 'PAUSED' ? tr.pause.resume : tr.hud.pauseTitle}
+                title={hud.gameState === 'PAUSED' ? tr.pause.resume : tr.hud.pauseTitle}
                 className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-950/85 border border-slate-700/80 text-slate-200 hover:text-white hover:border-slate-500 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 {hud.gameState === 'PAUSED' ? (
@@ -1121,20 +1167,20 @@ export default function App() {
             </div>
           </div>
 
-          {/* Compact Top-Left Build Tracker & Centered Active Map Event */}
+          {/* Compact Start-Edge Build Tracker & Centered Active Map Event */}
           <div className="hud-safe-x pt-1 flex items-start justify-between gap-2">
             <div className="relative flex flex-col items-start max-w-[235px] sm:max-w-[320px]">
               <div
                 className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-950/75 border border-slate-800/85 px-1.5 py-1 shadow-sm"
-                aria-label="Active build tracker"
+                aria-label={tr.hud.buildDrawerTitle}
               >
                 {hud.doctrineId !== 'standard' && (
                   <span
                     className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700/80 font-mono text-[9px] font-bold leading-none whitespace-nowrap"
                     style={{ color: activeDoctrine.accentColor }}
-                    title={`${activeDoctrine.name}: ${activeDoctrine.effectSummary}`}
+                    title={`${activeDoctrineLoc.name}: ${activeDoctrineLoc.effectSummary}`}
                   >
-                    {activeDoctrine.shortLabel}
+                    {activeDoctrineLoc.shortLabel}
                   </span>
                 )}
 
@@ -1143,10 +1189,11 @@ export default function App() {
                   const isEvolved = Boolean(evo && hud.evolutions[evo.id]);
                   const rank = hud.ranks[w.id];
                   const iconId = isEvolved && evo ? evo.id : w.id;
+                  const locName = tr.upgrades[iconId]?.title ?? w.title;
                   return (
                     <div
                       key={w.id}
-                      title={`${isEvolved && evo ? evo.title : w.title} (${isEvolved ? 'Evolved' : `Lv ${rank}`})`}
+                      title={`${locName} (${isEvolved ? tr.hud.evolvedBadge : `${tr.common.lv} ${rank}`})`}
                       className={`relative flex items-center justify-center w-6 h-6 rounded-md border ${
                         isEvolved
                           ? 'bg-amber-950/85 border-amber-400/90 shadow-[0_0_8px_rgba(250,204,21,0.3)]'
@@ -1173,10 +1220,11 @@ export default function App() {
 
                 {activePassives.map((p) => {
                   const rank = hud.ranks[p.id];
+                  const locName = tr.upgrades[p.id]?.title ?? p.title;
                   return (
                     <div
                       key={p.id}
-                      title={`${p.title} (Lv ${rank}/${MAX_UPGRADE_RANK})`}
+                      title={`${locName} (${tr.common.lv} ${rank}/${MAX_UPGRADE_RANK})`}
                       className="relative flex items-center justify-center w-6 h-6 rounded-md bg-slate-900/85 border border-slate-700/80"
                     >
                       <UpgradeIcon id={p.id} className="w-4 h-4" />
@@ -1191,7 +1239,7 @@ export default function App() {
                   type="button"
                   onClick={() => setBuildDrawerOpen((prev) => !prev)}
                   aria-expanded={buildDrawerOpen}
-                  aria-label={buildDrawerOpen ? 'Collapse build details' : 'Expand build details'}
+                  aria-label={tr.hud.loadoutBtn}
                   className="pointer-events-auto flex items-center justify-center w-6 h-6 rounded-md bg-slate-900/95 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white active:scale-95 transition-all duration-150"
                 >
                   {buildDrawerOpen ? (
@@ -1209,19 +1257,19 @@ export default function App() {
                       className="text-[10px] font-bold uppercase tracking-wider text-slate-300"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
-                      Loadout ({activeWeapons.length}W · {activePassives.length}P)
+                      {tr.hud.buildDrawerTitle} ({activeWeapons.length}/{activePassives.length})
                     </span>
                     <span
                       className="font-mono text-[9px] font-bold truncate"
                       style={{ color: activeDoctrine.accentColor }}
                     >
-                      {activeDoctrine.name}
+                      {activeDoctrineLoc.name}
                     </span>
                   </div>
 
                   {hud.doctrineId !== 'standard' && (
                     <p className="mb-1.5 text-[9px] text-slate-400 leading-tight">
-                      Doctrine: <span className="text-slate-200">{activeDoctrine.effectSummary}</span>
+                      <span className="text-slate-200">{activeDoctrineLoc.effectSummary}</span>
                     </p>
                   )}
 
@@ -1231,6 +1279,7 @@ export default function App() {
                       const isEvolved = Boolean(evo && hud.evolutions[evo.id]);
                       const rank = hud.ranks[w.id];
                       const iconId = isEvolved && evo ? evo.id : w.id;
+                      const locName = tr.upgrades[iconId]?.title ?? w.title;
                       return (
                         <div
                           key={w.id}
@@ -1243,7 +1292,7 @@ export default function App() {
                                 isEvolved ? 'text-amber-300' : 'text-slate-100'
                               }`}
                             >
-                              {isEvolved && evo ? evo.title : w.title}
+                              {locName}
                             </span>
                           </div>
                           <span
@@ -1251,7 +1300,9 @@ export default function App() {
                               isEvolved ? 'text-amber-300' : 'text-sky-300'
                             }`}
                           >
-                            {isEvolved ? 'EVO' : `Lv ${rank}/${MAX_UPGRADE_RANK}`}
+                            {isEvolved
+                              ? tr.hud.evolvedBadge
+                              : `${tr.common.lv} ${rank}/${MAX_UPGRADE_RANK}`}
                           </span>
                         </div>
                       );
@@ -1259,6 +1310,7 @@ export default function App() {
 
                     {activePassives.map((p) => {
                       const rank = hud.ranks[p.id];
+                      const locName = tr.upgrades[p.id]?.title ?? p.title;
                       return (
                         <div
                           key={p.id}
@@ -1266,10 +1318,10 @@ export default function App() {
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
                             <UpgradeIcon id={p.id} className="w-4 h-4 shrink-0" />
-                            <span className="truncate text-slate-300">{p.title}</span>
+                            <span className="truncate text-slate-300">{locName}</span>
                           </div>
                           <span className="font-mono text-[9px] font-bold tabular-nums text-emerald-300 shrink-0">
-                            Lv {rank}/{MAX_UPGRADE_RANK}
+                            {tr.common.lv} {rank}/{MAX_UPGRADE_RANK}
                           </span>
                         </div>
                       );
@@ -1279,7 +1331,7 @@ export default function App() {
               )}
             </div>
 
-            {hud.activeEvent && hud.gameState === 'PLAYING' && (
+            {hud.activeEvent && localizedActiveEvent && hud.gameState === 'PLAYING' && (
               <div className="flex justify-center">
                 <div
                   className="flex items-center gap-2 rounded-lg bg-slate-950/85 border px-2.5 py-0.5 text-[11px] font-semibold text-slate-100 shadow-sm whitespace-nowrap"
@@ -1292,7 +1344,7 @@ export default function App() {
                     style={{ backgroundColor: hud.activeEvent.accentColor }}
                     aria-hidden="true"
                   />
-                  <span>{hud.activeEvent.label}</span>
+                  <span>{localizedActiveEvent.label}</span>
                   <span className="text-slate-600" aria-hidden="true">
                     ·
                   </span>
@@ -1300,7 +1352,7 @@ export default function App() {
                     className="font-mono font-bold tabular-nums"
                     style={{ color: hud.activeEvent.accentColor }}
                   >
-                    {hud.activeEvent.detail}
+                    {localizedActiveEvent.detail}
                   </span>
                 </div>
               </div>
@@ -1321,7 +1373,7 @@ export default function App() {
           <div
             role="button"
             tabIndex={0}
-            aria-label="Press anything to start Gridline Survivor"
+            aria-label={tr.attract.pressAnything}
             onClick={handleDismissAttract}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -1332,19 +1384,20 @@ export default function App() {
             className="safe-inset-overlay absolute inset-0 z-30 flex flex-col items-center justify-center p-4 bg-gradient-to-b from-slate-950/65 via-slate-950/40 to-slate-950/75 cursor-pointer focus-visible:outline-2 focus-visible:outline-sky-400"
           >
             <div className="w-full max-w-xl flex flex-col items-center text-center">
-              <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.28em] text-amber-300/95">
-                Tabletop Tactical Survival
+              <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.18em] text-amber-300/95">
+                {tr.attract.badge}
               </div>
 
               <h1
-                className="mt-2 text-3xl sm:text-5xl font-bold tracking-tight text-slate-50 drop-shadow-[0_4px_18px_rgba(2,6,23,0.95)]"
+                dir="ltr"
+                className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight text-slate-50 drop-shadow-[0_4px_18px_rgba(2,6,23,0.95)]"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                GRIDLINE SURVIVOR
+                {tr.common.gameTitleFull}
               </h1>
 
               <p className="mt-1.5 text-xs sm:text-sm text-slate-300 max-w-md">
-                Command miniature plastic regiments across shifting proving grounds
+                {tr.attract.subtitle}
               </p>
 
               <div className="mt-3.5 sm:mt-4 flex items-center gap-3.5 rounded-2xl bg-slate-900/85 border-2 border-slate-700/90 px-4 py-2 shadow-2xl">
@@ -1352,15 +1405,15 @@ export default function App() {
                   id={selectedCharacter}
                   className="w-11 h-11 sm:w-14 sm:h-14 shrink-0"
                 />
-                <div className="text-left min-w-0">
+                <div className="text-start min-w-0">
                   <div
                     className="text-xs sm:text-sm font-bold text-slate-100 truncate"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    {CHARACTERS[selectedCharacter].name}
+                    {tr.characters[selectedCharacter].name}
                   </div>
                   <div className="text-[11px] font-medium text-slate-400 truncate">
-                    {CHARACTERS[selectedCharacter].weaponName} · {THEMES[selectedTheme].name}
+                    {tr.characters[selectedCharacter].weaponName} · {tr.themes[selectedTheme].name}
                   </div>
                 </div>
               </div>
@@ -1368,19 +1421,16 @@ export default function App() {
               <div className="mt-4 sm:mt-5 inline-flex items-center gap-2.5 min-h-[46px] px-7 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm sm:text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] transition-colors duration-150">
                 <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
                 <span style={{ fontFamily: 'var(--font-display)' }}>
-                  PRESS ANYTHING TO START
+                  {tr.attract.pressAnything}
                 </span>
               </div>
 
               <p className="mt-2 font-mono text-[10px] sm:text-[11px] text-slate-300/85 tracking-wide">
-                Tap anywhere or press any key to enter Command Hub
+                {tr.attract.controlsHint}
               </p>
 
-              <p className="mt-3 pt-2 border-t border-slate-800/70 w-full max-w-xs text-[10px] sm:text-[11px] text-slate-400 tracking-wide">
-                Created by{' '}
-                <span className="font-semibold text-slate-200">
-                  Mohammad Eskandari &amp; Farshad Beigi
-                </span>
+              <p className="mt-3 pt-2 border-t border-slate-800/70 w-full max-w-xs text-[10px] sm:text-[11px] text-slate-300 tracking-wide font-semibold">
+                {tr.common.createdByLine}
               </p>
             </div>
           </div>
@@ -1401,30 +1451,31 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
                 <div className="flex items-baseline gap-2.5">
                   <h1
-                    className="text-lg sm:text-2xl font-bold tracking-tight text-slate-50 whitespace-nowrap"
+                    dir="ltr"
+                    className="text-base sm:text-xl font-bold tracking-tight text-slate-50 whitespace-nowrap"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    Gridline Survivor
+                    {tr.common.gameTitleFull}
                   </h1>
                   <div
                     className="flex items-center gap-1 text-xs sm:text-sm font-mono font-bold tabular-nums text-amber-400"
-                    aria-label="Tactical Medals balance"
+                    aria-label={tr.common.medals}
                   >
                     <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{meta.medals}</span>
                     <span className="text-[11px] font-sans font-medium text-slate-400">
-                      Medals
+                      {tr.common.medalsShort}
                     </span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <PWAInstallButton />
+                  <PWAInstallButton language={lang} />
 
                   <button
                     type="button"
                     onClick={handleToggleMute}
-                    aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                    aria-label={tr.hud.muteTitle}
                     className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
                     {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -1434,8 +1485,8 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleToggleFullscreen}
-                      aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-                      title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      aria-label={tr.hud.fullscreenTitle}
+                      title={tr.hud.fullscreenTitle}
                       className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
                     >
                       {isFullscreen ? (
@@ -1457,13 +1508,13 @@ export default function App() {
                   />
                   <div className="min-w-0">
                     <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-sky-400">
-                      Ready Squad
+                      {tr.hub.commandHub}
                     </div>
                     <div
                       className="text-sm sm:text-base font-bold text-slate-50 truncate"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
-                      {CHARACTERS[selectedCharacter].name}
+                      {tr.characters[selectedCharacter].name}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-400">
                       <span
@@ -1472,13 +1523,13 @@ export default function App() {
                         aria-hidden="true"
                       />
                       <span className="text-slate-200 font-medium">
-                        {THEMES[selectedTheme].name}
+                        {tr.themes[selectedTheme].name}
                       </span>
                       <span className="text-slate-600" aria-hidden="true">
                         ·
                       </span>
                       <span className="font-mono text-sky-300">
-                        {GAME_MODES[selectedMode].shortLabel}
+                        {tr.modes[selectedMode].shortLabel}
                       </span>
                       {getThreatMedalBonusPct(selectedThreats) > 0 && (
                         <>
@@ -1486,7 +1537,8 @@ export default function App() {
                             ·
                           </span>
                           <span className="font-mono text-amber-300">
-                            +{getThreatMedalBonusPct(selectedThreats)}% Threat
+                            +{getThreatMedalBonusPct(selectedThreats)}
+                            {pctSign} {tr.setup.selectThreats}
                           </span>
                         </>
                       )}
@@ -1504,7 +1556,7 @@ export default function App() {
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
-                  <span>Start / New Game</span>
+                  <span>{tr.hub.newGame}</span>
                 </button>
               </div>
 
@@ -1521,10 +1573,12 @@ export default function App() {
                 >
                   <div className="flex items-center gap-1.5">
                     <Shield className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>Armory</span>
+                    <span>{tr.hub.armory}</span>
                   </div>
                   <span className="font-mono text-[10px] text-amber-300/90 tabular-nums">
-                    {canAffordAnyArmory ? 'Upgrade Ready' : `${meta.medals} Medals`}
+                    {canAffordAnyArmory
+                      ? tr.hub.armoryTagReady
+                      : `${meta.medals} ${tr.common.medalsShort}`}
                   </span>
                 </button>
 
@@ -1539,10 +1593,12 @@ export default function App() {
                 >
                   <div className="flex items-center gap-1.5">
                     <ListChecks className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-                    <span>Unlocks</span>
+                    <span>{tr.hub.unlocks}</span>
                   </div>
                   <span className="font-mono text-[10px] text-emerald-300/90 tabular-nums">
-                    {unclaimedUnlocksCount > 0 ? `${unclaimedUnlocksCount} Ready` : 'Milestones'}
+                    {unclaimedUnlocksCount > 0
+                      ? `${unclaimedUnlocksCount} ${tr.hub.unlocksTagClaim}`
+                      : tr.unlocks.completedCount}
                   </span>
                 </button>
 
@@ -1553,10 +1609,12 @@ export default function App() {
                 >
                   <div className="flex items-center gap-1.5">
                     <Trophy className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>Records</span>
+                    <span>{tr.hub.records}</span>
                   </div>
                   <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                    {endlessBestSec > 0 ? `∞ ${formatClock(endlessBestSec)}` : 'Top Runs'}
+                    {endlessBestSec > 0
+                      ? `∞ ${formatClock(endlessBestSec)}`
+                      : `${records.length} ${tr.hub.recordsTagSaved}`}
                   </span>
                 </button>
 
@@ -1567,9 +1625,11 @@ export default function App() {
                 >
                   <div className="flex items-center gap-1.5">
                     <BookOpen className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
-                    <span>Codex</span>
+                    <span>{tr.hub.codex}</span>
                   </div>
-                  <span className="font-mono text-[10px] text-slate-400">Arsenal</span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {tr.codex.tabWeapons}
+                  </span>
                 </button>
 
                 <button
@@ -1579,21 +1639,17 @@ export default function App() {
                 >
                   <div className="flex items-center gap-1.5">
                     <Settings className="w-4 h-4 text-slate-300 shrink-0" aria-hidden="true" />
-                    <span>Settings</span>
+                    <span>{tr.hub.settings}</span>
                   </div>
                   <span className="font-mono text-[10px] text-slate-400">
-                    {settings.cameraZoom}x · {muted ? 'Muted' : 'Audio'}
+                    {lang === 'fa' ? 'فارسی' : 'EN'} · {settings.cameraZoom}
+                    {zoomMult}
                   </span>
                 </button>
               </div>
 
-              <footer className="mt-2.5 pt-2 border-t border-slate-800/80 text-center text-[10px] sm:text-[11px] text-slate-400">
-                <span>
-                  Created by{' '}
-                  <strong className="font-semibold text-slate-200">
-                    Mohammad Eskandari &amp; Farshad Beigi
-                  </strong>
-                </span>
+              <footer className="mt-2.5 pt-2 border-t border-slate-800/80 text-center text-[10px] sm:text-[11px] text-slate-300 font-semibold">
+                {tr.common.createdByLine}
               </footer>
             </section>
           </div>
@@ -1616,23 +1672,27 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setTitleStage('hub')}
-                    aria-label="Back to Main Hub"
+                    aria-label={tr.common.back}
                     className="min-h-[34px] flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Hub</span>
+                    {isRtl ? (
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{tr.common.back}</span>
                   </button>
 
                   <h1
                     className="text-base sm:text-lg font-bold tracking-tight text-slate-50 whitespace-nowrap"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    Mission Setup
+                    {tr.setup.missionSetup}
                   </h1>
 
                   <div
                     className="flex items-center gap-1 text-xs font-mono font-bold tabular-nums text-amber-400"
-                    aria-label="Tactical Medals balance"
+                    aria-label={tr.common.medals}
                   >
                     <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>{meta.medals}</span>
@@ -1642,13 +1702,14 @@ export default function App() {
                 <div
                   className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-950 rounded-lg border border-slate-800"
                   role="radiogroup"
-                  aria-label="Select Zone"
+                  aria-label={tr.setup.selectZone}
                 >
                   {THEME_LIST.map((theme) => {
                     const unlocked = isThemeUnlocked(theme.id, unlocks.claimed);
                     const active = unlocked && selectedTheme === theme.id;
+                    const tLoc = tr.themes[theme.id];
                     const reqTitle = theme.unlockMilestoneId
-                      ? MILESTONE_BY_ID[theme.unlockMilestoneId].title
+                      ? tr.milestones[theme.unlockMilestoneId].title
                       : undefined;
                     return (
                       <button
@@ -1660,8 +1721,8 @@ export default function App() {
                         disabled={!unlocked}
                         title={
                           !unlocked && reqTitle
-                            ? `Unlock via "${reqTitle}" in Unlocks`
-                            : `${theme.name} — ${theme.subtitle}`
+                            ? `${tr.setup.unlocksViaMilestone}: ${reqTitle}`
+                            : `${tLoc.name} — ${tLoc.subtitle}`
                         }
                         onClick={() => handleSelectTheme(theme.id)}
                         className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
@@ -1681,7 +1742,7 @@ export default function App() {
                         ) : (
                           <Lock className="w-2.5 h-2.5 text-amber-400/80 shrink-0" aria-hidden="true" />
                         )}
-                        <span>{theme.name}</span>
+                        <span>{tLoc.name}</span>
                       </button>
                     );
                   })}
@@ -1693,7 +1754,7 @@ export default function App() {
                 <div
                   className="flex flex-wrap items-center gap-1"
                   role="radiogroup"
-                  aria-label="Select Mode"
+                  aria-label={tr.setup.selectMode}
                 >
                   {GAME_MODE_LIST.map((mode) => {
                     const active = selectedMode === mode.id;
@@ -1710,17 +1771,17 @@ export default function App() {
                             : 'text-slate-400 hover:text-slate-200 bg-slate-900/70'
                         }`}
                       >
-                        {mode.label}
+                        {tr.modes[mode.id].label}
                       </button>
                     );
                   })}
                 </div>
 
                 <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400">
-                  <span className="hidden md:inline">{GAME_MODES[selectedMode].description}</span>
+                  <span className="hidden md:inline">{tr.modes[selectedMode].description}</span>
                   {selectedMode === 'endless' && endlessBestSec > 0 && (
                     <span className="font-mono font-bold tabular-nums text-amber-400 whitespace-nowrap">
-                      Best {formatClock(endlessBestSec)}
+                      {tr.records.endlessBest}: {formatClock(endlessBestSec)}
                     </span>
                   )}
                 </div>
@@ -1733,23 +1794,24 @@ export default function App() {
                     className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide whitespace-nowrap"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    Tactical Doctrine
+                    {tr.setup.selectDoctrine}
                   </span>
                   <span
                     className="font-mono text-[10px] font-bold truncate"
                     style={{ color: TACTICAL_DOCTRINE_MAP[selectedDoctrine].accentColor }}
                   >
-                    {TACTICAL_DOCTRINE_MAP[selectedDoctrine].name}
+                    {tr.doctrines[selectedDoctrine].name}
                   </span>
                 </div>
 
                 <div
                   className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
                   role="radiogroup"
-                  aria-label="Tactical Doctrine"
+                  aria-label={tr.setup.selectDoctrine}
                 >
                   {TACTICAL_DOCTRINES.map((doc) => {
                     const active = selectedDoctrine === doc.id;
+                    const docLoc = tr.doctrines[doc.id];
                     return (
                       <button
                         key={doc.id}
@@ -1757,7 +1819,7 @@ export default function App() {
                         role="radio"
                         aria-checked={active}
                         onClick={() => handleSelectDoctrine(doc.id)}
-                        className={`flex items-start gap-1.5 text-left rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        className={`flex items-start gap-1.5 text-start rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                           active
                             ? 'bg-slate-800/95 border-sky-400/90 shadow-sm'
                             : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
@@ -1770,10 +1832,10 @@ export default function App() {
                         />
                         <div className="min-w-0">
                           <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
-                            {doc.shortLabel}
+                            {docLoc.shortLabel}
                           </div>
                           <div className="text-[9px] text-slate-400 leading-tight truncate">
-                            {doc.effectSummary}
+                            {docLoc.effectSummary}
                           </div>
                         </div>
                       </button>
@@ -1790,9 +1852,9 @@ export default function App() {
                       className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide whitespace-nowrap"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
-                      Threat Modifiers
+                      {tr.setup.selectThreats}
                     </span>
-                    <EliteThreatBadges />
+                    <EliteThreatBadges language={lang} />
                   </div>
                   <span
                     className={`font-mono text-[10px] font-bold tabular-nums whitespace-nowrap ${
@@ -1801,19 +1863,18 @@ export default function App() {
                         : 'text-slate-500'
                     }`}
                   >
-                    {getThreatMedalBonusPct(selectedThreats) > 0
-                      ? `+${getThreatMedalBonusPct(selectedThreats)}% Medal Payout`
-                      : 'Optional · +0% Medals'}
+                    {formatLoc(tr.setup.threatTotalBonus, getThreatMedalBonusPct(selectedThreats))}
                   </span>
                 </div>
 
                 <div
                   className="grid grid-cols-3 gap-1.5"
                   role="group"
-                  aria-label="Threat Modifiers"
+                  aria-label={tr.setup.selectThreats}
                 >
                   {THREAT_MODIFIERS.map((mod) => {
                     const active = selectedThreats[mod.id];
+                    const modLoc = tr.threats[mod.id];
                     return (
                       <button
                         key={mod.id}
@@ -1821,7 +1882,7 @@ export default function App() {
                         role="checkbox"
                         aria-checked={active}
                         onClick={() => handleToggleThreat(mod.id)}
-                        className={`flex items-center justify-between gap-1.5 text-left rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        className={`flex items-center justify-between gap-1.5 text-start rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                           active
                             ? 'bg-slate-800/95 border-amber-400/85 shadow-sm'
                             : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
@@ -1840,16 +1901,17 @@ export default function App() {
                           </span>
                           <div className="min-w-0">
                             <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
-                              {mod.name}
+                              {modLoc.name}
                             </div>
                             <div className="text-[9px] text-slate-400 leading-tight truncate">
-                              {mod.effectSummary}
+                              {modLoc.effectSummary}
                             </div>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-0.5 shrink-0">
                           <span
+                            dir="ltr"
                             className="font-mono text-[9px] sm:text-[10px] font-bold tabular-nums whitespace-nowrap"
                             style={{ color: active ? mod.accentColor : '#94A3B8' }}
                           >
@@ -1869,7 +1931,7 @@ export default function App() {
               <div
                 className="mt-1.5 grid grid-cols-3 min-[540px]:grid-cols-5 min-[960px]:grid-cols-9 gap-1.5"
                 role="radiogroup"
-                aria-label="Select character"
+                aria-label={tr.setup.selectOperative}
               >
                 {CHARACTER_LIST.map((char) => {
                   const unlocked = isCharacterUnlocked(
@@ -1878,13 +1940,14 @@ export default function App() {
                     unlocks.claimed
                   );
                   const milestone = CHARACTER_MEDAL_MILESTONES[char.id];
-                  const milestoneCfg = char.unlockMilestoneId
-                    ? MILESTONE_BY_ID[char.unlockMilestoneId]
+                  const milestoneLoc = char.unlockMilestoneId
+                    ? tr.milestones[char.unlockMilestoneId]
                     : null;
                   const milestoneReady = Boolean(
                     char.unlockMilestoneId && unlocks.unlocked[char.unlockMilestoneId]
                   );
                   const isSelected = unlocked && selectedCharacter === char.id;
+                  const charLoc = tr.characters[char.id];
                   const progressPct =
                     milestone > 0
                       ? Math.min(100, Math.round((meta.totalMedalsEarned / milestone) * 100))
@@ -1915,7 +1978,7 @@ export default function App() {
                       </div>
 
                       {!unlocked && (
-                        <div className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 rounded bg-slate-900 border border-slate-700 text-amber-400">
+                        <div className="absolute top-1 end-1 flex items-center justify-center w-4 h-4 rounded bg-slate-900 border border-slate-700 text-amber-400">
                           <Lock className="w-2.5 h-2.5" aria-hidden="true" />
                         </div>
                       )}
@@ -1924,7 +1987,7 @@ export default function App() {
                         className="mt-1 text-[10px] font-bold text-slate-50 leading-tight"
                         style={{ fontFamily: 'var(--font-display)' }}
                       >
-                        {char.name}
+                        {charLoc.name}
                       </div>
 
                       {unlocked ? (
@@ -1933,41 +1996,45 @@ export default function App() {
                             className="mt-0.5 text-[9px] font-semibold leading-tight"
                             style={{ color: char.accentColor }}
                           >
-                            {char.weaponName}
+                            {charLoc.weaponName}
                           </div>
                           <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                            {char.statSummary}
+                            {charLoc.statSummary}
                           </div>
-                          {char.ultimate && (
+                          {char.ultimate && charLoc.ultimateName && (
                             <div
                               className="mt-0.5 w-full truncate text-[8.5px] font-mono font-bold text-amber-300/95 leading-tight"
-                              title={char.ultimate.description}
+                              title={charLoc.ultimateDesc}
                             >
-                              ULT: {char.ultimate.name}
+                              {tr.setup.specialUltTag}: {charLoc.ultimateName}
                             </div>
                           )}
                           <CharacterThreatBadges
                             earned={characterThreats[char.id]}
-                            characterName={char.name}
+                            characterName={charLoc.name}
+                            language={lang}
                           />
                         </>
-                      ) : milestoneCfg ? (
+                      ) : milestoneLoc ? (
                         <div className="mt-0.5 w-full">
                           <div
                             className={`text-[9px] font-mono font-bold leading-tight ${
                               milestoneReady ? 'text-amber-300' : 'text-sky-300'
                             }`}
                           >
-                            {milestoneReady ? 'Ready to Claim!' : milestoneCfg.title}
+                            {milestoneReady ? tr.unlocks.claimBtn : milestoneLoc.title}
                           </div>
                           <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                            {milestoneReady ? 'Claim in Unlocks' : 'Unlock via Unlocks'}
+                            {tr.setup.unlocksViaMilestone}
                           </div>
                         </div>
                       ) : (
                         <div className="mt-0.5 w-full">
-                          <div className="text-[9px] font-mono font-bold tabular-nums text-amber-400">
-                            {meta.totalMedalsEarned}/{milestone} Medals
+                          <div
+                            dir="ltr"
+                            className="text-[9px] font-mono font-bold tabular-nums text-amber-400"
+                          >
+                            {meta.totalMedalsEarned}/{milestone}
                           </div>
                           <div className="mt-0.5 mx-auto w-4/5 h-1 bg-slate-800 rounded-sm overflow-hidden">
                             <div
@@ -1976,7 +2043,7 @@ export default function App() {
                             />
                           </div>
                           <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                            Unlock at {milestone}
+                            {formatLoc(tr.setup.unlocksAtMedals, milestone)}
                           </div>
                         </div>
                       )}
@@ -1989,17 +2056,17 @@ export default function App() {
               <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 min-w-0">
                   <span className="font-semibold text-slate-100 truncate">
-                    {CHARACTERS[selectedCharacter].name}
+                    {tr.characters[selectedCharacter].name}
                   </span>
                   <span className="text-slate-600" aria-hidden="true">
                     ·
                   </span>
-                  <span className="truncate">{THEMES[selectedTheme].name}</span>
+                  <span className="truncate">{tr.themes[selectedTheme].name}</span>
                   <span className="text-slate-600" aria-hidden="true">
                     ·
                   </span>
                   <span className="font-mono text-sky-300 whitespace-nowrap">
-                    {GAME_MODES[selectedMode].shortLabel}
+                    {tr.modes[selectedMode].shortLabel}
                   </span>
                 </div>
 
@@ -2014,13 +2081,13 @@ export default function App() {
                     }`}
                   >
                     <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>Armory</span>
+                    <span>{tr.hub.armory}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}
-                    aria-label="Open Settings"
+                    aria-label={tr.hub.settings}
                     className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
                     <Settings className="w-4 h-4" aria-hidden="true" />
@@ -2032,7 +2099,7 @@ export default function App() {
                     className="min-h-[38px] px-5 sm:px-6 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm tracking-wide border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    DEPLOY MISSION
+                    {tr.setup.deployBtn}
                   </button>
                 </div>
               </div>
@@ -2045,19 +2112,21 @@ export default function App() {
         <BattleRecordsModal
           records={records}
           endlessBestSec={endlessBestSec}
+          language={lang}
           onClose={() => setRecordsOpen(false)}
         />
       )}
 
       {/* Arsenal Codex Modal: Weapons, Passives & Evolution Recipes */}
       {hud.gameState === 'TITLE' && arsenalOpen && !isPortrait && (
-        <ArsenalCodexModal onClose={() => setArsenalOpen(false)} />
+        <ArsenalCodexModal language={lang} onClose={() => setArsenalOpen(false)} />
       )}
 
       {/* Unlocks Checklist Modal */}
       {hud.gameState === 'TITLE' && unlocksOpen && !isPortrait && (
         <UnlocksModal
           unlocksState={unlocks}
+          language={lang}
           onClaim={handleClaimMilestone}
           onClose={() => setUnlocksOpen(false)}
         />
@@ -2092,18 +2161,18 @@ export default function App() {
                   className="text-base sm:text-lg font-bold text-slate-50 leading-tight"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  Armory
+                  {tr.armory.title}
                 </h2>
-                <p className="text-[10px] sm:text-[11px] text-slate-400">
-                  Permanent upgrades saved across all runs and operatives
-                </p>
+                <p className="text-[10px] sm:text-[11px] text-slate-400">{tr.armory.subtitle}</p>
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0">
                 <div className="flex items-center gap-1 text-xs sm:text-sm font-mono font-bold tabular-nums text-amber-400">
                   <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{meta.medals}</span>
-                  <span className="text-[11px] font-sans font-medium text-slate-400">Medals</span>
+                  <span className="text-[11px] font-sans font-medium text-slate-400">
+                    {tr.common.medalsShort}
+                  </span>
                 </div>
 
                 <button
@@ -2111,7 +2180,7 @@ export default function App() {
                   onClick={() => setArmoryOpen(false)}
                   className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
                 >
-                  Done
+                  {tr.common.close}
                 </button>
               </div>
             </div>
@@ -2122,7 +2191,8 @@ export default function App() {
                 const cost = getArmoryUpgradeCost(upg.id, rank);
                 const isMax = rank >= upg.maxRank || cost === null;
                 const canBuy = !isMax && cost !== null && meta.medals >= cost;
-                const activeStatusLabel = getArmoryActiveLabel(upg, rank);
+                const activeStatusLabel = getArmoryActiveLabel(upg, rank, lang);
+                const upgLoc = tr.armoryItems[upg.id];
                 const isFullRowTrailing = index === ARMORY_UPGRADES.length - 1;
 
                 return (
@@ -2140,10 +2210,12 @@ export default function App() {
                           className="text-xs font-bold text-slate-50 leading-tight truncate"
                           style={{ fontFamily: 'var(--font-display)' }}
                         >
-                          {upg.title}
+                          {upgLoc?.title ?? upg.title}
                         </div>
                         <div className="mt-0.5 text-[10px] font-medium text-slate-400 leading-tight">
-                          <span style={{ color: upg.accentColor }}>{upg.perRankLabel}</span>
+                          <span style={{ color: upg.accentColor }}>
+                            {upgLoc?.perRankLabel ?? upg.perRankLabel}
+                          </span>
                           <span className="mx-1 text-slate-600" aria-hidden="true">
                             ·
                           </span>
@@ -2153,7 +2225,10 @@ export default function App() {
                         </div>
                       </div>
 
-                      <span className="font-mono text-[10px] font-bold tabular-nums text-slate-300 whitespace-nowrap shrink-0">
+                      <span
+                        dir="ltr"
+                        className="font-mono text-[10px] font-bold tabular-nums text-slate-300 whitespace-nowrap shrink-0"
+                      >
                         {rank}/{upg.maxRank}
                       </span>
                     </div>
@@ -2165,7 +2240,7 @@ export default function App() {
                     >
                       <div
                         className="flex items-center gap-1"
-                        aria-label={`Rank ${rank} of ${upg.maxRank}`}
+                        aria-label={`${tr.common.rank} ${rank}/${upg.maxRank}`}
                       >
                         {Array.from({ length: upg.maxRank }, (_, pip) => (
                           <span
@@ -2182,11 +2257,7 @@ export default function App() {
                         type="button"
                         disabled={!canBuy}
                         onClick={() => handleBuyArmoryUpgrade(upg.id)}
-                        aria-label={
-                          isMax
-                            ? `${upg.title} maxed at rank ${rank}`
-                            : `Upgrade ${upg.title} to rank ${rank + 1} for ${cost} medals`
-                        }
+                        aria-label={upgLoc?.title ?? upg.title}
                         className={`min-h-[36px] px-2.5 py-1 rounded-md font-mono text-[10px] sm:text-[11px] font-bold tabular-nums border transition-all duration-150 whitespace-nowrap shrink-0 ${
                           isMax
                             ? 'bg-slate-800/80 text-emerald-400 border-slate-700 cursor-default'
@@ -2195,7 +2266,7 @@ export default function App() {
                               : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
                         }`}
                       >
-                        {isMax ? 'MAXED' : `${cost} Medals`}
+                        {isMax ? tr.armory.maxedBtn : `${cost} ${tr.common.medalsShort}`}
                       </button>
                     </div>
                   </div>
@@ -2205,14 +2276,17 @@ export default function App() {
 
             <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] text-slate-400">
               <span className="font-mono tabular-nums">
-                Lifetime Earned: <strong className="text-slate-200">{meta.totalMedalsEarned} Medals</strong>
+                {tr.armory.availableMedals}:{' '}
+                <strong className="text-slate-200">
+                  {meta.totalMedalsEarned} {tr.common.medalsShort}
+                </strong>
               </span>
               <span>
                 {!isCharacterUnlocked('field_marshal', meta.totalMedalsEarned, unlocks.claimed)
-                  ? `Next Operative: Field Marshal at 100 Medals (${meta.totalMedalsEarned}/100)`
+                  ? `${tr.characters.field_marshal.name}: ${meta.totalMedalsEarned}/100`
                   : !isCharacterUnlocked('nuclear_scientist', meta.totalMedalsEarned, unlocks.claimed)
-                    ? `Next Operative: Nuclear Scientist at 250 Medals (${meta.totalMedalsEarned}/250)`
-                    : 'All Medal-Locked Operatives Unlocked'}
+                    ? `${tr.characters.nuclear_scientist.name}: ${meta.totalMedalsEarned}/250`
+                    : tr.armory.footerNote}
               </span>
             </div>
           </section>
@@ -2239,7 +2313,7 @@ export default function App() {
                   className="text-base sm:text-lg font-bold text-slate-50 leading-tight"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  Level {hud.level} Upgrade
+                  {tr.levelUp.title} · {tr.common.lv} {hud.level}
                 </h2>
                 {banishNotice ? (
                   <p
@@ -2248,7 +2322,9 @@ export default function App() {
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-300"
                   >
                     <Ban className="w-3 h-3 shrink-0 text-rose-400" aria-hidden="true" />
-                    <span>Banished {banishNotice.title} from this run</span>
+                    <span>
+                      {tr.levelUp.banishedToast}: {banishNotice.title}
+                    </span>
                   </p>
                 ) : (
                   <p
@@ -2256,9 +2332,7 @@ export default function App() {
                       banishMode ? 'text-rose-300' : 'text-slate-400'
                     }`}
                   >
-                    {banishMode
-                      ? 'Tap a Weapon or Passive card to permanently remove it'
-                      : 'Tap a card to equip'}
+                    {banishMode ? tr.levelUp.banishSelectPrompt : tr.levelUp.subtitle}
                   </p>
                 )}
               </div>
@@ -2268,7 +2342,7 @@ export default function App() {
                   type="button"
                   disabled={hud.rerollsRemaining <= 0 || banishMode}
                   onClick={handleRerollUpgrades}
-                  aria-label={`Reroll upgrade choices (${hud.rerollsRemaining} remaining)`}
+                  aria-label={`${tr.levelUp.rerollBtn} (${hud.rerollsRemaining})`}
                   className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
                     hud.rerollsRemaining > 0 && !banishMode
                       ? 'bg-slate-800 hover:bg-slate-700 text-sky-200 border-sky-400/70 active:scale-95'
@@ -2276,7 +2350,7 @@ export default function App() {
                   }`}
                 >
                   <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Reroll</span>
+                  <span>{tr.levelUp.rerollBtn}</span>
                   <span
                     className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold tabular-nums leading-none ${
                       hud.rerollsRemaining > 0 && !banishMode
@@ -2293,11 +2367,7 @@ export default function App() {
                   disabled={hud.banishesRemaining <= 0 && !banishMode}
                   onClick={handleToggleBanishMode}
                   aria-pressed={banishMode}
-                  aria-label={
-                    banishMode
-                      ? `Cancel banish mode (${hud.banishesRemaining} remaining)`
-                      : `Banish an upgrade (${hud.banishesRemaining} remaining)`
-                  }
+                  aria-label={banishMode ? tr.levelUp.banishCancel : tr.levelUp.banishBtn}
                   className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-rose-400 ${
                     banishMode
                       ? 'bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold border-slate-950 active:scale-95'
@@ -2307,7 +2377,7 @@ export default function App() {
                   }`}
                 >
                   <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{banishMode ? 'Cancel' : 'Banish'}</span>
+                  <span>{banishMode ? tr.levelUp.banishCancel : tr.levelUp.banishBtn}</span>
                   <span
                     className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold tabular-nums leading-none ${
                       banishMode
@@ -2337,17 +2407,17 @@ export default function App() {
                 const isBanishable = opt.category === 'Weapon' || opt.category === 'Passive';
                 const cardDisabled = banishMode && !isBanishable;
                 const wasReplaced = banishNotice?.slotIndex === idx;
+                const locOpt = getLocalizedUpgradeOption(opt, lang);
 
-                const rankLabel =
-                  isEvo
-                    ? 'EVOLVED'
-                    : opt.category === 'Supply'
-                      ? 'Bonus'
-                      : opt.currentRank === 0
-                        ? 'New · Lv 1'
-                        : opt.nextRank >= opt.maxRank
-                          ? `Lv ${opt.currentRank} → Max`
-                          : `Lv ${opt.currentRank} → Lv ${opt.nextRank}`;
+                const rankLabel = isEvo
+                  ? tr.records.evolvedTag
+                  : opt.category === 'Supply'
+                    ? tr.levelUp.supplyBadge
+                    : opt.currentRank === 0
+                      ? `${tr.levelUp.newBadge} · ${tr.common.lv} 1`
+                      : opt.nextRank >= opt.maxRank
+                        ? `${tr.common.lv} ${opt.currentRank} ← ${tr.common.max}`
+                        : `${tr.common.lv} ${opt.currentRank} → ${opt.nextRank}`;
 
                 return (
                   <button
@@ -2355,7 +2425,7 @@ export default function App() {
                     type="button"
                     disabled={cardDisabled}
                     onClick={() => handleUpgradeCardClick(opt, idx)}
-                    className={`group flex flex-col justify-between text-left rounded-xl border-2 p-2 sm:p-2.5 min-h-[124px] sm:min-h-[144px] transition-all duration-150 focus-visible:outline-2 ${
+                    className={`group flex flex-col justify-between text-start rounded-xl border-2 p-2 sm:p-2.5 min-h-[124px] sm:min-h-[144px] transition-all duration-150 focus-visible:outline-2 ${
                       banishMode
                         ? isBanishable
                           ? 'bg-rose-950/40 hover:bg-rose-950/65 border-rose-400/90 hover:border-rose-300 active:scale-[0.97] focus-visible:outline-rose-400'
@@ -2382,11 +2452,11 @@ export default function App() {
                           </span>
                           {isEvoReady && !banishMode ? (
                             <span className="font-mono text-[9px] font-bold tracking-wider uppercase text-amber-300 drop-shadow-[0_0_8px_rgba(250,204,21,0.75)] whitespace-nowrap">
-                              EVOLUTION READY!
+                              {tr.levelUp.evoBadge}
                             </span>
                           ) : wasReplaced && !banishMode ? (
                             <span className="font-mono text-[9px] font-bold tracking-wider uppercase text-sky-300 whitespace-nowrap">
-                              REPLACED
+                              {isRtl ? 'تعویض شد' : 'REPLACED'}
                             </span>
                           ) : null}
                         </div>
@@ -2394,7 +2464,7 @@ export default function App() {
 
                       <div className="text-[10px] font-medium text-slate-400">
                         <span className={isEvo ? 'text-amber-200 font-semibold' : undefined}>
-                          {opt.category}
+                          {locOpt.categoryLabel}
                         </span>
                         <span className="mx-1 text-slate-600" aria-hidden="true">
                           ·
@@ -2413,7 +2483,7 @@ export default function App() {
                         }`}
                         style={{ fontFamily: 'var(--font-display)' }}
                       >
-                        {opt.title}
+                        {locOpt.title}
                       </div>
 
                       <p
@@ -2421,7 +2491,7 @@ export default function App() {
                           isEvo ? 'text-amber-100/90' : 'text-slate-300'
                         }`}
                       >
-                        {opt.effect}
+                        {locOpt.effect}
                       </p>
                     </div>
 
@@ -2431,10 +2501,10 @@ export default function App() {
                         {isBanishable ? (
                           <>
                             <Ban className="w-3 h-3 text-rose-400 shrink-0" aria-hidden="true" />
-                            <span className="text-rose-300">Banish from Run</span>
+                            <span className="text-rose-300">{tr.levelUp.banishBtn}</span>
                           </>
                         ) : (
-                          <span className="text-slate-500">Cannot banish</span>
+                          <span className="text-slate-500">{tr.common.locked}</span>
                         )}
                       </div>
                     ) : hint ? (
@@ -2442,26 +2512,26 @@ export default function App() {
                         <UpgradeIcon id={hint.partnerId} className="w-3.5 h-3.5 shrink-0" />
                         <span className="text-slate-400 truncate">
                           {opt.category === 'Evolution'
-                            ? 'Evolved with: '
+                            ? `${tr.records.evolvedTag}: `
                             : opt.category === 'Passive'
-                              ? 'Evolves: '
-                              : 'Pairs with: '}
+                              ? `${tr.codex.evolvesInto} `
+                              : `${tr.levelUp.evoRequires} `}
                           <strong
                             className={
                               hint.partnerOwned ? 'text-emerald-300' : 'text-slate-200'
                             }
                           >
-                            {hint.partnerTitle}
+                            {locOpt.partnerTitle}
                           </strong>
                         </span>
                         {hint.completesPrerequisites ? (
-                          <span className="ml-auto font-mono text-[9px] font-bold text-amber-300 whitespace-nowrap shrink-0">
-                            Ready!
+                          <span className="ms-auto font-mono text-[9px] font-bold text-amber-300 whitespace-nowrap shrink-0">
+                            {tr.common.ready}
                           </span>
                         ) : hint.partnerOwned ? (
                           <Check
-                            className="ml-auto w-3 h-3 text-emerald-400 shrink-0"
-                            aria-label="Prerequisite owned"
+                            className="ms-auto w-3 h-3 text-emerald-400 shrink-0"
+                            aria-label={tr.common.ready}
                           />
                         ) : null}
                       </div>
@@ -2489,20 +2559,22 @@ export default function App() {
                 className="text-lg font-bold text-slate-50 leading-none"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Paused
+                {tr.pause.title}
               </h2>
               <div className="flex items-center gap-2">
                 <p className="text-[11px] text-slate-400 font-mono tabular-nums whitespace-nowrap">
-                  {hud.modeId === 'endless'
-                    ? `${formatClock(hud.timeSurvivedSec)} · Endless`
-                    : `${formatClock(hud.timeRemainingSec)} · ${GAME_MODES[hud.modeId].shortLabel}`}{' '}
-                  · Lv {hud.level}
+                  <span dir="ltr">
+                    {formatClock(
+                      hud.modeId === 'endless' ? hud.timeSurvivedSec : hud.timeRemainingSec
+                    )}
+                  </span>{' '}
+                  · {tr.modes[hud.modeId].shortLabel} · {tr.common.lv} {hud.level}
                 </p>
                 <button
                   type="button"
                   onClick={() => setSettingsOpen(true)}
-                  aria-label="Open Settings"
-                  title="Settings"
+                  aria-label={tr.pause.settings}
+                  title={tr.pause.settings}
                   className="flex items-center justify-center w-7 h-7 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150"
                 >
                   <Settings className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2514,15 +2586,16 @@ export default function App() {
               <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums">
                 {hud.doctrineId !== 'standard' && (
                   <span style={{ color: activeDoctrine.accentColor }}>
-                    {activeDoctrine.name}
+                    {activeDoctrineLoc.name}
                   </span>
                 )}
                 {getThreatMedalBonusPct(hud.threatModifiers) > 0 && (
                   <span className="text-amber-300">
                     {getActiveThreatModifiers(hud.threatModifiers)
-                      .map((m) => m.name)
+                      .map((m) => tr.threats[m.id].name)
                       .join(' · ')}{' '}
-                    (+{getThreatMedalBonusPct(hud.threatModifiers)}%)
+                    (+{getThreatMedalBonusPct(hud.threatModifiers)}
+                    {pctSign})
                   </span>
                 )}
               </div>
@@ -2545,7 +2618,9 @@ export default function App() {
                 ) : (
                   <Volume2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
                 )}
-                <span>Sound: {muted ? 'Off' : 'On'}</span>
+                <span>
+                  {isRtl ? 'صدا:' : 'Sound:'} {muted ? tr.common.off : tr.common.on}
+                </span>
               </button>
 
               <button
@@ -2564,22 +2639,25 @@ export default function App() {
                   }`}
                   aria-hidden="true"
                 />
-                <span>Haptics: {hapticsEnabled ? 'On' : 'Off'}</span>
+                <span>
+                  {isRtl ? 'لرزش:' : 'Haptics:'} {hapticsEnabled ? tr.common.on : tr.common.off}
+                </span>
               </button>
             </div>
 
             {/* Camera Zoom Quick Selector */}
             <div className="mt-2 rounded-lg bg-slate-950/75 border border-slate-800 p-1.5">
               <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1 px-0.5">
-                <span className="font-semibold text-slate-300">Camera Zoom</span>
+                <span className="font-semibold text-slate-300">{tr.settings.cameraZoom}</span>
                 <span className="font-mono font-bold tabular-nums text-sky-400">
-                  {hud.cameraZoom}x · {getCameraZoomLabel(hud.cameraZoom)}
+                  {hud.cameraZoom}
+                  {zoomMult} · {getCameraZoomLabel(hud.cameraZoom, lang)}
                 </span>
               </div>
               <div
                 className="grid grid-cols-3 gap-1"
                 role="radiogroup"
-                aria-label="Camera zoom"
+                aria-label={tr.settings.cameraZoom}
               >
                 {CAMERA_ZOOM_LEVELS.map((z) => {
                   const active = hud.cameraZoom === z;
@@ -2596,7 +2674,8 @@ export default function App() {
                           : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
                       }`}
                     >
-                      {z}x {getCameraZoomLabel(z)}
+                      {z}
+                      {zoomMult} {getCameraZoomLabel(z, lang)}
                     </button>
                   );
                 })}
@@ -2609,7 +2688,7 @@ export default function App() {
                 onClick={handleTogglePause}
                 className="min-h-[36px] w-full px-4 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm border-2 border-slate-950 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
               >
-                Resume
+                {tr.pause.resume}
               </button>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -2618,14 +2697,14 @@ export default function App() {
                   className="min-h-[34px] flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
                 >
                   <RefreshCw className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-                  <span>Instant Restart</span>
+                  <span>{tr.endScreen.playAgain}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleReturnToTitle}
                   className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
                 >
-                  Return to Menu
+                  {tr.pause.abort}
                 </button>
               </div>
             </div>
@@ -2643,30 +2722,42 @@ export default function App() {
               }`}
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              {hud.gameState === 'VICTORY' ? 'Sector Cleared' : 'Operative Down'}
+              {hud.gameState === 'VICTORY'
+                ? tr.endScreen.victoryTitle
+                : tr.endScreen.defeatTitle}
             </h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              {hud.gameState === 'VICTORY'
+                ? tr.endScreen.victorySub
+                : tr.endScreen.defeatSub}
+            </p>
 
             <div className="mt-3 grid grid-cols-4 gap-2 py-2.5 border-y border-slate-800 text-center">
               <div>
-                <div className="text-[11px] text-slate-400">Survived</div>
-                <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-100">
+                <div className="text-[11px] text-slate-400">{tr.endScreen.timeSurvived}</div>
+                <div
+                  dir="ltr"
+                  className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-100"
+                >
                   {formatClock(hud.timeSurvivedSec)}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">Level</div>
+                <div className="text-[11px] text-slate-400">{tr.common.lv}</div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-sky-400">
                   {hud.level}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">Defeated</div>
+                <div className="text-[11px] text-slate-400">{tr.endScreen.enemiesDefeated}</div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-amber-400">
                   {hud.kills}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">XP Gems</div>
+                <div className="text-[11px] text-slate-400">
+                  {isRtl ? 'گوهر تجربه' : 'XP Gems'}
+                </div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-emerald-400">
                   {hud.gemsCollected}
                 </div>
@@ -2677,34 +2768,39 @@ export default function App() {
               <div className="mt-2.5 rounded-lg bg-slate-950/80 border border-amber-500/40 px-3 py-2 text-center">
                 <div className="flex items-center justify-center gap-1.5 font-mono text-sm sm:text-base font-bold tabular-nums text-amber-400">
                   <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>+{hud.lastRunMedals.totalEarned} Tactical Medals</span>
+                  <span>
+                    +{hud.lastRunMedals.totalEarned} {tr.common.medals}
+                  </span>
                 </div>
                 <div className="mt-0.5 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-400">
-                  Combat +{hud.lastRunMedals.combatMedals} · Survival +{hud.lastRunMedals.survivalMedals}
+                  {tr.endScreen.baseMedals}: +{hud.lastRunMedals.combatMedals + hud.lastRunMedals.survivalMedals}
                   {hud.lastRunMedals.victoryBonus > 0
-                    ? ` · Clear +${hud.lastRunMedals.victoryBonus}`
+                    ? ` · ${tr.endScreen.victoryMultiplier} +${hud.lastRunMedals.victoryBonus}`
                     : ''}
                   {hud.lastRunMedals.modeMultiplier > 1
-                    ? ` · x${hud.lastRunMedals.modeMultiplier.toFixed(1)} Mode`
+                    ? ` · ×${hud.lastRunMedals.modeMultiplier.toFixed(1)}`
                     : ''}
                   {hud.lastRunMedals.medalGainMultiplier > 1
-                    ? ` · x${hud.lastRunMedals.medalGainMultiplier.toFixed(1)}`
+                    ? ` · ${tr.endScreen.armoryBonus} ×${hud.lastRunMedals.medalGainMultiplier.toFixed(1)}`
                     : ''}
                   {hud.lastRunMedals.threatBonusPct > 0
-                    ? ` · +${hud.lastRunMedals.threatBonusPct}% Threat`
+                    ? ` · ${tr.endScreen.threatBonus} +${hud.lastRunMedals.threatBonusPct}${pctSign}`
                     : ''}
                   {(hud.lastRunMedals.doctrineBonusPct ?? 0) > 0
-                    ? ` · +${hud.lastRunMedals.doctrineBonusPct}% Doctrine`
+                    ? ` · ${tr.setup.selectDoctrine} +${hud.lastRunMedals.doctrineBonusPct}${pctSign}`
                     : ''}
                   {(hud.lastRunMedals.bonusMedals ?? 0) > 0
-                    ? ` · Pickups +${hud.lastRunMedals.bonusMedals}`
+                    ? ` · ${tr.endScreen.crateBonus} +${hud.lastRunMedals.bonusMedals}`
                     : ''}
                 </div>
                 <div className="mt-1 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-300">
-                  Armory Balance: <strong className="text-amber-300">{meta.medals} Medals</strong>
+                  {tr.armory.availableMedals}:{' '}
+                  <strong className="text-amber-300">
+                    {meta.medals} {tr.common.medalsShort}
+                  </strong>
                   {hud.modeId === 'endless' && endlessBestSec > 0 ? (
-                    <span className="ml-2 text-sky-300">
-                      · Endless Best: {formatClock(endlessBestSec)}
+                    <span className="ms-2 text-sky-300">
+                      · {tr.records.endlessBest}: {formatClock(endlessBestSec)}
                     </span>
                   ) : null}
                 </div>
@@ -2717,7 +2813,7 @@ export default function App() {
                 onClick={handleStart}
                 className="min-h-[38px] px-5 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs sm:text-sm border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 transition-all duration-150 whitespace-nowrap"
               >
-                Play Again
+                {tr.endScreen.playAgain}
               </button>
               <button
                 type="button"
@@ -2735,10 +2831,10 @@ export default function App() {
                 )}
                 <span>
                   {shareFeedback === 'copied'
-                    ? 'Copied!'
+                    ? tr.endScreen.copiedToast
                     : shareFeedback === 'shared'
-                      ? 'Shared!'
-                      : 'Share Result'}
+                      ? tr.endScreen.sharedToast
+                      : tr.endScreen.shareResult}
                 </span>
               </button>
               <button
@@ -2747,14 +2843,14 @@ export default function App() {
                 className="min-h-[38px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 font-bold text-xs sm:text-sm border border-amber-400/70 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
               >
                 <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                <span>Armory</span>
+                <span>{tr.hub.armory}</span>
               </button>
               <button
                 type="button"
                 onClick={handleReturnToTitle}
                 className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs sm:text-sm border border-slate-600 active:scale-[0.98] transition-transform duration-150 whitespace-nowrap"
               >
-                Title Screen
+                {tr.endScreen.returnHub}
               </button>
             </div>
           </section>
@@ -2778,11 +2874,9 @@ export default function App() {
             className="text-xl font-bold text-slate-50 text-balance"
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            Rotate device to Landscape
+            {tr.portrait.title}
           </h2>
-          <p className="mt-2 max-w-xs text-sm text-slate-400">
-            Turn your phone sideways for full-width arena visibility and thumbstick control.
-          </p>
+          <p className="mt-2 max-w-xs text-sm text-slate-400">{tr.portrait.desc}</p>
         </div>
       )}
 
@@ -2792,12 +2886,8 @@ export default function App() {
           type="button"
           onClick={() => engineRef.current?.triggerUltimate()}
           disabled={hud.ultimateChargePct < 100}
-          aria-label={
-            hud.ultimateChargePct >= 100
-              ? `Activate ${hud.ultimateName}`
-              : `${hud.ultimateName} charging ${hud.ultimateChargePct}%`
-          }
-          title={`${hud.ultimateName} (Space / E)`}
+          aria-label={tr.characters[hud.characterId]?.ultimateName ?? hud.ultimateName}
+          title={`${tr.characters[hud.characterId]?.ultimateName ?? hud.ultimateName} (Space / E)`}
           className={`safe-bottom-right fixed z-20 flex items-center gap-2 min-h-[46px] px-3 py-1.5 rounded-xl border-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
             hud.ultimateChargePct >= 100
               ? hud.characterId === 'fortification_officer'
@@ -2815,12 +2905,12 @@ export default function App() {
           >
             <Zap className="w-4 h-4 fill-current" aria-hidden="true" />
           </span>
-          <div className="text-left min-w-[74px]">
+          <div className="text-start min-w-[74px]">
             <div
               className="text-[11px] font-bold leading-tight whitespace-nowrap"
               style={{ fontFamily: 'var(--font-display)' }}
             >
-              {hud.ultimateChargePct >= 100 ? 'ULT READY' : 'CHARGING'}
+              {hud.ultimateChargePct >= 100 ? tr.hud.ultimateReady : tr.hud.ultimateCharging}
             </div>
             <div className="mt-0.5 flex items-center gap-1.5">
               <div className="w-12 h-1.5 rounded-sm bg-slate-950/35 overflow-hidden">
@@ -2831,8 +2921,10 @@ export default function App() {
                   style={{ width: `${hud.ultimateChargePct}%` }}
                 />
               </div>
-              <span className="font-mono text-[10px] font-bold tabular-nums leading-none">
-                {hud.ultimateChargePct >= 100 ? 'SPACE' : `${hud.ultimateChargePct}%`}
+              <span dir="ltr" className="font-mono text-[10px] font-bold tabular-nums leading-none">
+                {hud.ultimateChargePct >= 100
+                  ? 'SPACE'
+                  : `${hud.ultimateChargePct}${pctSign}`}
               </span>
             </div>
           </div>
@@ -2843,21 +2935,29 @@ export default function App() {
       {!isPortrait && (
         <button
           type="button"
+          dir="ltr"
           onClick={handleVersionTap}
           aria-label="Game version"
           className="safe-bottom-left fixed z-40 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400/60 hover:text-slate-200/90 transition-colors"
         >
-          v1.0.0
+          {tr.common.versionPrefix}1.0.0
         </button>
       )}
 
       {/* Live Slide-Down Achievement Banner */}
-      {!isPortrait && <AchievementBanner milestone={activeBanner} visible={bannerVisible} />}
+      {!isPortrait && (
+        <AchievementBanner
+          milestone={activeBanner}
+          visible={bannerVisible}
+          language={lang}
+        />
+      )}
 
       {/* Hidden Dev Test Panel */}
       {devPanelOpen && !isPortrait && (
         <DevTestPanel
           inRun={isPlayingHudVisible}
+          language={lang}
           onLevelUp={handleDevLevelUp}
           onSpawnBoss={handleDevSpawnBoss}
           onHealFull={handleDevHealFull}
