@@ -1,0 +1,75 @@
+name: Build Offline Android APK (Fullscreen + Existing Icon)
+
+on:
+  push:
+    branches:
+      - build/android-fullscreen-icon-latest
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout latest game source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Build web game bundle
+        run: npm run build
+      - name: Add or sync Capacitor Android project
+        shell: bash
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+      - name: Generate Android launcher and adaptive icons from existing uploaded artwork
+        run: |
+          mkdir -p assets
+          cp public/pwa-512x512.png assets/icon.png
+          cp public/pwa-maskable-512x512.png assets/icon-foreground.png
+          npx @capacitor/assets generate --android
+      - name: Apply immersive fullscreen patch
+        run: npm run android:fullscreen
+      - name: Verify fullscreen, landscape, cutout, and icon resources
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("android/app/src/main")
+          candidates = list((root / "java").rglob("MainActivity.*")) + list((root / "kotlin").rglob("MainActivity.*"))
+          if not candidates: raise SystemExit("FAIL: MainActivity source not found")
+          activity = candidates[0].read_text(encoding="utf-8")
+          if "WindowInsetsCompat.Type.systemBars()" not in activity: raise SystemExit("FAIL: systemBars hide call missing")
+          if "BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE" not in activity: raise SystemExit("FAIL: swipe transient bars behavior missing")
+          if not re.search(r"onCreate\s*\([^)]*\)\s*\{[\s\S]*?enableImmersiveFullscreen\s*\(", activity): raise SystemExit("FAIL: helper not called from onCreate")
+          if not re.search(r"onWindowFocusChanged\s*\([^)]*\)\s*\{[\s\S]*?enableImmersiveFullscreen\s*\(", activity): raise SystemExit("FAIL: helper not called from onWindowFocusChanged")
+          manifest = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
+          if 'android:screenOrientation="sensorLandscape"' not in manifest: raise SystemExit("FAIL: manifest not sensorLandscape")
+          styles = (root / "res/values/styles.xml").read_text(encoding="utf-8")
+          if '<item name="android:windowFullscreen">true</item>' not in styles: raise SystemExit("FAIL: fullscreen style missing")
+          if "shortEdges" not in styles: raise SystemExit("FAIL: shortEdges cutout support missing")
+          if not list((root / "res").rglob("*ic_launcher*")): raise SystemExit("FAIL: launcher icon resources missing")
+          print("PASS: immersive helper in both lifecycle callbacks; sensorLandscape; fullscreen + shortEdges; icon resources generated.")
+          PY
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Upload offline APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gridline-Offline-Android-APK-Fullscreen
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
