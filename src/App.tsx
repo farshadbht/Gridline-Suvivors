@@ -1050,7 +1050,7 @@ export default function App() {
   return (
     <main
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 w-full h-full overflow-hidden bg-[#090D16] select-none"
+      className="fixed inset-0 w-full h-full overflow-hidden bg-black select-none"
     >
       {/* Single full-screen procedural 2D Canvas */}
       <canvas
