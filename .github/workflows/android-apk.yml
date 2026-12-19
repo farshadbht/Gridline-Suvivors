@@ -1,5 +1,6 @@
 name: Build Android APK
 # Rebuild trigger: regenerate APK from the current repository source.
+# Rebuild requested again after the latest main game updates.
 
 on:
   push:
