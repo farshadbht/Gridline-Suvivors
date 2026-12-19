@@ -205,8 +205,52 @@ function isStandaloneOrFullscreenDisplay(): boolean {
   );
 }
 
+function syncNativeImmersiveBars(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const cap = (
+      window as unknown as {
+        Capacitor?: {
+          isNativePlatform?: () => boolean;
+          Plugins?: {
+            StatusBar?: {
+              setOverlaysWebView?: (opts: { overlay: boolean }) => Promise<void> | void;
+              hide?: () => Promise<void> | void;
+            };
+            SystemBars?: {
+              hide?: (opts?: { bar?: string }) => Promise<void> | void;
+            };
+          };
+        };
+      }
+    ).Capacitor;
+    if (!cap || (typeof cap.isNativePlatform === 'function' && !cap.isNativePlatform())) {
+      return;
+    }
+    const statusBar = cap.Plugins?.StatusBar;
+    if (statusBar) {
+      if (typeof statusBar.setOverlaysWebView === 'function') {
+        const res = statusBar.setOverlaysWebView({ overlay: true });
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+      if (typeof statusBar.hide === 'function') {
+        const res = statusBar.hide();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    }
+    const systemBars = cap.Plugins?.SystemBars;
+    if (systemBars && typeof systemBars.hide === 'function') {
+      const res = systemBars.hide();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    }
+  } catch {
+    // Ignore missing or unsupported native bar plugins in WebView
+  }
+}
+
 function enterFullscreenAndLockLandscape(): void {
   if (typeof document === 'undefined') return;
+  syncNativeImmersiveBars();
   if (!isStandaloneOrFullscreenDisplay()) {
     try {
       const rootEl = document.documentElement as HTMLElement & {
@@ -497,10 +541,20 @@ export default function App() {
       enterFullscreenAndLockLandscape();
     };
 
+    const handleResume = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      syncNativeImmersiveBars();
+      checkOrientation();
+    };
+
+    syncNativeImmersiveBars();
     checkOrientation();
     syncFullscreen();
     window.addEventListener('resize', checkOrientation);
     window.addEventListener('orientationchange', checkOrientation);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pageshow', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
     const screenOrientation =
       typeof screen !== 'undefined' ? screen.orientation : undefined;
     if (screenOrientation && typeof screenOrientation.addEventListener === 'function') {
@@ -513,6 +567,9 @@ export default function App() {
     return () => {
       window.removeEventListener('resize', checkOrientation);
       window.removeEventListener('orientationchange', checkOrientation);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pageshow', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
       if (screenOrientation && typeof screenOrientation.removeEventListener === 'function') {
         screenOrientation.removeEventListener('change', checkOrientation);
       }
@@ -993,7 +1050,7 @@ export default function App() {
   return (
     <main
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="relative w-full h-[100dvh] overflow-hidden bg-[#090D16] select-none"
+      className="fixed inset-0 w-full h-full overflow-hidden bg-[#090D16] select-none"
     >
       {/* Single full-screen procedural 2D Canvas */}
       <canvas
