@@ -22,8 +22,14 @@ jobs:
     name: Build standalone offline APK
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the current game source
+      - name: Check out the latest game source from main
         uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Restore the same fitted borderless launcher icon
+        run: |
+          curl -fL https://raw.githubusercontent.com/farshadbht/Gridline-Suvivors/build/android-current-main/android-launcher-icon.jpg -o android-launcher-icon.jpg
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
