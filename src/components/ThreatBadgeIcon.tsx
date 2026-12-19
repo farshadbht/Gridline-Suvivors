@@ -97,12 +97,14 @@ interface CharacterThreatBadgesProps {
   earned: ThreatModifiersState;
   characterName: string;
   language?: LanguageCode;
+  inline?: boolean;
 }
 
 export function CharacterThreatBadges({
   earned,
   characterName,
   language = DEFAULT_LANGUAGE,
+  inline = false,
 }: CharacterThreatBadgesProps) {
   const tr = getTranslations(language);
   let clearedCount = 0;
@@ -112,7 +114,11 @@ export function CharacterThreatBadges({
 
   return (
     <div
-      className="mt-1.5 pt-1.5 border-t border-slate-800/80 w-full flex items-center justify-center gap-1"
+      className={
+        inline
+          ? 'inline-flex items-center gap-0.5 shrink-0'
+          : 'mt-1.5 pt-1.5 border-t border-slate-800/80 w-full flex items-center justify-center gap-1'
+      }
       aria-label={`${characterName}: ${clearedCount}/${THREAT_MODIFIERS.length}`}
     >
       {THREAT_MODIFIERS.map((mod) => {
@@ -127,14 +133,16 @@ export function CharacterThreatBadges({
                 : `${modName} (${tr.common.locked})`
             }
             aria-label={modName}
-            className={`inline-flex items-center justify-center w-5 h-5 rounded-md border transition-colors ${
+            className={`inline-flex items-center justify-center rounded-md border transition-colors ${
+              inline ? 'w-4 h-4' : 'w-5 h-5'
+            } ${
               isEarned
                 ? 'border-slate-950 text-slate-950 shadow-sm'
                 : 'bg-slate-900/80 border-slate-800 text-slate-600'
             }`}
             style={isEarned ? { backgroundColor: mod.accentColor } : undefined}
           >
-            <ThreatIcon id={mod.id} className="w-3 h-3" />
+            <ThreatIcon id={mod.id} className={inline ? 'w-2.5 h-2.5' : 'w-3 h-3'} />
           </span>
         );
       })}

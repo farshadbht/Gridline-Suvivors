@@ -1572,10 +1572,10 @@ export default function App() {
         !settingsOpen &&
         !modifiersOpen &&
         !isPortrait && (
-          <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center bg-slate-950/55">
-            <section className="w-full max-w-4xl max-h-[94dvh] overflow-y-auto rounded-2xl bg-slate-900/95 border-2 border-slate-800 p-3 sm:p-4 shadow-2xl flex flex-col gap-3">
+          <div className="setup-modal-safe absolute inset-0 z-30 flex items-center justify-center bg-slate-950/55">
+            <section className="setup-modal-panel w-full max-w-4xl overflow-hidden rounded-2xl bg-slate-900/95 border-2 border-slate-800 px-2.5 py-2 sm:px-3.5 sm:py-2.5 shadow-2xl flex flex-col gap-1.5 sm:gap-2">
               {/* Top Bar: Back + Title + Medals + Modifiers + Settings */}
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
                 <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
@@ -1584,18 +1584,18 @@ export default function App() {
                       setTitleStage('title');
                     }}
                     aria-label={tr.common.back}
-                    className="min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                    className="min-h-[34px] sm:min-h-[38px] flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
                     {isRtl ? (
-                      <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                     ) : (
-                      <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                     )}
                     <span className="hidden sm:inline">{tr.common.back}</span>
                   </button>
 
                   <h1
-                    className="text-base sm:text-lg font-bold tracking-tight text-slate-50 truncate"
+                    className="text-sm sm:text-base font-bold tracking-tight text-slate-50 truncate"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
                     {tr.setup.selectOperative}
@@ -1607,13 +1607,13 @@ export default function App() {
                     type="button"
                     onClick={() => handleOpenExtras('armory')}
                     aria-label={tr.hub.armory}
-                    className={`relative min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-xs font-bold tabular-nums border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                    className={`relative min-h-[34px] sm:min-h-[38px] flex items-center gap-1 px-2.5 py-1 rounded-xl font-mono text-xs font-bold tabular-nums border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
                       canAffordAnyArmory
                         ? 'bg-amber-950/65 text-amber-200 border-amber-400/80'
                         : 'bg-slate-800/90 text-amber-300 border-slate-700 hover:bg-slate-700'
                     }`}
                   >
-                    <Award className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                    <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" aria-hidden="true" />
                     <span>{meta.medals}</span>
                   </button>
 
@@ -1622,13 +1622,13 @@ export default function App() {
                     onClick={() => setModifiersOpen(true)}
                     aria-label={tr.setup.modifiersBtn}
                     title={tr.setup.modifiersBtn}
-                    className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                    className={`min-h-[34px] sm:min-h-[38px] flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
                       hasActiveModifiers
                         ? 'bg-slate-800 text-amber-300 border-amber-400/80'
                         : 'bg-slate-800/90 text-slate-200 border-slate-700 hover:bg-slate-700'
                     }`}
                   >
-                    <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                     <span className="hidden sm:inline">{tr.setup.modifiersBtn}</span>
                     {activeThreatBonusPct > 0 && (
                       <span dir="ltr" className="font-mono text-[10px] font-bold text-amber-300">
@@ -1642,223 +1642,239 @@ export default function App() {
                     onClick={() => setSettingsOpen(true)}
                     aria-label={tr.hub.settings}
                     title={tr.hub.settings}
-                    className="flex items-center justify-center w-10 h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                    className="flex items-center justify-center w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
-                    <Settings className="w-4 h-4" aria-hidden="true" />
+                    <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
 
-              {/* Clean 9-Hero Icon Tiles */}
-              <div
-                className="grid grid-cols-5 min-[580px]:grid-cols-9 gap-2"
-                role="radiogroup"
-                aria-label={tr.setup.selectOperative}
-              >
-                {CHARACTER_LIST.map((char) => {
-                  const unlocked = isCharacterUnlocked(
-                    char.id,
-                    meta.totalMedalsEarned,
-                    unlocks.claimed
+              {/* Scrollable Body (Hero Strip + Detail Card + Zone/Mode Pills) */}
+              <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5 sm:gap-2">
+                {/* Compact 9-Hero Icon Tiles */}
+                <div
+                  className="grid grid-cols-5 min-[520px]:grid-cols-9 gap-1.5"
+                  role="radiogroup"
+                  aria-label={tr.setup.selectOperative}
+                >
+                  {CHARACTER_LIST.map((char) => {
+                    const unlocked = isCharacterUnlocked(
+                      char.id,
+                      meta.totalMedalsEarned,
+                      unlocks.claimed
+                    );
+                    const isActive = unlocked && selectedCharacter === char.id && !previewedHeroId;
+                    const isPreviewed = previewedHeroId === char.id;
+                    const charLoc = tr.characters[char.id];
+
+                    return (
+                      <button
+                        key={char.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        aria-label={charLoc.name}
+                        title={charLoc.name}
+                        onClick={() => handleSelectCharacter(char.id)}
+                        className={`relative flex items-center justify-center min-h-[42px] sm:min-h-[48px] rounded-xl p-1 border-2 transition-all duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                          isActive
+                            ? 'bg-slate-800 border-sky-400 shadow-[0_0_0_1px_rgba(56,189,248,0.45)]'
+                            : isPreviewed
+                              ? 'bg-slate-900 border-amber-400/80'
+                              : unlocked
+                                ? 'bg-slate-950/70 border-slate-800 hover:border-slate-600'
+                                : 'bg-slate-950/85 border-slate-800/80 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className={!unlocked ? 'grayscale opacity-45' : ''}>
+                          <CharacterIcon id={char.id} className="w-7 h-7 sm:w-8 sm:h-8" />
+                        </div>
+                        {!unlocked && (
+                          <span className="absolute top-0.5 end-0.5 flex items-center justify-center w-3.5 h-3.5 rounded bg-slate-900/95 border border-slate-700 text-amber-400">
+                            <Lock className="w-2 h-2" aria-hidden="true" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selected Hero Summary Card (Name, Starting Weapon, Inline 0/3 Badges, Compact Summary) */}
+                {(() => {
+                  const heroLoc = tr.characters[displayedHeroId];
+                  const milestone = CHARACTER_MEDAL_MILESTONES[displayedHeroId];
+                  const milestoneLoc = displayedHeroCfg.unlockMilestoneId
+                    ? tr.milestones[displayedHeroCfg.unlockMilestoneId]
+                    : null;
+                  const milestoneReady = Boolean(
+                    displayedHeroCfg.unlockMilestoneId &&
+                      unlocks.unlocked[displayedHeroCfg.unlockMilestoneId]
                   );
-                  const isActive = unlocked && selectedCharacter === char.id && !previewedHeroId;
-                  const isPreviewed = previewedHeroId === char.id;
-                  const charLoc = tr.characters[char.id];
 
                   return (
-                    <button
-                      key={char.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      aria-label={charLoc.name}
-                      title={charLoc.name}
-                      onClick={() => handleSelectCharacter(char.id)}
-                      className={`relative flex items-center justify-center min-h-[54px] sm:min-h-[60px] rounded-xl p-1.5 border-2 transition-all duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                        isActive
-                          ? 'bg-slate-800 border-sky-400 shadow-[0_0_0_1px_rgba(56,189,248,0.35)]'
-                          : isPreviewed
-                            ? 'bg-slate-900 border-amber-400/80'
-                            : unlocked
-                              ? 'bg-slate-950/70 border-slate-800 hover:border-slate-600'
-                              : 'bg-slate-950/85 border-slate-800/80 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className={!unlocked ? 'grayscale opacity-45' : ''}>
-                        <CharacterIcon id={char.id} className="w-9 h-9 sm:w-10 sm:h-10" />
-                      </div>
-                      {!unlocked && (
-                        <span className="absolute top-1 end-1 flex items-center justify-center w-4 h-4 rounded bg-slate-900/95 border border-slate-700 text-amber-400">
-                          <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Selected Hero Summary Strip (Name, Starting Weapon, Compact Summary) */}
-              {(() => {
-                const heroLoc = tr.characters[displayedHeroId];
-                const milestone = CHARACTER_MEDAL_MILESTONES[displayedHeroId];
-                const milestoneLoc = displayedHeroCfg.unlockMilestoneId
-                  ? tr.milestones[displayedHeroCfg.unlockMilestoneId]
-                  : null;
-                const milestoneReady = Boolean(
-                  displayedHeroCfg.unlockMilestoneId &&
-                    unlocks.unlocked[displayedHeroCfg.unlockMilestoneId]
-                );
-
-                return (
-                  <div className="rounded-xl bg-slate-950/75 border border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className={!displayedHeroUnlocked ? 'grayscale opacity-60 shrink-0' : 'shrink-0'}>
-                        <CharacterIcon id={displayedHeroId} className="w-12 h-12 sm:w-14 sm:h-14" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <h2
-                            className="text-sm sm:text-base font-bold text-slate-50 truncate"
-                            style={{ fontFamily: 'var(--font-display)' }}
-                          >
-                            {heroLoc.name}
-                          </h2>
-                          <span
-                            className="text-xs font-semibold whitespace-nowrap"
-                            style={{ color: displayedHeroCfg.accentColor }}
-                          >
-                            {heroLoc.weaponName}
-                          </span>
-                          {displayedHeroUnlocked && (
-                            <CharacterThreatBadges
-                              earned={characterThreats[displayedHeroId]}
-                              characterName={heroLoc.name}
-                              language={lang}
-                            />
-                          )}
+                    <div className="rounded-xl bg-slate-950/75 border border-slate-800 px-2.5 py-1.5 sm:px-3 sm:py-2 flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={!displayedHeroUnlocked ? 'grayscale opacity-60 shrink-0' : 'shrink-0'}>
+                          <CharacterIcon id={displayedHeroId} className="w-10 h-10 sm:w-11 sm:h-11" />
                         </div>
-                        <p className="mt-0.5 text-xs text-slate-300 leading-snug">
-                          {settings.compactDescriptions
-                            ? (heroLoc.shortStatSummary ?? heroLoc.statSummary)
-                            : heroLoc.statSummary}
-                        </p>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <h2
+                              className="text-sm sm:text-[15px] font-bold text-slate-50 truncate leading-tight"
+                              style={{ fontFamily: 'var(--font-display)' }}
+                            >
+                              {heroLoc.name}
+                            </h2>
+                            <span
+                              className="text-[11px] sm:text-xs font-semibold whitespace-nowrap leading-tight"
+                              style={{ color: displayedHeroCfg.accentColor }}
+                            >
+                              {heroLoc.weaponName}
+                            </span>
+                            {displayedHeroUnlocked && (
+                              <CharacterThreatBadges
+                                earned={characterThreats[displayedHeroId]}
+                                characterName={heroLoc.name}
+                                language={lang}
+                                inline
+                              />
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[11px] sm:text-xs text-slate-300 leading-tight">
+                            {settings.compactDescriptions
+                              ? (heroLoc.shortStatSummary ?? heroLoc.statSummary)
+                              : heroLoc.statSummary}
+                          </p>
+                        </div>
                       </div>
+
+                      {!displayedHeroUnlocked && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenExtras(milestoneLoc ? 'unlocks' : 'armory')}
+                          className={`min-h-[34px] flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border shrink-0 whitespace-nowrap ${
+                            milestoneReady
+                              ? 'bg-amber-400 text-slate-950 border-slate-950'
+                              : 'bg-slate-900 text-amber-300 border-amber-500/50 hover:bg-slate-800'
+                          }`}
+                        >
+                          <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <span>
+                            {milestoneLoc
+                              ? milestoneReady
+                                ? tr.unlocks.claimBtn
+                                : milestoneLoc.title
+                              : `${meta.totalMedalsEarned}/${milestone}`}
+                          </span>
+                        </button>
+                      )}
                     </div>
+                  );
+                })()}
 
-                    {!displayedHeroUnlocked && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenExtras(milestoneLoc ? 'unlocks' : 'armory')}
-                        className={`min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold border shrink-0 whitespace-nowrap ${
-                          milestoneReady
-                            ? 'bg-amber-400 text-slate-950 border-slate-950'
-                            : 'bg-slate-900 text-amber-300 border-amber-500/50 hover:bg-slate-800'
-                        }`}
-                      >
-                        <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>
-                          {milestoneLoc
-                            ? milestoneReady
-                              ? tr.unlocks.claimBtn
-                              : milestoneLoc.title
-                            : `${meta.totalMedalsEarned}/${milestone}`}
-                        </span>
-                      </button>
-                    )}
+                {/* Compact Single-Row Zone/Theme + Run Duration Pill Selector right above Play */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                  <div
+                    className="inline-flex items-center gap-1 shrink-0"
+                    role="radiogroup"
+                    aria-label={tr.setup.selectZone}
+                  >
+                    {THEME_LIST.map((theme) => {
+                      const unlocked = isThemeUnlocked(theme.id, unlocks.claimed);
+                      const active = unlocked && selectedTheme === theme.id;
+                      const tLoc = tr.themes[theme.id];
+                      const reqTitle = theme.unlockMilestoneId
+                        ? tr.milestones[theme.unlockMilestoneId].title
+                        : undefined;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          aria-disabled={!unlocked}
+                          disabled={!unlocked}
+                          title={
+                            !unlocked && reqTitle
+                              ? `${tr.setup.unlocksViaMilestone}: ${reqTitle}`
+                              : `${tLoc.name} — ${tLoc.subtitle}`
+                          }
+                          onClick={() => handleSelectTheme(theme.id)}
+                          className={`min-h-[30px] sm:min-h-[32px] flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                            !unlocked
+                              ? 'bg-slate-950/60 border-slate-800/70 text-slate-500 cursor-not-allowed'
+                              : active
+                                ? 'bg-slate-100 text-slate-950 border-slate-100 font-bold shadow-sm'
+                                : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-slate-500'
+                          }`}
+                        >
+                          {unlocked ? (
+                            <span
+                              className="w-2 h-2 rounded-full border border-slate-950/40 shrink-0"
+                              style={{ backgroundColor: theme.swatchPrimary }}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Lock className="w-2.5 h-2.5 text-amber-400/80 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>{tLoc.name}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                );
-              })()}
 
-              {/* Compact Single-Row Zone/Theme + Run Duration Pill Selector right above Play */}
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                <div
-                  className="inline-flex items-center gap-1 shrink-0"
-                  role="radiogroup"
-                  aria-label={tr.setup.selectZone}
-                >
-                  {THEME_LIST.map((theme) => {
-                    const unlocked = isThemeUnlocked(theme.id, unlocks.claimed);
-                    const active = unlocked && selectedTheme === theme.id;
-                    const tLoc = tr.themes[theme.id];
-                    const reqTitle = theme.unlockMilestoneId
-                      ? tr.milestones[theme.unlockMilestoneId].title
-                      : undefined;
-                    return (
-                      <button
-                        key={theme.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        aria-disabled={!unlocked}
-                        disabled={!unlocked}
-                        title={
-                          !unlocked && reqTitle
-                            ? `${tr.setup.unlocksViaMilestone}: ${reqTitle}`
-                            : `${tLoc.name} — ${tLoc.subtitle}`
-                        }
-                        onClick={() => handleSelectTheme(theme.id)}
-                        className={`min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                          !unlocked
-                            ? 'bg-slate-950/60 border-slate-800/70 text-slate-500 cursor-not-allowed'
-                            : active
-                              ? 'bg-slate-100 text-slate-950 border-slate-100 font-bold shadow-sm'
+                  <span className="h-4 w-px bg-slate-700/80 shrink-0" aria-hidden="true" />
+
+                  <div
+                    className="inline-flex items-center gap-1 shrink-0"
+                    role="radiogroup"
+                    aria-label={tr.setup.selectMode}
+                  >
+                    {GAME_MODE_LIST.map((mode) => {
+                      const active = selectedMode === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => handleSelectMode(mode.id)}
+                          className={`min-h-[30px] sm:min-h-[32px] px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                            active
+                              ? 'bg-sky-400 text-slate-950 border-slate-950 font-bold shadow-sm'
                               : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-slate-500'
-                        }`}
-                      >
-                        {unlocked ? (
-                          <span
-                            className="w-2.5 h-2.5 rounded-full border border-slate-950/40 shrink-0"
-                            style={{ backgroundColor: theme.swatchPrimary }}
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Lock className="w-3 h-3 text-amber-400/80 shrink-0" aria-hidden="true" />
-                        )}
-                        <span>{tLoc.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <span className="h-5 w-px bg-slate-700/80 shrink-0" aria-hidden="true" />
-
-                <div
-                  className="inline-flex items-center gap-1 shrink-0"
-                  role="radiogroup"
-                  aria-label={tr.setup.selectMode}
-                >
-                  {GAME_MODE_LIST.map((mode) => {
-                    const active = selectedMode === mode.id;
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => handleSelectMode(mode.id)}
-                        className={`min-h-[36px] px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                          active
-                            ? 'bg-sky-400 text-slate-950 border-slate-950 font-bold shadow-sm'
-                            : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-slate-500'
-                        }`}
-                      >
-                        {tr.modes[mode.id].shortLabel}
-                      </button>
-                    );
-                  })}
+                          }`}
+                        >
+                          {tr.modes[mode.id].shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
-              {/* Primary Play Action Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
-                <div className="text-[10px] sm:text-[11px] text-slate-400/75 text-center sm:text-start order-2 sm:order-1">
-                  {tr.common.createdByLine}
+              {/* Single-Line Footer Action Bar: Credits + Version + Prominent Play Button */}
+              <div className="shrink-0 flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
+                <div className="flex items-center gap-1.5 min-w-0 text-[10px] sm:text-[11px] text-slate-400/80 whitespace-nowrap overflow-hidden">
+                  <span className="truncate">{tr.common.createdByLine}</span>
+                  <span className="text-slate-600 shrink-0" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    dir="ltr"
+                    onClick={handleVersionTap}
+                    aria-label="Game version"
+                    className="shrink-0 font-mono text-[10px] text-slate-400/80 hover:text-slate-200 transition-colors"
+                  >
+                    {tr.common.versionPrefix}1.0.0
+                  </button>
                 </div>
 
                 <button
                   type="button"
                   onClick={handleStart}
-                  className="order-1 sm:order-2 min-h-[48px] w-full sm:w-auto sm:min-w-[220px] inline-flex items-center justify-center gap-2.5 px-8 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                  className="shrink-0 min-h-[40px] sm:min-h-[44px] sm:min-w-[200px] inline-flex items-center justify-center gap-2 px-5 sm:px-7 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm sm:text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
@@ -2722,17 +2738,24 @@ export default function App() {
       )}
 
       {/* Subtle Bottom-Left Version Tag (Tap 5x to open Dev Test Panel) */}
-      {!isPortrait && (
-        <button
-          type="button"
-          dir="ltr"
-          onClick={handleVersionTap}
-          aria-label="Game version"
-          className="safe-bottom-left fixed z-40 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400/60 hover:text-slate-200/90 transition-colors"
-        >
-          {tr.common.versionPrefix}1.0.0
-        </button>
-      )}
+      {!isPortrait &&
+        !(
+          hud.gameState === 'TITLE' &&
+          titleStage === 'setup' &&
+          !extrasOpen &&
+          !settingsOpen &&
+          !modifiersOpen
+        ) && (
+          <button
+            type="button"
+            dir="ltr"
+            onClick={handleVersionTap}
+            aria-label="Game version"
+            className="safe-bottom-left fixed z-40 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400/60 hover:text-slate-200/90 transition-colors"
+          >
+            {tr.common.versionPrefix}1.0.0
+          </button>
+        )}
 
       {/* Live Slide-Down Achievement Banner */}
       {!isPortrait && (
