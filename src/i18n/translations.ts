@@ -18,6 +18,7 @@ export interface CharacterLocaleEntry {
   name: string;
   weaponName: string;
   statSummary: string;
+  shortStatSummary?: string;
   ultimateName?: string;
   ultimateDesc?: string;
 }
@@ -31,24 +32,28 @@ export interface ModeLocaleEntry {
   label: string;
   shortLabel: string;
   description: string;
+  shortDescription?: string;
 }
 
 export interface DoctrineLocaleEntry {
   name: string;
   shortLabel: string;
   effectSummary: string;
+  shortEffectSummary?: string;
 }
 
 export interface ThreatLocaleEntry {
   name: string;
   shortLabel: string;
   effectSummary: string;
+  shortEffectSummary?: string;
 }
 
 export interface EliteLocaleEntry {
   name: string;
   shortLabel: string;
   roleSummary: string;
+  shortRoleSummary?: string;
 }
 
 export interface UpgradeLocaleEntry {
@@ -56,17 +61,21 @@ export interface UpgradeLocaleEntry {
   categoryLabel: string;
   newEffect: string;
   rankEffect: string;
+  shortNewEffect?: string;
+  shortRankEffect?: string;
 }
 
 export interface MilestoneLocaleEntry {
   title: string;
   description: string;
+  shortDescription?: string;
   rewardLabel: string;
 }
 
 export interface ArmoryLocaleEntry {
   title: string;
   perRankLabel: string;
+  shortPerRankLabel?: string;
 }
 
 export const TRANSLATIONS: Record<
@@ -151,6 +160,9 @@ export const TRANSLATIONS: Record<
       languageDesc: string;
       languageFa: string;
       languageEn: string;
+      compactDescriptionsTitle: string;
+      compactDescriptionsDesc: string;
+      compactDescriptionsShort: string;
       masterVolume: string;
       sfxVolume: string;
       muteAudio: string;
@@ -421,6 +433,9 @@ export const TRANSLATIONS: Record<
       languageDesc: 'تغییر فوری زبان منوها و میدان نبرد (پیش‌فرض: فارسی)',
       languageFa: 'فارسی (پیش‌فرض)',
       languageEn: 'English',
+      compactDescriptionsTitle: 'توضیحات خلاصه',
+      compactDescriptionsDesc: 'کوتاه‌کردن توضیح سلاح‌ها، قابلیت‌ها، ارتقاها و کدکس',
+      compactDescriptionsShort: 'توضیحات کوتاه',
       masterVolume: 'صدای اصلی',
       sfxVolume: 'صدای افکت‌ها',
       muteAudio: 'قطع کامل صدا',
@@ -460,30 +475,37 @@ export const TRANSLATIONS: Record<
       maxHp: {
         title: 'بدنه تقویت‌شده',
         perRankLabel: '+۵٪ حداکثر جان در هر رتبه',
+        shortPerRankLabel: '+۵٪ جان',
       },
       damage: {
         title: 'کالیبراتور مهمات',
         perRankLabel: '+۵٪ قدرت آسیب در هر رتبه',
+        shortPerRankLabel: '+۵٪ آسیب',
       },
       moveSpeed: {
         title: 'پیشران سروو',
         perRankLabel: '+۵٪ سرعت حرکت در هر رتبه',
+        shortPerRankLabel: '+۵٪ سرعت',
       },
       medalGain: {
         title: 'ضریب غنیمت مدال',
         perRankLabel: '+۱۰٪ مدال بیشتر در هر رتبه',
+        shortPerRankLabel: '+۱۰٪ مدال',
       },
       rerollTokens: {
         title: 'تعویض تاکتیکی',
         perRankLabel: '+۱ فرصت تعویض انتخاب‌ها در شروع',
+        shortPerRankLabel: '+۱ تعویض',
       },
       banishTokens: {
         title: 'حذف از فهرست',
         perRankLabel: '+۱ فرصت حذف دائمی آیتم در شروع',
+        shortPerRankLabel: '+۱ حذف',
       },
       emergencySupply: {
         title: 'محموله تدارکاتی اضطراری',
         perRankLabel: '+۱ تعویض و حذف پس از شکست هر غول',
+        shortPerRankLabel: '+۱/غول',
       },
     },
     records: {
@@ -649,41 +671,49 @@ export const TRANSLATIONS: Record<
         name: 'ژنرالیسمو پلاستیکی',
         weaponName: 'مینی‌موشک‌های ردیاب',
         statSummary: 'جان حداکثری بالا · +۲۰٪ شعاع جذب تجربه',
+        shortStatSummary: 'جان بالا · +۲۰٪ جذب',
       },
       field_marshal: {
         name: 'گروهبان حلبی',
         weaponName: 'خمپاره‌های تاکتیکی',
         statSummary: '+۱۵٪ زره · +۱۵٪ سرعت پرتابه',
+        shortStatSummary: '+۱۵٪ زره/پرتابه',
       },
       nuclear_scientist: {
         name: 'پروفسور شمعک',
         weaponName: 'گوی‌های ایزوتوپ گردان',
         statSummary: '+۲۰٪ سرعت حرکت · +۱۵٪ کاهش زمان انتظار',
+        shortStatSummary: '+۲۰٪ سرعت · -۱۵٪ انتظار',
       },
       admiral: {
         name: 'ناخدا وان‌آب',
         weaponName: 'پالس شوک الکترومغناطیسی',
         statSummary: '+۲۵٪ شعاع انفجار و اثرگذاری',
+        shortStatSummary: '+۲۵٪ شعاع اثر',
       },
       logistics_chief: {
         name: 'تدارکاتچی جعبه‌دار',
         weaponName: 'مینی‌موشک‌های ردیاب',
         statSummary: '+۳۰٪ کسب تجربه · +۱ کارت انتخاب در ارتقا',
+        shortStatSummary: '+۳۰٪ تجربه · +۱ کارت',
       },
       artillery_ace: {
         name: 'سروان ماشه‌چکان',
         weaponName: 'خمپاره‌های تاکتیکی',
         statSummary: '+۲۰٪ شعاع انفجار · +۱۵٪ کاهش زمان انتظار',
+        shortStatSummary: '+۲۰٪ شعاع · -۱۵٪ انتظار',
       },
       cyber_commando: {
         name: 'ستوان گلیچ‌بایت',
         weaponName: 'پالس شوک الکترومغناطیسی',
         statSummary: '+۱۵٪ سرعت · +۱۵٪ زره · +۱۵٪ کاهش انتظار',
+        shortStatSummary: '+۱۵٪ سرعت/زره/شارژ',
       },
       ballistics_engineer: {
         name: 'مهندس کمانه',
         weaponName: 'گلوله گاوس کمانه‌زن',
         statSummary: '+۱ نفوذ و کمانه · +۲۰٪ سرعت پرتابه',
+        shortStatSummary: '+۱ کمانه · +۲۰٪ سرعت',
         ultimateName: 'رگبار ریلی ابرشارژ',
         ultimateDesc: 'شلیک بادبزنی گلوله‌های ریلی فوق‌سریع با نفوذ کامل',
       },
@@ -691,6 +721,7 @@ export const TRANSLATIONS: Record<
         name: 'سرجوخه کیسه‌شن',
         weaponName: 'برجک خودکار قابل استقرار',
         statSummary: '+۲۵٪ دوام برجک · +۲۰٪ نرخ شلیک برجک',
+        shortStatSummary: '+۲۵٪ دوام · +۲۰٪ نرخ',
         ultimateName: 'چتر دفاعی محیطی',
         ultimateDesc: 'استقرار حلقه ۴ برجک خودکار + موج ضربه محافظ',
       },
@@ -726,16 +757,19 @@ export const TRANSLATIONS: Record<
         label: '۵ دقیقه (حمله سریع)',
         shortLabel: '۵د سریع',
         description: 'رشد سریع تجربه · غول‌ها در ۲:۳۰ و ۴:۳۰ · ۱.۰ برابر مدال',
+        shortDescription: 'غول ۲:۳۰ و ۴:۳۰ · ۱x مدال',
       },
       operation: {
         label: '۱۵ دقیقه (عملیات کامل)',
         shortLabel: '۱۵د کامل',
         description: 'رشد ۱.۶ برابری · ۳ فاز + دو غول همزمان · ۲.۰ برابر مدال پیروزی',
+        shortDescription: '۳ فاز + دو غول · ۲x مدال',
       },
       endless: {
         label: 'بی‌پایان',
         shortLabel: 'بی‌پایان',
         description: 'شمارش صعودی · غول در هر ۴:۰۰ · سختی افزایشی در هر دقیقه',
+        shortDescription: 'غول هر ۴:۰۰ · بی‌پایان',
       },
     },
     doctrines: {
@@ -743,21 +777,25 @@ export const TRANSLATIONS: Record<
         name: 'استاندارد',
         shortLabel: 'استاندارد',
         effectSummary: 'آمار پایه متعادل بدون تغییر',
+        shortEffectSummary: 'متعادل',
       },
       vanguard_tempo: {
         name: 'شتاب پیشتاز',
         shortLabel: 'شتاب پیشتاز',
         effectSummary: '+۱۵٪ سرعت حرکت و کاهش انتظار · -۱۵٪ جان کل',
+        shortEffectSummary: '+۱۵٪ سرعت/شارژ · -۱۵٪ جان',
       },
       bastion_logistics: {
         name: 'تدارکات دژ',
         shortLabel: 'تدارکات دژ',
         effectSummary: '+۲۵٪ جان کل · +۲۵٪ شعاع جذب · -۱۲٪ سرعت حرکت',
+        shortEffectSummary: '+۲۵٪ جان/جذب · -۱۲٪ سرعت',
       },
       high_stakes: {
         name: 'میدان پرریسک',
         shortLabel: 'پرریسک',
         effectSummary: '+۲۰٪ مدال · +۱۵٪ قدرت سلاح · +۱۵٪ آسیب دریافتی',
+        shortEffectSummary: '+۲۰٪ مدال · +۱۵٪ آسیب',
       },
     },
     threats: {
@@ -765,16 +803,19 @@ export const TRANSLATIONS: Record<
         name: 'ازدحام مضاعف',
         shortLabel: 'ازدحام',
         effectSummary: '+۴۰٪ تعداد دشمنان · -۱۵٪ جان دشمنان',
+        shortEffectSummary: '+۴۰٪ تعداد دشمن',
       },
       hyper_speed: {
         name: 'فوق‌سریع',
         shortLabel: 'سرعت بالا',
         effectSummary: '+۲۵٪ سرعت دشمنان · +۱۵٪ کسب تجربه',
+        shortEffectSummary: '+۲۵٪ سرعت دشمن',
       },
       twin_air_wing: {
         name: 'بال دوقلوی هوایی',
         shortLabel: 'دو جت',
         effectSummary: 'ظهور ۲ جت جنگنده در هر موج غول',
+        shortEffectSummary: '۲ جت غول همزمان',
       },
     },
     elites: {
@@ -782,11 +823,13 @@ export const TRANSLATIONS: Record<
         name: 'سپردار پیشتاز',
         shortLabel: 'سپردار',
         roleSummary: 'قوس زرهی روبه‌رو · رهاسازی تجربه بالا',
+        shortRoleSummary: 'سپر جلو · تجربه بالا',
       },
       flanker_raider: {
         name: 'یورشگر جناحین',
         shortLabel: 'یورشگر',
         roleSummary: 'هجوم جانبی علامت‌گذاری‌شده · ضد توقف',
+        shortRoleSummary: 'یورش سریع جانبی',
       },
     },
     upgrades: {
@@ -795,165 +838,213 @@ export const TRANSLATIONS: Record<
         categoryLabel: 'سلاح',
         newEffect: 'شلیک راکت‌های کوچک با رد دود به سمت نزدیک‌ترین دشمنان.',
         rankEffect: '+۱ موشک در هر رگبار و سرعت بارگذاری بیشتر.',
+        shortNewEffect: 'موشک ردیاب خودکار',
+        shortRankEffect: '+۱ موشک، شارژ سریع‌تر',
       },
       isotope_orbs: {
         title: 'گوی‌های ایزوتوپ گردان',
         categoryLabel: 'سلاح',
         newEffect: 'گوی‌های سبز درخشان به دور شما می‌چرخند و دشمنان را عقب می‌زنند.',
         rankEffect: '+۱ گوی گردان و سرعت چرخش بالاتر.',
+        shortNewEffect: 'گوی گردان دفع‌کننده',
+        shortRankEffect: '+۱ گوی، چرخش سریع‌تر',
       },
       mortar_shells: {
         title: 'خمپاره‌های تاکتیکی',
         categoryLabel: 'سلاح',
         newEffect: 'پرتاب گلوله خمپاره با حلقه‌های انفجار منطقه‌ای.',
         rankEffect: 'شعاع انفجار بزرگ‌تر و آسیب انفجاری سنگین‌تر.',
+        shortNewEffect: 'انفجار منطقه‌ای خمپاره',
+        shortRankEffect: '+شعاع و آسیب انفجار',
       },
       emp_pulse: {
         title: 'پالس شوک الکترومغناطیسی',
         categoryLabel: 'سلاح',
         newEffect: 'انتشار حلقه الکتریکی برای آسیب و گیج کردن دشمنان.',
         rankEffect: 'حلقه گسترده‌تر، زمان گیجی بیشتر و شارژ سریع‌تر.',
+        shortNewEffect: 'حلقه گیج‌کننده برق',
+        shortRankEffect: '+شعاع، گیجی و سرعت',
       },
       gauss_slug: {
         title: 'گلوله گاوس کمانه‌زن',
         categoryLabel: 'سلاح',
         newEffect: 'شلیک پرتابه‌های جنبشی پرسرعت با قابلیت کمانه بین اهداف.',
         rankEffect: '+۱ کمانه، سرعت بیشتر و ضربه سنگین‌تر.',
+        shortNewEffect: 'گلوله کمانه‌زن سریع',
+        shortRankEffect: '+۱ کمانه و قدرت بیشتر',
       },
       sentry_turret: {
         title: 'برجک خودکار قابل استقرار',
         categoryLabel: 'سلاح',
         newEffect: 'استقرار برجک‌های ردیاب با شلیک رگبارهای سریع.',
         rankEffect: 'برجک‌های فعال بیشتر، ماندگاری بالاتر و شلیک سریع‌تر.',
+        shortNewEffect: 'برجک رگبار خودکار',
+        shortRankEffect: '+تعداد، دوام و نرخ شلیک',
       },
       radar_magnet: {
         title: 'آهنربای راداری',
         categoryLabel: 'جانبی',
         newEffect: '+۲۵٪ شعاع جذب گوهرهای تجربه در هر رتبه.',
         rankEffect: '+۲۵٪ شعاع جذب گوهرهای تجربه.',
+        shortNewEffect: '+۲۵٪ شعاع جذب',
+        shortRankEffect: '+۲۵٪ شعاع جذب',
       },
       combat_boots: {
         title: 'پوتین‌های رزمی',
         categoryLabel: 'جانبی',
         newEffect: '+۱۲٪ سرعت حرکت در هر رتبه.',
         rankEffect: '+۱۲٪ سرعت حرکت.',
+        shortNewEffect: '+۱۲٪ سرعت حرکت',
+        shortRankEffect: '+۱۲٪ سرعت حرکت',
       },
       reactive_plating: {
         title: 'زره واکنشی',
         categoryLabel: 'جانبی',
         newEffect: '+۱۵ حداکثر جان و بازیابی ۲۰٪ جان هنگام دریافت.',
         rankEffect: '+۱۵ حداکثر جان و بازیابی ۲۰٪ جان.',
+        shortNewEffect: '+۱۵ جان و +۲۰٪ درمان',
+        shortRankEffect: '+۱۵ جان و +۲۰٪ درمان',
       },
       capacitor_coil: {
         title: 'سیم‌پیچ خازنی',
         categoryLabel: 'جانبی',
         newEffect: '+۷٪ سرعت شارژ و +۸٪ شعاع اثر سلاح در هر رتبه.',
         rankEffect: '+۷٪ سرعت شارژ و +۸٪ شعاع اثر سلاح.',
+        shortNewEffect: '+۷٪ شارژ · +۸٪ شعاع',
+        shortRankEffect: '+۷٪ شارژ · +۸٪ شعاع',
       },
       gyro_stabilizer: {
         title: 'پایدارکننده ژیروسکوپی',
         categoryLabel: 'جانبی',
         newEffect: '+۱۲٪ سرعت پرتابه و +۱ نفوذ/کمانه در هر رتبه.',
         rankEffect: '+۱۲٪ سرعت پرتابه و +۱ نفوذ/کمانه.',
+        shortNewEffect: '+۱۲٪ سرعت · +۱ نفوذ',
+        shortRankEffect: '+۱۲٪ سرعت · +۱ نفوذ',
       },
       targeting_optics: {
         title: 'اپتیک هدف‌گیری',
         categoryLabel: 'جانبی',
         newEffect: '+۷٪ شانس ضربه بحرانی (۱.۷۵x) و +۱۰٪ برد سلاح در هر رتبه.',
         rankEffect: '+۷٪ شانس ضربه بحرانی و +۱۰٪ برد سلاح.',
+        shortNewEffect: '+۷٪ بحرانی · +۱۰٪ برد',
+        shortRankEffect: '+۷٪ بحرانی · +۱۰٪ برد',
       },
       swarm_barrage: {
         title: 'طوفان موشکی طلایی',
         categoryLabel: 'تکامل',
         newEffect: 'تکامل‌یافته! رگبار پیوسته مینی‌موشک‌های طلایی فوق‌سریع.',
         rankEffect: 'تکامل‌یافته! رگبار پیوسته مینی‌موشک‌های طلایی فوق‌سریع.',
+        shortNewEffect: 'رگبار پیوسته موشک طلایی',
+        shortRankEffect: 'رگبار پیوسته موشک طلایی',
       },
       plasma_sawblades: {
         title: 'اره‌های پلاسمایی',
         categoryLabel: 'تکامل',
         newEffect: 'تکامل‌یافته! تیغه‌های انرژی پرسرعت و دائمی با مدار گسترده‌تر.',
         rankEffect: 'تکامل‌یافته! تیغه‌های انرژی پرسرعت و دائمی با مدار گسترده‌تر.',
+        shortNewEffect: 'تیغه‌های پلاسمای دائمی',
+        shortRankEffect: 'تیغه‌های پلاسمای دائمی',
       },
       carpet_bombing: {
         title: 'بمباران فرش‌گونه',
         categoryLabel: 'تکامل',
         newEffect: 'تکامل‌یافته! ضربات خوشه‌ای سریع با مناطق آتش ماندگار.',
         rankEffect: 'تکامل‌یافته! ضربات خوشه‌ای سریع با مناطق آتش ماندگار.',
+        shortNewEffect: 'بمباران خوشه‌ای آتشین',
+        shortRankEffect: 'بمباران خوشه‌ای آتشین',
       },
       ion_storm: {
         title: 'مولد طوفان یونی',
         categoryLabel: 'تکامل',
         newEffect: 'تکامل‌یافته! قوس‌های آذرخش پیوسته به همراه پالس گیج‌کننده ولتاژ بالا.',
         rankEffect: 'تکامل‌یافته! قوس‌های آذرخش پیوسته به همراه پالس گیج‌کننده ولتاژ بالا.',
+        shortNewEffect: 'آذرخش زنجیره‌ای + گیجی',
+        shortRankEffect: 'آذرخش زنجیره‌ای + گیجی',
       },
       railgun_lance: {
         title: 'نیزه ریل‌گان',
         categoryLabel: 'تکامل',
         newEffect: 'تکامل‌یافته! پرتوهای نافذ با رد برق‌دار روی زمین و انشعاب در برخورد.',
         rankEffect: 'تکامل‌یافته! پرتوهای نافذ با رد برق‌دار روی زمین و انشعاب در برخورد.',
+        shortNewEffect: 'پرتو نافذ + رد برقی',
+        shortRankEffect: 'پرتو نافذ + رد برقی',
       },
       autonomous_bastion: {
         title: 'دژ خودکار سنگین',
         categoryLabel: 'تکامل',
         newEffect: 'تکامل‌یافته! برجک‌های دولول بادوام با مینی‌راکت و پالس سپر.',
         rankEffect: 'تکامل‌یافته! برجک‌های دولول بادوام با مینی‌راکت و پالس سپر.',
+        shortNewEffect: 'برجک دولول + راکت و سپر',
+        shortRankEffect: 'برجک دولول + راکت و سپر',
       },
       supply_drop: {
         title: 'جیره اضطراری',
         categoryLabel: 'تدارکات',
         newEffect: 'تمام تجهیزات کامل است! بازیابی ۳۵٪ حداکثر جان.',
         rankEffect: 'تمام تجهیزات کامل است! بازیابی ۳۵٪ حداکثر جان.',
+        shortNewEffect: 'بازیابی ۳۵٪ جان',
+        shortRankEffect: 'بازیابی ۳۵٪ جان',
       },
     },
     milestones: {
       first_deployment: {
         title: 'اولین اعزام',
         description: '۲ دقیقه در یک عملیات زنده بمانید.',
+        shortDescription: 'بقا به مدت ۲ دقیقه',
         rewardLabel: '+۳۰ مدال تاکتیکی',
       },
       field_scavenger: {
         title: 'جمع‌آور میدان',
         description: '۲۰۰ واحد دشمن را در مجموع عملیات‌ها حذف کنید.',
+        shortDescription: 'حذف ۲۰۰ دشمن',
         rewardLabel: '+۴۰ مدال تاکتیکی',
       },
       air_defense: {
         title: 'پدافند هوایی',
         description: 'اولین جت جنگنده غول‌آسا را شکست دهید.',
+        shortDescription: 'شکست ۱ غول جت',
         rewardLabel: '+۵۰ مدال تاکتیکی',
       },
       master_tactician: {
         title: 'استاد تاکتیک',
         description: 'یک سلاح را در میدان نبرد تکامل دهید.',
+        shortDescription: 'تکامل ۱ سلاح',
         rewardLabel: 'نقشه: میدان آزمایش جنگل',
       },
       blitz_victor: {
         title: 'فاتح حمله سریع',
         description: 'یک عملیات ۵ دقیقه‌ای حمله سریع را با پیروزی به پایان برسانید.',
+        shortDescription: 'پیروزی در ۵ دقیقه',
         rewardLabel: '+۶۵ مدال تاکتیکی',
       },
       veteran_slayer: {
         title: 'شکارچی کهنه‌کار',
         description: '۱٬۲۰۰ واحد دشمن را در مجموع عملیات‌ها حذف کنید.',
+        shortDescription: 'حذف ۱٬۲۰۰ دشمن',
         rewardLabel: 'سرباز: سروان ماشه‌چکان',
       },
       threat_escalation: {
         title: 'تشدید تهدید',
         description: 'یک عملیات را با حداقل ۱ عامل تشدید تهدید به پیروزی برسانید.',
+        shortDescription: 'پیروزی با ۱+ تهدید',
         rewardLabel: '+۸۵ مدال تاکتیکی',
       },
       ace_interceptor: {
         title: 'رهگیر آس',
         description: '۵ جت جنگنده غول‌آسا را در مجموع عملیات‌ها شکست دهید.',
+        shortDescription: 'شکست ۵ غول جت',
         rewardLabel: 'نقشه: دهانه آزمایش آتشفشانی',
       },
       iron_will: {
         title: 'اراده آهنین',
         description: 'یک عملیات ۱۵ دقیقه‌ای کامل را با پیروزی تمام کنید.',
+        shortDescription: 'پیروزی در ۱۵ دقیقه',
         rewardLabel: 'سرباز: ستوان گلیچ‌بایت',
       },
       apex_commander: {
         title: 'فرمانده برتر',
         description: 'یک عملیات را با هر ۳ عامل تهدید فعال به پایان برسانید.',
+        shortDescription: 'پیروزی با ۳ تهدید',
         rewardLabel: '+۱۵۰ مدال تاکتیکی',
       },
     },
@@ -1038,6 +1129,9 @@ export const TRANSLATIONS: Record<
       languageDesc: 'Switch all menus, HUD & canvas labels immediately (Default: Persian)',
       languageFa: 'فارسی (پیش‌فرض)',
       languageEn: 'English',
+      compactDescriptionsTitle: 'Less Descriptions',
+      compactDescriptionsDesc: 'Shorten weapon, ability, upgrade, and codex descriptions',
+      compactDescriptionsShort: 'Less info',
       masterVolume: 'Master Volume',
       sfxVolume: 'SFX Volume',
       muteAudio: 'Mute All Audio',
@@ -1077,30 +1171,37 @@ export const TRANSLATIONS: Record<
       maxHp: {
         title: 'Reinforced Hull',
         perRankLabel: '+5% Max HP',
+        shortPerRankLabel: '+5% HP',
       },
       damage: {
         title: 'Ordnance Calibrator',
         perRankLabel: '+5% Damage',
+        shortPerRankLabel: '+5% DMG',
       },
       moveSpeed: {
         title: 'Servo Thrusters',
         perRankLabel: '+5% Move Speed',
+        shortPerRankLabel: '+5% SPD',
       },
       medalGain: {
         title: 'Bounty Scrambler',
         perRankLabel: '+10% Medal Gain',
+        shortPerRankLabel: '+10% Medals',
       },
       rerollTokens: {
         title: 'Tactical Reroll',
         perRankLabel: '+1 Start Reroll',
+        shortPerRankLabel: '+1 Reroll',
       },
       banishTokens: {
         title: 'Arsenal Banish',
         perRankLabel: '+1 Start Banish',
+        shortPerRankLabel: '+1 Banish',
       },
       emergencySupply: {
         title: 'Emergency Supply Drop',
         perRankLabel: '+1 Reroll & Banish / Boss',
+        shortPerRankLabel: '+1/Boss',
       },
     },
     records: {
@@ -1266,41 +1367,49 @@ export const TRANSLATIONS: Record<
         name: 'Generalissimo Plastic',
         weaponName: 'Homing Micro-Missiles',
         statSummary: 'High Max HP · +20% XP Magnet',
+        shortStatSummary: 'High HP · +20% Mag',
       },
       field_marshal: {
         name: 'Sgt. Tinplate',
         weaponName: 'Tactical Mortar Shells',
         statSummary: '+15% Armor · +15% Proj. Speed',
+        shortStatSummary: '+15% Armor/Vel',
       },
       nuclear_scientist: {
         name: 'Prof. Sparkplug',
         weaponName: 'Orbiting Isotope Orbs',
         statSummary: '+20% Move Speed · +15% Cooldown',
+        shortStatSummary: '+20% SPD · +15% CD',
       },
       admiral: {
         name: 'Commodore Tubboat',
         weaponName: 'EMP Shockwave Pulse',
         statSummary: '+25% Area of Effect Radius',
+        shortStatSummary: '+25% Area',
       },
       logistics_chief: {
         name: 'Quartermaster Crate',
         weaponName: 'Homing Micro-Missiles',
         statSummary: '+30% XP Gain · +1 Level Choice',
+        shortStatSummary: '+30% XP · +1 Card',
       },
       artillery_ace: {
         name: 'Capt. Triggerfinger',
         weaponName: 'Tactical Mortar Shells',
         statSummary: '+20% Area · +15% Cooldown',
+        shortStatSummary: '+20% Area · +15% CD',
       },
       cyber_commando: {
         name: 'Lt. Glitchbyte',
         weaponName: 'EMP Shockwave Pulse',
         statSummary: '+15% Speed · +15% Armor · +15% CD',
+        shortStatSummary: '+15% SPD/ARM/CD',
       },
       ballistics_engineer: {
         name: 'Eng. Ricochet',
         weaponName: 'Ricochet Gauss Slug',
         statSummary: '+1 Pierce/Bounce · +20% Proj. Speed',
+        shortStatSummary: '+1 Bounce · +20% Vel',
         ultimateName: 'Overcharged Rail-Salvo',
         ultimateDesc: 'Fires a piercing fan of hyper-velocity rail slugs',
       },
@@ -1308,6 +1417,7 @@ export const TRANSLATIONS: Record<
         name: 'Corp. Sandbag',
         weaponName: 'Deployable Sentry Turret',
         statSummary: '+25% Turret Uptime · +20% Turret Rate',
+        shortStatSummary: '+25% Dur · +20% Rate',
         ultimateName: 'Perimeter Bastion Drop',
         ultimateDesc: 'Deploys a ring of 4 auto-turrets + protective shockwave',
       },
@@ -1343,16 +1453,19 @@ export const TRANSLATIONS: Record<
         label: '5 Min (Blitz)',
         shortLabel: '5m Blitz',
         description: 'Fast XP curve · Bosses at 2:30 & 4:30 · 1.0x Medals',
+        shortDescription: 'Boss 2:30/4:30 · 1x',
       },
       operation: {
         label: '15 Min (Full Operation)',
         shortLabel: '15m Operation',
         description: '1.6x XP pacing · 3 Phases + Double Boss · 2.0x Victory Medals',
+        shortDescription: '3 Phases · 2x Medals',
       },
       endless: {
         label: 'Endless',
         shortLabel: 'Endless',
         description: 'Timer counts up · Boss every 4:00 · Scales every minute',
+        shortDescription: 'Boss / 4:00 · Infinite',
       },
     },
     doctrines: {
@@ -1360,21 +1473,25 @@ export const TRANSLATIONS: Record<
         name: 'Standard',
         shortLabel: 'Standard',
         effectSummary: 'Balanced baseline stats',
+        shortEffectSummary: 'Balanced',
       },
       vanguard_tempo: {
         name: 'Vanguard Tempo',
         shortLabel: 'Vanguard',
         effectSummary: '+15% Speed & Cooldown · -15% Max HP',
+        shortEffectSummary: '+15% SPD/CD · -15% HP',
       },
       bastion_logistics: {
         name: 'Bastion Logistics',
         shortLabel: 'Bastion',
         effectSummary: '+25% Max HP & Pickup · -12% Move Speed',
+        shortEffectSummary: '+25% HP/Mag · -12% SPD',
       },
       high_stakes: {
         name: 'High-Stakes Field',
         shortLabel: 'High-Stakes',
         effectSummary: '+20% Medals · +15% Damage · +15% Damage Taken',
+        shortEffectSummary: '+20% Medals · +15% DMG',
       },
     },
     threats: {
@@ -1382,16 +1499,19 @@ export const TRANSLATIONS: Record<
         name: 'Double Swarm',
         shortLabel: 'Swarm',
         effectSummary: '+40% enemy spawns · -15% enemy HP',
+        shortEffectSummary: '+40% spawns',
       },
       hyper_speed: {
         name: 'Hyper Speed',
         shortLabel: 'Speed',
         effectSummary: 'Enemies +25% faster · +15% XP gain',
+        shortEffectSummary: '+25% foe SPD',
       },
       twin_air_wing: {
         name: 'Twin Air Wing',
         shortLabel: 'Twin Jets',
         effectSummary: '2 Fighter Jets per boss wave',
+        shortEffectSummary: '2 Jet bosses',
       },
     },
     elites: {
@@ -1399,11 +1519,13 @@ export const TRANSLATIONS: Record<
         name: 'Vanguard Shield-Bearer',
         shortLabel: 'Shield',
         roleSummary: 'Frontal armor arc · High XP drop',
+        shortRoleSummary: 'Front shield · High XP',
       },
       flanker_raider: {
         name: 'Flanker Raider',
         shortLabel: 'Flanker',
         roleSummary: 'Telegraphed lateral dash · Anti-camp',
+        shortRoleSummary: 'Side dasher',
       },
     },
     upgrades: {
@@ -1412,165 +1534,213 @@ export const TRANSLATIONS: Record<
         categoryLabel: 'Weapon',
         newEffect: 'Fires mini rockets with smoke trails at nearest enemies.',
         rankEffect: '+1 missile per volley and faster reload speed.',
+        shortNewEffect: 'Auto-homing rockets',
+        shortRankEffect: '+1 missile, faster CD',
       },
       isotope_orbs: {
         title: 'Orbiting Isotope Orbs',
         categoryLabel: 'Weapon',
         newEffect: 'Glowing green spheres orbit you and knock back foes.',
         rankEffect: '+1 orbiting sphere and faster rotation speed.',
+        shortNewEffect: 'Orbiting knockback orbs',
+        shortRankEffect: '+1 orb, faster spin',
       },
       mortar_shells: {
         title: 'Tactical Mortar Shells',
         categoryLabel: 'Weapon',
         newEffect: 'Lobs shells to nearby spots creating AoE blast rings.',
         rankEffect: 'Larger blast radius and heavier explosion damage.',
+        shortNewEffect: 'AoE mortar blasts',
+        shortRankEffect: '+Blast size & DMG',
       },
       emp_pulse: {
         title: 'EMP Shockwave Pulse',
         categoryLabel: 'Weapon',
         newEffect: 'Emits an electric ring that damages and stuns foes.',
         rankEffect: 'Wider shockwave ring, longer stun, faster recharge.',
+        shortNewEffect: 'Electric stun ring',
+        shortRankEffect: '+Area, stun & CD',
       },
       gauss_slug: {
         title: 'Ricochet Gauss Slug',
         categoryLabel: 'Weapon',
         newEffect: 'Fires high-velocity kinetic darts that bounce between targets.',
         rankEffect: '+1 bounce/dart scaling, faster velocity & heavier kinetic hit.',
+        shortNewEffect: 'Bouncing kinetic dart',
+        shortRankEffect: '+1 bounce & DMG',
       },
       sentry_turret: {
         title: 'Deployable Sentry Turret',
         categoryLabel: 'Weapon',
         newEffect: 'Drops self-targeting auto-turrets firing rapid kinetic bursts.',
         rankEffect: 'More active turrets, longer uptime, and faster burst fire.',
+        shortNewEffect: 'Auto-firing turrets',
+        shortRankEffect: '+Count, uptime & rate',
       },
       radar_magnet: {
         title: 'Radar Magnet',
         categoryLabel: 'Passive',
         newEffect: '+25% XP gem pickup radius per rank.',
         rankEffect: '+25% XP gem pickup radius.',
+        shortNewEffect: '+25% Pickup Range',
+        shortRankEffect: '+25% Pickup Range',
       },
       combat_boots: {
         title: 'Combat Boots',
         categoryLabel: 'Passive',
         newEffect: '+12% movement speed per rank.',
         rankEffect: '+12% movement speed.',
+        shortNewEffect: '+12% Move Speed',
+        shortRankEffect: '+12% Move Speed',
       },
       reactive_plating: {
         title: 'Reactive Plating',
         categoryLabel: 'Passive',
         newEffect: '+15 Max HP and restores 20% HP on pickup.',
         rankEffect: '+15 Max HP and restores 20% HP.',
+        shortNewEffect: '+15 HP, +20% Heal',
+        shortRankEffect: '+15 HP, +20% Heal',
       },
       capacitor_coil: {
         title: 'Capacitor Coil',
         categoryLabel: 'Passive',
         newEffect: '+7% Cooldown Speed & +8% Weapon Area per rank.',
         rankEffect: '+7% Cooldown Speed & +8% Weapon Area.',
+        shortNewEffect: '+7% CD · +8% Area',
+        shortRankEffect: '+7% CD · +8% Area',
       },
       gyro_stabilizer: {
         title: 'Gyro Stabilizer',
         categoryLabel: 'Passive',
         newEffect: '+12% Projectile Speed & +1 Pierce/Bounce per rank.',
         rankEffect: '+12% Projectile Speed & +1 Pierce/Bounce.',
+        shortNewEffect: '+12% Vel · +1 Pierce',
+        shortRankEffect: '+12% Vel · +1 Pierce',
       },
       targeting_optics: {
         title: 'Targeting Optics',
         categoryLabel: 'Passive',
         newEffect: '+7% Crit Chance (1.75x DMG) & +10% Weapon Range per rank.',
         rankEffect: '+7% Crit Chance & +10% Weapon Range.',
+        shortNewEffect: '+7% Crit · +10% Range',
+        shortRankEffect: '+7% Crit · +10% Range',
       },
       swarm_barrage: {
         title: 'Swarm Barrage',
         categoryLabel: 'Evolution',
         newEffect: 'Evolved! Fires continuous streams of high-speed golden micro-missiles.',
         rankEffect: 'Evolved! Fires continuous streams of high-speed golden micro-missiles.',
+        shortNewEffect: 'Golden missile stream',
+        shortRankEffect: 'Golden missile stream',
       },
       plasma_sawblades: {
         title: 'Plasma Sawblades',
         categoryLabel: 'Evolution',
         newEffect: 'Evolved! Permanent fast-spinning energy blades with wider orbit radius.',
         rankEffect: 'Evolved! Permanent fast-spinning energy blades with wider orbit radius.',
+        shortNewEffect: 'Permanent energy blades',
+        shortRankEffect: 'Permanent energy blades',
       },
       carpet_bombing: {
         title: 'Carpet Bombing',
         categoryLabel: 'Evolution',
         newEffect: 'Evolved! Rapid multi-shell cluster strikes leaving lingering fire zones.',
         rankEffect: 'Evolved! Rapid multi-shell cluster strikes leaving lingering fire zones.',
+        shortNewEffect: 'Cluster fire strikes',
+        shortRankEffect: 'Cluster fire strikes',
       },
       ion_storm: {
         title: 'Ion Storm Generator',
         categoryLabel: 'Evolution',
         newEffect: 'Evolved! Continuous chain-lightning arcs plus wider high-voltage stun pulses.',
         rankEffect: 'Evolved! Continuous chain-lightning arcs plus wider high-voltage stun pulses.',
+        shortNewEffect: 'Chain lightning + stun',
+        shortRankEffect: 'Chain lightning + stun',
       },
       railgun_lance: {
         title: 'Railgun Lance',
         categoryLabel: 'Evolution',
         newEffect: 'Evolved! Piercing beam-slugs leave electrified ground trails and split on impact.',
         rankEffect: 'Evolved! Piercing beam-slugs leave electrified ground trails and split on impact.',
+        shortNewEffect: 'Piercing shock beams',
+        shortRankEffect: 'Piercing shock beams',
       },
       autonomous_bastion: {
         title: 'Autonomous Bastion',
         categoryLabel: 'Evolution',
         newEffect: 'Evolved! Long-lived twin-barrel heavy turrets with micro-rockets & shield pulses.',
         rankEffect: 'Evolved! Long-lived twin-barrel heavy turrets with micro-rockets & shield pulses.',
+        shortNewEffect: 'Twin turrets + rockets',
+        shortRankEffect: 'Twin turrets + rockets',
       },
       supply_drop: {
         title: 'Emergency Ration',
         categoryLabel: 'Supply',
         newEffect: 'All gear maxed! Restores 35% Max HP.',
         rankEffect: 'All gear maxed! Restores 35% Max HP.',
+        shortNewEffect: 'Heal 35% Max HP',
+        shortRankEffect: 'Heal 35% Max HP',
       },
     },
     milestones: {
       first_deployment: {
         title: 'First Deployment',
         description: 'Survive 2 minutes in a single deployment.',
+        shortDescription: 'Survive 2 min',
         rewardLabel: '+30 Tactical Medals',
       },
       field_scavenger: {
         title: 'Field Scavenger',
         description: 'Defeat 200 enemy units across all deployments.',
+        shortDescription: '200 total kills',
         rewardLabel: '+40 Tactical Medals',
       },
       air_defense: {
         title: 'Air Defense',
         description: 'Defeat your first Fighter Jet Boss.',
+        shortDescription: 'Defeat 1 Jet boss',
         rewardLabel: '+50 Tactical Medals',
       },
       master_tactician: {
         title: 'Master Tactician',
         description: 'Evolve any weapon in combat.',
+        shortDescription: 'Evolve 1 weapon',
         rewardLabel: 'Map: Jungle Proving Ground',
       },
       blitz_victor: {
         title: 'Blitz Victor',
         description: 'Clear a 5-minute Blitz operation.',
+        shortDescription: 'Clear 5m Blitz',
         rewardLabel: '+65 Tactical Medals',
       },
       veteran_slayer: {
         title: 'Veteran Slayer',
         description: 'Defeat 1,200 enemy units across all deployments.',
+        shortDescription: '1,200 total kills',
         rewardLabel: 'Operative: Capt. Triggerfinger',
       },
       threat_escalation: {
         title: 'Threat Escalation',
         description: 'Clear any operation with 1+ Threat Modifier active.',
+        shortDescription: 'Clear w/ 1+ Threat',
         rewardLabel: '+85 Tactical Medals',
       },
       ace_interceptor: {
         title: 'Ace Interceptor',
         description: 'Defeat 5 Fighter Jet Bosses across all deployments.',
+        shortDescription: 'Defeat 5 Jet bosses',
         rewardLabel: 'Map: Volcanic Test Crater',
       },
       iron_will: {
         title: 'Iron Will',
         description: 'Clear a 15-minute Full Operation.',
+        shortDescription: 'Clear 15m Operation',
         rewardLabel: 'Operative: Lt. Glitchbyte',
       },
       apex_commander: {
         title: 'Apex Commander',
         description: 'Clear an operation with all 3 Threat Modifiers active.',
+        shortDescription: 'Clear w/ 3 Threats',
         rewardLabel: '+150 Tactical Medals',
       },
     },
@@ -1608,7 +1778,8 @@ export function getLocalizedUpgradeNameByEnglishTitle(
 
 export function getLocalizedUpgradeOption(
   opt: UpgradeOption,
-  lang: LanguageCode
+  lang: LanguageCode,
+  compact = false
 ): {
   title: string;
   effect: string;
@@ -1619,7 +1790,15 @@ export function getLocalizedUpgradeOption(
   const tr = getTranslations(lang);
   const up = tr.upgrades[opt.id];
   const title = up ? up.title : opt.title;
-  const effect = up ? (opt.currentRank === 0 ? up.newEffect : up.rankEffect) : opt.effect;
+  const effect = up
+    ? opt.currentRank === 0
+      ? compact
+        ? (up.shortNewEffect ?? up.newEffect)
+        : up.newEffect
+      : compact
+        ? (up.shortRankEffect ?? up.rankEffect)
+        : up.rankEffect
+    : opt.effect;
   const categoryLabel = up ? up.categoryLabel : opt.category;
 
   let evolutionTitle = opt.evolutionHint?.evolutionTitle;

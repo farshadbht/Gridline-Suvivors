@@ -14,6 +14,7 @@ import { CharacterIcon } from './CharacterIcon';
 interface UnlocksModalProps {
   unlocksState: UnlocksState;
   language?: LanguageCode;
+  compactDescriptions?: boolean;
   onClaim: (id: MilestoneId) => void;
   onClose: () => void;
 }
@@ -82,6 +83,7 @@ function RewardPreview({
 export function UnlocksModal({
   unlocksState,
   language = DEFAULT_LANGUAGE,
+  compactDescriptions = false,
   onClaim,
   onClose,
 }: UnlocksModalProps) {
@@ -110,7 +112,9 @@ export function UnlocksModal({
               >
                 {uTr.title}
               </h2>
-              <p className="text-[11px] sm:text-xs text-slate-400">{uTr.subtitle}</p>
+              {!compactDescriptions && (
+                <p className="text-[11px] sm:text-xs text-slate-400">{uTr.subtitle}</p>
+              )}
             </div>
           </div>
 
@@ -191,7 +195,9 @@ export function UnlocksModal({
                     </div>
 
                     <p className="mt-0.5 text-[11px] sm:text-xs text-slate-400 leading-snug">
-                      {mLoc?.description ?? milestone.description}
+                      {compactDescriptions
+                        ? (mLoc?.shortDescription ?? mLoc?.description ?? milestone.description)
+                        : (mLoc?.description ?? milestone.description)}
                     </p>
 
                     {!prog.unlocked && (

@@ -24,6 +24,7 @@ type CodexTab = 'all' | 'evolutions' | 'weapons' | 'passives' | 'threats';
 
 interface ArsenalCodexModalProps {
   language?: LanguageCode;
+  compactDescriptions?: boolean;
   onClose: () => void;
 }
 
@@ -32,6 +33,7 @@ const PASSIVES = UPGRADE_POOL.filter((item) => item.category === 'Passive');
 
 export function ArsenalCodexModal({
   language = DEFAULT_LANGUAGE,
+  compactDescriptions = false,
   onClose,
 }: ArsenalCodexModalProps) {
   const [tab, setTab] = useState<CodexTab>('all');
@@ -64,7 +66,9 @@ export function ArsenalCodexModal({
               >
                 {cTr.title}
               </h2>
-              <p className="text-[10px] sm:text-[11px] text-slate-400">{cTr.subtitle}</p>
+              {!compactDescriptions && (
+                <p className="text-[10px] sm:text-[11px] text-slate-400">{cTr.subtitle}</p>
+              )}
             </div>
           </div>
 
@@ -184,7 +188,9 @@ export function ArsenalCodexModal({
                     </div>
 
                     <p className="mt-1.5 text-[11px] text-slate-300 leading-snug">
-                      {evoLoc?.newEffect ?? evo.effect}
+                      {compactDescriptions
+                        ? (evoLoc?.shortNewEffect ?? evoLoc?.newEffect ?? evo.effect)
+                        : (evoLoc?.newEffect ?? evo.effect)}
                     </p>
                   </div>
                 );
@@ -233,12 +239,16 @@ export function ArsenalCodexModal({
                           </span>
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
-                          {wLoc?.newEffect ?? weapon.newEffect}
+                          {compactDescriptions
+                            ? (wLoc?.shortNewEffect ?? wLoc?.newEffect ?? weapon.newEffect)
+                            : (wLoc?.newEffect ?? weapon.newEffect)}
                         </p>
-                        <p className="mt-0.5 text-[10px] text-slate-400 leading-snug">
-                          {language === 'fa' ? 'ارتقا:' : 'Rank up:'}{' '}
-                          {wLoc?.rankEffect ?? weapon.rankEffect}
-                        </p>
+                        {!compactDescriptions && (
+                          <p className="mt-0.5 text-[10px] text-slate-400 leading-snug">
+                            {language === 'fa' ? 'ارتقا:' : 'Rank up:'}{' '}
+                            {wLoc?.rankEffect ?? weapon.rankEffect}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -302,7 +312,9 @@ export function ArsenalCodexModal({
                           </span>
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
-                          {pLoc?.newEffect ?? passive.newEffect}
+                          {compactDescriptions
+                            ? (pLoc?.shortNewEffect ?? pLoc?.newEffect ?? passive.newEffect)
+                            : (pLoc?.newEffect ?? passive.newEffect)}
                         </p>
                       </div>
                     </div>
@@ -356,9 +368,13 @@ export function ArsenalCodexModal({
                           {formatLoc(cTr.medalBonus, mod.medalBonusPct)}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-400">{cTr.activeThreatMod}</div>
+                      {!compactDescriptions && (
+                        <div className="text-[10px] text-slate-400">{cTr.activeThreatMod}</div>
+                      )}
                       <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
-                        {mLoc?.effectSummary ?? mod.effectSummary}
+                        {compactDescriptions
+                          ? (mLoc?.shortEffectSummary ?? mLoc?.effectSummary ?? mod.effectSummary)
+                          : (mLoc?.effectSummary ?? mod.effectSummary)}
                       </p>
                     </div>
                   </div>
@@ -382,9 +398,13 @@ export function ArsenalCodexModal({
                       >
                         {eLoc?.name ?? elite.name}
                       </div>
-                      <div className="text-[10px] text-slate-400">{cTr.fieldElite}</div>
+                      {!compactDescriptions && (
+                        <div className="text-[10px] text-slate-400">{cTr.fieldElite}</div>
+                      )}
                       <p className="mt-0.5 text-[11px] text-slate-300 leading-snug">
-                        {eLoc?.roleSummary ?? elite.roleSummary}
+                        {compactDescriptions
+                          ? (eLoc?.shortRoleSummary ?? eLoc?.roleSummary ?? elite.roleSummary)
+                          : (eLoc?.roleSummary ?? elite.roleSummary)}
                       </p>
                     </div>
                   </div>

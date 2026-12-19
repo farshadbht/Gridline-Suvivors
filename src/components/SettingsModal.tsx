@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Check,
+  FileText,
   Gauge,
   Globe,
   SlidersHorizontal,
@@ -107,7 +108,9 @@ export function SettingsModal({
               >
                 {s.title}
               </h2>
-              <p className="text-[11px] text-slate-400">{s.subtitle}</p>
+              {!settings.compactDescriptions && (
+                <p className="text-[11px] text-slate-400">{s.subtitle}</p>
+              )}
             </div>
           </div>
 
@@ -166,6 +169,34 @@ export function SettingsModal({
             })}
           </div>
         </div>
+
+        {/* Less Descriptions / Compact Mode Checkbox */}
+        <label className="mt-2 rounded-xl bg-slate-950/80 border border-slate-800 hover:border-sky-500/40 p-2.5 sm:px-3 sm:py-2 flex items-center justify-between gap-2.5 cursor-pointer transition-colors">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileText className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <div
+                className="text-xs font-bold text-slate-100"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                {s.compactDescriptionsTitle}
+              </div>
+              {!settings.compactDescriptions && (
+                <p className="text-[10px] text-slate-400 leading-snug">
+                  {s.compactDescriptionsDesc}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <input
+            type="checkbox"
+            checked={settings.compactDescriptions}
+            onChange={(e) => onUpdateSettings({ compactDescriptions: e.target.checked })}
+            aria-label={s.compactDescriptionsTitle}
+            className="w-5 h-5 rounded accent-sky-400 cursor-pointer shrink-0"
+          />
+        </label>
 
         <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-2.5">
           {/* Audio & Haptics */}

@@ -31,7 +31,6 @@ import { ArsenalCodexModal } from './components/ArsenalCodexModal';
 import { BattleRecordsModal } from './components/BattleRecordsModal';
 import { CharacterIcon } from './components/CharacterIcon';
 import { DevTestPanel } from './components/DevTestPanel';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { SettingsModal } from './components/SettingsModal';
 import { isPackagedNativeApp } from './hooks/usePWAInstall';
 import { CharacterThreatBadges, EliteThreatBadges, ThreatIcon } from './components/ThreatBadgeIcon';
@@ -39,7 +38,7 @@ import { UnlocksModal } from './components/UnlocksModal';
 import { UpgradeIcon } from './components/UpgradeIcon';
 import { CHARACTER_LIST, CHARACTERS } from './config/characters';
 import { MILESTONE_BY_ID, MilestoneConfig, MilestoneId } from './config/milestones';
-import { GAME_MODES, GAME_MODE_LIST, GameModeId } from './config/modes';
+import { DEFAULT_GAME_MODE, GAME_MODES, GAME_MODE_LIST, GameModeId } from './config/modes';
 import { THEME_LIST, THEMES, ThemeId } from './config/themes';
 import {
   EVOLUTION_BY_WEAPON,
@@ -120,18 +119,18 @@ type TitleStage = 'attract' | 'hub' | 'setup';
 
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE',
-  modeId: 'blitz',
+  modeId: DEFAULT_GAME_MODE,
   gameSpeed: 1,
   cameraZoom: loadCameraZoom(),
   characterId: 'supreme_leader',
   themeId: 'desert',
   doctrineId: 'standard',
-  timeRemainingSec: 300,
+  timeRemainingSec: GAME_MODES[DEFAULT_GAME_MODE].durationSec ?? 0,
   timeSurvivedSec: 0,
   hp: 140,
   maxHp: 140,
   xp: 0,
-  xpToNext: 25,
+  xpToNext: Math.round(25 * GAME_MODES[DEFAULT_GAME_MODE].xpCurveMultiplier),
   level: 1,
   kills: 0,
   gemsCollected: 0,
@@ -307,7 +306,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [selectedTheme, setSelectedTheme] = useState<ThemeId>('desert');
   const [selectedCharacter, setSelectedCharacter] = useState<CharacterId>('supreme_leader');
-  const [selectedMode, setSelectedMode] = useState<GameModeId>('blitz');
+  const [selectedMode, setSelectedMode] = useState<GameModeId>(DEFAULT_GAME_MODE);
   const [selectedDoctrine, setSelectedDoctrine] = useState<TacticalDoctrineId>('standard');
   const [buildDrawerOpen, setBuildDrawerOpen] = useState(false);
   const [selectedThreats, setSelectedThreats] = useState<ThreatModifiersState>(() =>
@@ -1470,8 +1469,6 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <PWAInstallButton language={lang} />
-
                   <button
                     type="button"
                     onClick={handleToggleMute}
@@ -1778,7 +1775,12 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400">
-                  <span className="hidden md:inline">{tr.modes[selectedMode].description}</span>
+                  <span className="hidden md:inline">
+                    {settings.compactDescriptions
+                      ? (tr.modes[selectedMode].shortDescription ??
+                        tr.modes[selectedMode].description)
+                      : tr.modes[selectedMode].description}
+                  </span>
                   {selectedMode === 'endless' && endlessBestSec > 0 && (
                     <span className="font-mono font-bold tabular-nums text-amber-400 whitespace-nowrap">
                       {tr.records.endlessBest}: {formatClock(endlessBestSec)}
@@ -1835,7 +1837,9 @@ export default function App() {
                             {docLoc.shortLabel}
                           </div>
                           <div className="text-[9px] text-slate-400 leading-tight truncate">
-                            {docLoc.effectSummary}
+                            {settings.compactDescriptions
+                              ? (docLoc.shortEffectSummary ?? docLoc.effectSummary)
+                              : docLoc.effectSummary}
                           </div>
                         </div>
                       </button>
@@ -1904,7 +1908,9 @@ export default function App() {
                               {modLoc.name}
                             </div>
                             <div className="text-[9px] text-slate-400 leading-tight truncate">
-                              {modLoc.effectSummary}
+                              {settings.compactDescriptions
+                                ? (modLoc.shortEffectSummary ?? modLoc.effectSummary)
+                                : modLoc.effectSummary}
                             </div>
                           </div>
                         </div>
@@ -1999,12 +2005,16 @@ export default function App() {
                             {charLoc.weaponName}
                           </div>
                           <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                            {charLoc.statSummary}
+                            {settings.compactDescriptions
+                              ? (charLoc.shortStatSummary ?? charLoc.statSummary)
+                              : charLoc.statSummary}
                           </div>
                           {char.ultimate && charLoc.ultimateName && (
                             <div
                               className="mt-0.5 w-full truncate text-[8.5px] font-mono font-bold text-amber-300/95 leading-tight"
-                              title={charLoc.ultimateDesc}
+                              title={
+                                settings.compactDescriptions ? undefined : charLoc.ultimateDesc
+                              }
                             >
                               {tr.setup.specialUltTag}: {charLoc.ultimateName}
                             </div>
@@ -2071,6 +2081,19 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <label className="min-h-[38px] flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer whitespace-nowrap select-none">
+                    <input
+                      type="checkbox"
+                      checked={settings.compactDescriptions}
+                      onChange={(e) =>
+                        handleUpdateSettings({ compactDescriptions: e.target.checked })
+                      }
+                      aria-label={tr.settings.compactDescriptionsTitle}
+                      className="w-3.5 h-3.5 rounded accent-sky-400 cursor-pointer shrink-0"
+                    />
+                    <span>{tr.settings.compactDescriptionsShort}</span>
+                  </label>
+
                   <button
                     type="button"
                     onClick={() => setArmoryOpen(true)}
@@ -2119,7 +2142,11 @@ export default function App() {
 
       {/* Arsenal Codex Modal: Weapons, Passives & Evolution Recipes */}
       {hud.gameState === 'TITLE' && arsenalOpen && !isPortrait && (
-        <ArsenalCodexModal language={lang} onClose={() => setArsenalOpen(false)} />
+        <ArsenalCodexModal
+          language={lang}
+          compactDescriptions={settings.compactDescriptions}
+          onClose={() => setArsenalOpen(false)}
+        />
       )}
 
       {/* Unlocks Checklist Modal */}
@@ -2127,6 +2154,7 @@ export default function App() {
         <UnlocksModal
           unlocksState={unlocks}
           language={lang}
+          compactDescriptions={settings.compactDescriptions}
           onClaim={handleClaimMilestone}
           onClose={() => setUnlocksOpen(false)}
         />
@@ -2163,7 +2191,11 @@ export default function App() {
                 >
                   {tr.armory.title}
                 </h2>
-                <p className="text-[10px] sm:text-[11px] text-slate-400">{tr.armory.subtitle}</p>
+                {!settings.compactDescriptions && (
+                  <p className="text-[10px] sm:text-[11px] text-slate-400">
+                    {tr.armory.subtitle}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0">
@@ -2214,7 +2246,9 @@ export default function App() {
                         </div>
                         <div className="mt-0.5 text-[10px] font-medium text-slate-400 leading-tight">
                           <span style={{ color: upg.accentColor }}>
-                            {upgLoc?.perRankLabel ?? upg.perRankLabel}
+                            {settings.compactDescriptions
+                              ? (upgLoc?.shortPerRankLabel ?? upgLoc?.perRankLabel ?? upg.perRankLabel)
+                              : (upgLoc?.perRankLabel ?? upg.perRankLabel)}
                           </span>
                           <span className="mx-1 text-slate-600" aria-hidden="true">
                             ·
@@ -2281,13 +2315,15 @@ export default function App() {
                   {meta.totalMedalsEarned} {tr.common.medalsShort}
                 </strong>
               </span>
-              <span>
-                {!isCharacterUnlocked('field_marshal', meta.totalMedalsEarned, unlocks.claimed)
-                  ? `${tr.characters.field_marshal.name}: ${meta.totalMedalsEarned}/100`
-                  : !isCharacterUnlocked('nuclear_scientist', meta.totalMedalsEarned, unlocks.claimed)
-                    ? `${tr.characters.nuclear_scientist.name}: ${meta.totalMedalsEarned}/250`
-                    : tr.armory.footerNote}
-              </span>
+              {!settings.compactDescriptions && (
+                <span>
+                  {!isCharacterUnlocked('field_marshal', meta.totalMedalsEarned, unlocks.claimed)
+                    ? `${tr.characters.field_marshal.name}: ${meta.totalMedalsEarned}/100`
+                    : !isCharacterUnlocked('nuclear_scientist', meta.totalMedalsEarned, unlocks.claimed)
+                      ? `${tr.characters.nuclear_scientist.name}: ${meta.totalMedalsEarned}/250`
+                      : tr.armory.footerNote}
+                </span>
+              )}
             </div>
           </section>
         </div>
@@ -2407,7 +2443,11 @@ export default function App() {
                 const isBanishable = opt.category === 'Weapon' || opt.category === 'Passive';
                 const cardDisabled = banishMode && !isBanishable;
                 const wasReplaced = banishNotice?.slotIndex === idx;
-                const locOpt = getLocalizedUpgradeOption(opt, lang);
+                const locOpt = getLocalizedUpgradeOption(
+                  opt,
+                  lang,
+                  settings.compactDescriptions
+                );
 
                 const rankLabel = isEvo
                   ? tr.records.evolvedTag

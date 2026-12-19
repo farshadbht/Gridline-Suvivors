@@ -1,5 +1,5 @@
 import { CHARACTERS } from '../config/characters';
-import { GAME_MODES, GameModeId } from '../config/modes';
+import { DEFAULT_GAME_MODE, GAME_MODES, GameModeId } from '../config/modes';
 import { ThemeConfig, ThemeId, THEMES } from '../config/themes';
 import {
   createDefaultThreatModifiers,
@@ -109,7 +109,7 @@ export class SurvivalEngine {
 
   private theme: ThemeConfig = THEMES.desert;
   private selectedCharacterId: CharacterId = 'supreme_leader';
-  private modeId: GameModeId = 'blitz';
+  private modeId: GameModeId = DEFAULT_GAME_MODE;
   private gameSpeed: 1 | 2 = 1;
   private cameraZoom: CameraZoomLevel = loadCameraZoom();
   private threatModifiers: ThreatModifiersState = createDefaultThreatModifiers();
@@ -118,7 +118,7 @@ export class SurvivalEngine {
   private gameState: GameState = 'TITLE';
   private pausedBeforePortrait = false;
   private elapsedSec = 0;
-  private timeRemaining = 300;
+  private timeRemaining = GAME_MODES[DEFAULT_GAME_MODE].durationSec ?? 0;
   private spawnTimer = 0.6;
   private droneTimer = 4.5;
   private juggTimer = 8.0;
@@ -201,7 +201,7 @@ export class SurvivalEngine {
   private dmgThrottleToggle = false;
 
   private lastHudState: GameState = 'TITLE';
-  private lastHudMode: GameModeId = 'blitz';
+  private lastHudMode: GameModeId = DEFAULT_GAME_MODE;
   private lastHudGameSpeed: 1 | 2 = 1;
   private lastHudZoom: CameraZoomLevel = 0.65;
   private lastHudChar: CharacterId = 'supreme_leader';

@@ -532,6 +532,7 @@ export type PerformanceMode = 'auto' | 'quality' | 'saver';
 
 export interface GameSettings {
   language: LanguageCode;
+  compactDescriptions: boolean;
   masterVolume: number;
   sfxVolume: number;
   muted: boolean;
@@ -542,10 +543,12 @@ export interface GameSettings {
 
 export const SETTINGS_STORAGE_KEY = 'gridline_survivor_settings_v1';
 export const LANGUAGE_STORAGE_KEY = 'gridline_survivor_lang_v1';
+export const COMPACT_DESCRIPTIONS_STORAGE_KEY = 'gridline_survivor_compact_desc_v1';
 const HAPTICS_LEGACY_KEY = 'gridline_survivor_haptics_v1';
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   language: DEFAULT_LANGUAGE,
+  compactDescriptions: false,
   masterVolume: 0.85,
   sfxVolume: 1.0,
   muted: false,
@@ -577,12 +580,15 @@ export function loadGameSettings(): GameSettings {
   const legacyZoom = loadCameraZoom();
   let legacyHaptics = true;
   let storedLang: LanguageCode = DEFAULT_LANGUAGE;
+  let storedCompact = false;
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       const rawHap = window.localStorage.getItem(HAPTICS_LEGACY_KEY);
       if (rawHap === '0') legacyHaptics = false;
       const rawLang = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
       storedLang = normalizeLanguage(rawLang, DEFAULT_LANGUAGE);
+      const rawCompact = window.localStorage.getItem(COMPACT_DESCRIPTIONS_STORAGE_KEY);
+      if (rawCompact === '1' || rawCompact === 'true') storedCompact = true;
     } catch {
       // Ignore storage errors
     }
@@ -591,6 +597,7 @@ export function loadGameSettings(): GameSettings {
   const fallback: GameSettings = {
     ...DEFAULT_GAME_SETTINGS,
     language: storedLang,
+    compactDescriptions: storedCompact,
     cameraZoom: legacyZoom,
     hapticsEnabled: legacyHaptics,
   };
@@ -604,6 +611,10 @@ export function loadGameSettings(): GameSettings {
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
       language: normalizeLanguage(parsed.language, fallback.language),
+      compactDescriptions:
+        typeof parsed.compactDescriptions === 'boolean'
+          ? parsed.compactDescriptions
+          : fallback.compactDescriptions,
       masterVolume: clampUnit(parsed.masterVolume, fallback.masterVolume),
       sfxVolume: clampUnit(parsed.sfxVolume, fallback.sfxVolume),
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : fallback.muted,
@@ -624,6 +635,10 @@ export function saveGameSettings(settings: GameSettings): void {
   try {
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, settings.language);
+    window.localStorage.setItem(
+      COMPACT_DESCRIPTIONS_STORAGE_KEY,
+      settings.compactDescriptions ? '1' : '0'
+    );
     window.localStorage.setItem(CAMERA_ZOOM_STORAGE_KEY, String(settings.cameraZoom));
     window.localStorage.setItem(HAPTICS_LEGACY_KEY, settings.hapticsEnabled ? '1' : '0');
   } catch {

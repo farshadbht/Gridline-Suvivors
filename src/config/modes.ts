@@ -9,6 +9,8 @@
 
 export type GameModeId = 'blitz' | 'operation' | 'endless';
 
+export const DEFAULT_GAME_MODE: GameModeId = 'operation';
+
 export interface GameModeConfig {
   id: GameModeId;
   label: string;
