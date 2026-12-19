@@ -15,6 +15,7 @@ interface UnlocksModalProps {
   unlocksState: UnlocksState;
   language?: LanguageCode;
   compactDescriptions?: boolean;
+  embedded?: boolean;
   onClaim: (id: MilestoneId) => void;
   onClose: () => void;
 }
@@ -84,6 +85,7 @@ export function UnlocksModal({
   unlocksState,
   language = DEFAULT_LANGUAGE,
   compactDescriptions = false,
+  embedded = false,
   onClaim,
   onClose,
 }: UnlocksModalProps) {
@@ -93,14 +95,20 @@ export function UnlocksModal({
   const unclaimedCount = getUnclaimedMilestoneCount(unlocksState);
   const pctSign = language === 'fa' ? '٪' : '%';
 
-  return (
-    <div
-      className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/75"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="unlocks-heading"
-    >
-      <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
+  const content = (
+    <>
+      {embedded ? (
+        <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-400">
+          <span>
+            {claimedCount}/{MILESTONES.length} {uTr.claimedBadge}
+          </span>
+          {unclaimedCount > 0 && (
+            <span className="font-bold text-amber-300">
+              {unclaimedCount} {tr.hub.unlocksTagClaim}
+            </span>
+          )}
+        </div>
+      ) : (
         <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2.5 min-w-0">
             <ListChecks className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />
@@ -139,6 +147,7 @@ export function UnlocksModal({
             </button>
           </div>
         </div>
+      )}
 
         <ol className="mt-3 flex flex-col gap-2">
           {MILESTONES.map((milestone, index) => {
@@ -261,6 +270,20 @@ export function UnlocksModal({
             );
           })}
         </ol>
+    </>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <div
+      className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/75"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="unlocks-heading"
+    >
+      <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
+        {content}
       </section>
     </div>
   );

@@ -136,10 +136,15 @@ export const TRANSLATIONS: Record<
       settings: string;
       settingsSub: string;
       installTitle: string;
+      startBtn: string;
+      quickStartBtn: string;
+      extrasBtn: string;
     };
     setup: {
       missionSetup: string;
       deployBtn: string;
+      playBtn: string;
+      modifiersBtn: string;
       selectOperative: string;
       selectZone: string;
       selectMode: string;
@@ -165,6 +170,7 @@ export const TRANSLATIONS: Record<
       compactDescriptionsShort: string;
       masterVolume: string;
       sfxVolume: string;
+      musicVolume: string;
       muteAudio: string;
       haptics: string;
       hapticsDesc: string;
@@ -409,10 +415,15 @@ export const TRANSLATIONS: Record<
       settings: 'تنظیمات',
       settingsSub: 'زبان، صدا، لرزش، دوربین و عملکرد',
       installTitle: 'نصب نسخه آفلاین',
+      startBtn: 'شروع',
+      quickStartBtn: 'شروع سریع',
+      extrasBtn: 'امکانات',
     },
     setup: {
       missionSetup: 'آماده‌سازی عملیات',
       deployBtn: 'شروع اعزام',
+      playBtn: 'شروع عملیات',
+      modifiersBtn: 'تغییرات نبرد',
       selectOperative: 'انتخاب سرباز اسباب‌بازی',
       selectZone: 'انتخاب منطقه نبرد',
       selectMode: 'حالت عملیات',
@@ -438,6 +449,7 @@ export const TRANSLATIONS: Record<
       compactDescriptionsShort: 'توضیحات کوتاه',
       masterVolume: 'صدای اصلی',
       sfxVolume: 'صدای افکت‌ها',
+      musicVolume: 'صدای موسیقی',
       muteAudio: 'قطع کامل صدا',
       haptics: 'بازخورد لمسی (ویبره)',
       hapticsDesc: 'لرزش سبک هنگام برخوردها، ارتقا و شلیک قدرت ویژه',
@@ -1105,10 +1117,15 @@ export const TRANSLATIONS: Record<
       settings: 'Settings',
       settingsSub: 'Language, Audio, Haptics, Zoom & FPS',
       installTitle: 'Install Offline App',
+      startBtn: 'Start',
+      quickStartBtn: 'Quick Start',
+      extrasBtn: 'Extras',
     },
     setup: {
       missionSetup: 'Mission Setup',
       deployBtn: 'Deploy Squad',
+      playBtn: 'Play',
+      modifiersBtn: 'Modifiers',
       selectOperative: 'Select Operative',
       selectZone: 'Select Battle Zone',
       selectMode: 'Session Mode',
@@ -1134,6 +1151,7 @@ export const TRANSLATIONS: Record<
       compactDescriptionsShort: 'Less info',
       masterVolume: 'Master Volume',
       sfxVolume: 'SFX Volume',
+      musicVolume: 'Music Volume',
       muteAudio: 'Mute All Audio',
       haptics: 'Touch Haptics',
       hapticsDesc: 'Subtle vibration feedback on hits, upgrades, and ultimates',

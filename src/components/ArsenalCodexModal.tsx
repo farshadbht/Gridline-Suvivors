@@ -25,6 +25,7 @@ type CodexTab = 'all' | 'evolutions' | 'weapons' | 'passives' | 'threats';
 interface ArsenalCodexModalProps {
   language?: LanguageCode;
   compactDescriptions?: boolean;
+  embedded?: boolean;
   onClose: () => void;
 }
 
@@ -34,6 +35,7 @@ const PASSIVES = UPGRADE_POOL.filter((item) => item.category === 'Passive');
 export function ArsenalCodexModal({
   language = DEFAULT_LANGUAGE,
   compactDescriptions = false,
+  embedded = false,
   onClose,
 }: ArsenalCodexModalProps) {
   const [tab, setTab] = useState<CodexTab>('all');
@@ -46,15 +48,9 @@ export function ArsenalCodexModal({
   const showPassives = tab === 'all' || tab === 'passives';
   const showThreats = tab === 'all' || tab === 'threats';
 
-  return (
-    <div
-      className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/75"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="arsenal-heading"
-    >
-      <section className="w-full max-w-4xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
-        {/* Header */}
+  const content = (
+    <>
+      {!embedded && (
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
@@ -80,6 +76,7 @@ export function ArsenalCodexModal({
             {tr.common.close}
           </button>
         </div>
+      )}
 
         {/* Segmented Filter Tabs */}
         <div
@@ -413,6 +410,20 @@ export function ArsenalCodexModal({
             </div>
           </div>
         )}
+    </>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <div
+      className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/75"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="arsenal-heading"
+    >
+      <section className="w-full max-w-4xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
+        {content}
       </section>
     </div>
   );

@@ -33,6 +33,30 @@ import {
   SectorEllipsePatch,
 } from './zoneHazards';
 
+const LOCAL_UI_FONT_STACK = "'BYekan', 'B Yekan', Tahoma, system-ui, sans-serif";
+const LOCAL_MONO_FONT_STACK = "'JetBrains Mono', 'BYekan', 'B Yekan', Tahoma, monospace";
+let canvasFontApiChecked = false;
+let resolvedFaCanvasFontStack = LOCAL_UI_FONT_STACK;
+
+function getFaCanvasFont(weight: number, sizePx: number): string {
+  if (!canvasFontApiChecked) {
+    canvasFontApiChecked = true;
+    try {
+      const hasFontsApi =
+        typeof document !== 'undefined' &&
+        'fonts' in document &&
+        document.fonts !== null &&
+        typeof document.fonts.check === 'function';
+      if (!hasFontsApi) {
+        resolvedFaCanvasFontStack = 'Tahoma, system-ui, sans-serif';
+      }
+    } catch {
+      resolvedFaCanvasFontStack = 'Tahoma, system-ui, sans-serif';
+    }
+  }
+  return `${weight} ${sizePx}px ${resolvedFaCanvasFontStack}`;
+}
+
 const RENDER_PATCH_SCRATCH: SectorEllipsePatch = {
   active: false,
   cx: 0,
@@ -411,7 +435,7 @@ export function renderFrame(rc: RenderContext): void {
 
   // 12. Pooled Floating Damage Numbers (max 25, batched font state)
   if (damageNumbers.activeCount > 0) {
-    ctx.font = '700 13px "JetBrains Mono", monospace';
+    ctx.font = `700 13px ${LOCAL_MONO_FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3;
@@ -1405,8 +1429,8 @@ function drawObjectiveEdgeArrow(
   ctx.save();
   ctx.font =
     lang === 'fa'
-      ? '700 11px "Vazirmatn", "Tahoma", "Segoe UI", sans-serif'
-      : '700 11px "JetBrains Mono", monospace';
+      ? getFaCanvasFont(700, 11)
+      : `700 11px ${LOCAL_MONO_FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const tw = Math.max(30, ctx.measureText(distanceText).width + 10);
@@ -1478,7 +1502,7 @@ function drawSignalRelayZone(ctx: CanvasRenderingContext2D, ev: ActiveMapEvent):
 
   // Percentage label above beacon
   const pctText = `${Math.round(progress * 100)}%`;
-  ctx.font = '700 12px "JetBrains Mono", monospace';
+  ctx.font = `700 12px ${LOCAL_MONO_FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 3;
@@ -3429,8 +3453,8 @@ function drawZoneDirectionalCue(
 
   ctx.font =
     lang === 'fa'
-      ? '700 11px "Vazirmatn", "Tahoma", "Segoe UI", sans-serif'
-      : '700 10px "JetBrains Mono", monospace';
+      ? getFaCanvasFont(700, 11)
+      : `700 10px ${LOCAL_MONO_FONT_STACK}`;
   ctx.fillStyle = '#F8FAFC';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

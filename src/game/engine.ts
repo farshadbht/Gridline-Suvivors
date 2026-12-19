@@ -368,6 +368,12 @@ export class SurvivalEngine {
   public setTheme(themeId: ThemeId): void {
     this.theme = THEMES[themeId];
     this.resetZoneHazard();
+    if (this.gameState === 'PLAYING' || this.gameState === 'PAUSED' || this.gameState === 'LEVEL_UP') {
+      soundEngine.startMusic(themeId);
+      if (this.gameState !== 'PLAYING') {
+        soundEngine.duckMusic(true);
+      }
+    }
   }
 
   public setMode(modeId: GameModeId): void {
@@ -493,6 +499,7 @@ export class SurvivalEngine {
   public destroy(): void {
     this.running = false;
     cancelAnimationFrame(this.rafId);
+    soundEngine.stopMusic(0);
     this.detachEvents();
   }
 
@@ -554,16 +561,19 @@ export class SurvivalEngine {
     // Initial Rookie Trooper group
     this.spawnTrooperGroup(this.applySwarmCount(4));
 
+    soundEngine.startMusic(this.theme.id);
     this.emitHud(true);
   }
 
   public togglePause(): void {
     if (this.gameState === 'PLAYING') {
       this.gameState = 'PAUSED';
+      soundEngine.duckMusic(true);
       this.clearJoystick();
       this.emitHud(true);
     } else if (this.gameState === 'PAUSED') {
       this.gameState = 'PLAYING';
+      soundEngine.duckMusic(false);
       this.lastTimestamp = performance.now();
       this.resetFpsMonitor();
       this.emitHud(true);
@@ -575,6 +585,7 @@ export class SurvivalEngine {
       if (this.gameState === 'PLAYING') {
         this.pausedBeforePortrait = true;
         this.gameState = 'PAUSED';
+        soundEngine.duckMusic(true);
         this.clearJoystick();
         this.emitHud(true);
       }
@@ -582,6 +593,7 @@ export class SurvivalEngine {
       this.pausedBeforePortrait = false;
       if (this.gameState === 'PAUSED') {
         this.gameState = 'PLAYING';
+        soundEngine.duckMusic(false);
         this.lastTimestamp = performance.now();
         this.resetFpsMonitor();
         this.emitHud(true);
@@ -614,6 +626,7 @@ export class SurvivalEngine {
     }
     this.upgradeChoices = [];
     this.gameState = 'PLAYING';
+    soundEngine.duckMusic(false);
     this.lastTimestamp = performance.now();
     this.resetFpsMonitor();
     this.emitHud(true);
@@ -703,6 +716,7 @@ export class SurvivalEngine {
     this.shieldBearerTimer = 9.0;
     this.flankerRaiderTimer = 7.5;
     this.gameState = 'TITLE';
+    soundEngine.stopMusic(160);
     this.emitHud(true);
   }
 
@@ -728,6 +742,7 @@ export class SurvivalEngine {
       this.banishedUpgrades
     );
     this.gameState = 'LEVEL_UP';
+    soundEngine.duckMusic(true);
     this.clearJoystick();
     this.emitHud(true);
     return true;
@@ -1063,6 +1078,7 @@ export class SurvivalEngine {
       this.handleBlur();
       if (this.gameState === 'PLAYING') {
         this.gameState = 'PAUSED';
+        soundEngine.duckMusic(true);
         this.emitHud(true);
       }
       soundEngine.suspend();
@@ -1075,6 +1091,7 @@ export class SurvivalEngine {
     this.handleBlur();
     if (this.gameState === 'PLAYING') {
       this.gameState = 'PAUSED';
+      soundEngine.duckMusic(true);
       this.emitHud(true);
     }
     soundEngine.suspend();
@@ -3959,6 +3976,7 @@ export class SurvivalEngine {
             this.banishedUpgrades
           );
           this.gameState = 'LEVEL_UP';
+          soundEngine.duckMusic(true);
           this.clearJoystick();
           this.emitHud(true);
           return;
@@ -4102,7 +4120,9 @@ export class SurvivalEngine {
           g.bobPhase = Math.random() * Math.PI * 2;
         }
       }
-      soundEngine.playEnemyDefeat();
+      soundEngine.playEnemyDefeat(
+        kind === EnemyKind.JUGGERNAUT || kind === EnemyKind.SHIELD_BEARER
+      );
     }
 
     this.player.kills++;
@@ -4451,6 +4471,11 @@ export class SurvivalEngine {
     const highestWeapon = getHighestWeaponSummary(this.player.ranks, this.player.evolutions);
     this.lastRunMedals = reward;
     this.gameState = victory ? 'VICTORY' : 'GAME_OVER';
+    if (victory) {
+      soundEngine.playVictory();
+    } else {
+      soundEngine.playDefeat();
+    }
     this.clearJoystick();
 
     if (this.onProgressDelta) {
@@ -4638,6 +4663,7 @@ export class SurvivalEngine {
             this.banishedUpgrades
           );
           this.gameState = 'LEVEL_UP';
+          soundEngine.duckMusic(true);
           this.clearJoystick();
           this.emitHud(true);
           return;

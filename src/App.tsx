@@ -4,11 +4,10 @@ import {
   ArrowRight,
   Award,
   Ban,
-  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
-  ListChecks,
+  LayoutGrid,
   Lock,
   Maximize2,
   Minimize2,
@@ -19,25 +18,24 @@ import {
   Settings,
   Share2,
   Shield,
+  SlidersHorizontal,
   Smartphone,
-  Trophy,
   Volume2,
   VolumeX,
+  X,
   Zap,
   ZoomOut,
 } from 'lucide-react';
 import { AchievementBanner } from './components/AchievementBanner';
-import { ArsenalCodexModal } from './components/ArsenalCodexModal';
-import { BattleRecordsModal } from './components/BattleRecordsModal';
 import { CharacterIcon } from './components/CharacterIcon';
 import { DevTestPanel } from './components/DevTestPanel';
+import { ExtrasModal, ExtrasTabId } from './components/ExtrasModal';
 import { SettingsModal } from './components/SettingsModal';
 import { isPackagedNativeApp } from './hooks/usePWAInstall';
 import { CharacterThreatBadges, EliteThreatBadges, ThreatIcon } from './components/ThreatBadgeIcon';
-import { UnlocksModal } from './components/UnlocksModal';
 import { UpgradeIcon } from './components/UpgradeIcon';
 import { CHARACTER_LIST, CHARACTERS } from './config/characters';
-import { MILESTONE_BY_ID, MilestoneConfig, MilestoneId } from './config/milestones';
+import { MilestoneConfig, MilestoneId } from './config/milestones';
 import { DEFAULT_GAME_MODE, GAME_MODES, GAME_MODE_LIST, GameModeId } from './config/modes';
 import { THEME_LIST, THEMES, ThemeId } from './config/themes';
 import {
@@ -57,14 +55,11 @@ import {
 import { soundEngine } from './game/audio';
 import { SurvivalEngine } from './game/engine';
 import {
-  ARMORY_UPGRADES,
   ArmoryUpgradeId,
   CAMERA_ZOOM_LEVELS,
   CHARACTER_MEDAL_MILESTONES,
   CharacterThreatClears,
   GameSettings,
-  getArmoryActiveLabel,
-  getArmoryUpgradeCost,
   getCameraZoomLabel,
   hasAffordableArmoryUpgrade,
   isCharacterUnlocked,
@@ -72,13 +67,16 @@ import {
   loadCameraZoom,
   loadCharacterThreatClears,
   loadGameSettings,
+  loadLastLoadout,
   loadMetaProgression,
   MetaProgression,
   purchaseArmoryUpgrade,
   recordCharacterThreatClear,
   resetCharacterThreatClears,
+  resetLastLoadout,
   resetMetaProgression,
   saveGameSettings,
+  saveLastLoadout,
   saveMetaProgression,
 } from './game/meta';
 import {
@@ -115,7 +113,7 @@ import {
   getTranslations,
 } from './i18n/translations';
 
-type TitleStage = 'attract' | 'hub' | 'setup';
+type TitleStage = 'title' | 'setup';
 
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE',
@@ -325,12 +323,11 @@ export default function App() {
   );
   const [records, setRecords] = useState<BattleRecord[]>(() => loadBattleRecords());
   const [endlessBestSec, setEndlessBestSec] = useState<number>(() => loadEndlessBestSec());
-  const [armoryOpen, setArmoryOpen] = useState(false);
-  const [recordsOpen, setRecordsOpen] = useState(false);
-  const [arsenalOpen, setArsenalOpen] = useState(false);
-  const [unlocksOpen, setUnlocksOpen] = useState(false);
+  const [extrasOpen, setExtrasOpen] = useState(false);
+  const [extrasTab, setExtrasTab] = useState<ExtrasTabId>('armory');
+  const [modifiersOpen, setModifiersOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [titleStage, setTitleStage] = useState<TitleStage>('attract');
+  const [titleStage, setTitleStage] = useState<TitleStage>('title');
   const [settings, setSettings] = useState<GameSettings>(() => loadGameSettings());
   const [unlocks, setUnlocks] = useState<UnlocksState>(() => loadUnlocksState());
   const unlocksRef = useRef<UnlocksState>(unlocks);
@@ -348,14 +345,38 @@ export default function App() {
   const devLastTapRef = useRef(0);
   const firstTapFullscreenRef = useRef(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
-  const [selectedTheme, setSelectedTheme] = useState<ThemeId>('desert');
-  const [selectedCharacter, setSelectedCharacter] = useState<CharacterId>('supreme_leader');
-  const [selectedMode, setSelectedMode] = useState<GameModeId>(DEFAULT_GAME_MODE);
-  const [selectedDoctrine, setSelectedDoctrine] = useState<TacticalDoctrineId>('standard');
-  const [buildDrawerOpen, setBuildDrawerOpen] = useState(false);
-  const [selectedThreats, setSelectedThreats] = useState<ThreatModifiersState>(() =>
-    createDefaultThreatModifiers()
+  const [savedLoadoutInit] = useState(() => {
+    const saved = loadLastLoadout();
+    const validChar: CharacterId =
+      saved && isCharacterUnlocked(saved.characterId, meta.totalMedalsEarned, unlocks.claimed)
+        ? saved.characterId
+        : 'supreme_leader';
+    const validTheme: ThemeId =
+      saved && isThemeUnlocked(saved.themeId, unlocks.claimed) ? saved.themeId : 'desert';
+    return {
+      characterId: validChar,
+      themeId: validTheme,
+      modeId: saved?.modeId ?? DEFAULT_GAME_MODE,
+      doctrineId: saved?.doctrineId ?? ('standard' as TacticalDoctrineId),
+      threatModifiers: saved?.threatModifiers ?? createDefaultThreatModifiers(),
+      hasPlayed: Boolean(saved?.hasPlayed),
+    };
+  });
+  const [selectedTheme, setSelectedTheme] = useState<ThemeId>(savedLoadoutInit.themeId);
+  const [selectedCharacter, setSelectedCharacter] = useState<CharacterId>(
+    savedLoadoutInit.characterId
   );
+  const [previewedHeroId, setPreviewedHeroId] = useState<CharacterId | null>(null);
+  const [selectedMode, setSelectedMode] = useState<GameModeId>(savedLoadoutInit.modeId);
+  const [selectedDoctrine, setSelectedDoctrine] = useState<TacticalDoctrineId>(
+    savedLoadoutInit.doctrineId
+  );
+  const [buildDrawerOpen, setBuildDrawerOpen] = useState(false);
+  const [selectedThreats, setSelectedThreats] = useState<ThreatModifiersState>(
+    savedLoadoutInit.threatModifiers
+  );
+  const [hasQuickStart, setHasQuickStart] = useState<boolean>(savedLoadoutInit.hasPlayed);
+  const initialLoadoutRef = useRef(savedLoadoutInit);
   const muted = settings.muted;
   const hapticsEnabled = settings.hapticsEnabled;
   const [fullscreenSupported] = useState<boolean>(() => canUseBrowserFullscreen());
@@ -434,11 +455,18 @@ export default function App() {
     const initialSettings = loadGameSettings();
     soundEngine.setMasterVolume(initialSettings.masterVolume);
     soundEngine.setSfxVolume(initialSettings.sfxVolume);
+    soundEngine.setMusicVolume(initialSettings.musicVolume);
     soundEngine.setMuted(initialSettings.muted);
     soundEngine.setHapticsEnabled(initialSettings.hapticsEnabled);
     engine.setCameraZoom(initialSettings.cameraZoom);
     engine.setPerformanceMode(initialSettings.performanceMode);
     engine.setLanguage(initialSettings.language);
+    const saved = initialLoadoutRef.current;
+    engine.setCharacter(saved.characterId);
+    engine.setTheme(saved.themeId);
+    engine.setMode(saved.modeId);
+    engine.setDoctrine(saved.doctrineId);
+    engine.setThreatModifiers(saved.threatModifiers);
 
     engineRef.current = engine;
     engine.startLoop();
@@ -497,7 +525,7 @@ export default function App() {
         return;
       }
       const target = e.target as HTMLElement | null;
-      if (!target || !target.closest('.overflow-y-auto')) {
+      if (!target || !target.closest('.overflow-y-auto, .overflow-x-auto')) {
         e.preventDefault();
       }
     };
@@ -595,47 +623,41 @@ export default function App() {
     }
   }, [hud.gameState]);
 
-  // Press anything to start on initial Attract / Title Screen
-  const handleDismissAttract = useCallback(() => {
+  // Persist last selected loadout for Quick Start recall
+  useEffect(() => {
+    saveLastLoadout({
+      characterId: selectedCharacter,
+      themeId: selectedTheme,
+      modeId: selectedMode,
+      doctrineId: selectedDoctrine,
+      threatModifiers: selectedThreats,
+      hasPlayed: hasQuickStart,
+    });
+  }, [
+    selectedCharacter,
+    selectedTheme,
+    selectedMode,
+    selectedDoctrine,
+    selectedThreats,
+    hasQuickStart,
+  ]);
+
+  const handleOpenExtras = useCallback((tab: ExtrasTabId = 'armory') => {
+    soundEngine.unlock();
+    setSettingsOpen(false);
+    setModifiersOpen(false);
+    setExtrasTab(tab);
+    setExtrasOpen(true);
+  }, []);
+
+  const handleOpenSetup = useCallback(() => {
     soundEngine.unlock();
     enterFullscreenAndLockLandscape();
     soundEngine.playPurchase();
-    setTitleStage('hub');
+    setPreviewedHeroId(null);
+    setModifiersOpen(false);
+    setTitleStage('setup');
   }, []);
-
-  useEffect(() => {
-    if (
-      hud.gameState !== 'TITLE' ||
-      titleStage !== 'attract' ||
-      isPortrait ||
-      devPanelOpen ||
-      settingsOpen ||
-      armoryOpen ||
-      recordsOpen ||
-      arsenalOpen ||
-      unlocksOpen
-    ) {
-      return;
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
-      handleDismissAttract();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    hud.gameState,
-    titleStage,
-    isPortrait,
-    devPanelOpen,
-    settingsOpen,
-    armoryOpen,
-    recordsOpen,
-    arsenalOpen,
-    unlocksOpen,
-    handleDismissAttract,
-  ]);
 
   // Keyboard shortcuts 1/2/3/4 for level-up cards (disabled during banish targeting; Escape cancels banish)
   useEffect(() => {
@@ -694,7 +716,11 @@ export default function App() {
 
   const handleSelectCharacter = useCallback(
     (charId: CharacterId) => {
-      if (!isCharacterUnlocked(charId, meta.totalMedalsEarned, unlocks.claimed)) return;
+      if (!isCharacterUnlocked(charId, meta.totalMedalsEarned, unlocks.claimed)) {
+        setPreviewedHeroId(charId);
+        return;
+      }
+      setPreviewedHeroId(null);
       setSelectedCharacter(charId);
       engineRef.current?.setCharacter(charId);
     },
@@ -747,6 +773,9 @@ export default function App() {
       if (patch.sfxVolume !== undefined) {
         soundEngine.setSfxVolume(next.sfxVolume);
       }
+      if (patch.musicVolume !== undefined) {
+        soundEngine.setMusicVolume(next.musicVolume);
+      }
       if (patch.muted !== undefined) {
         soundEngine.setMuted(next.muted);
       }
@@ -772,6 +801,7 @@ export default function App() {
     const freshThreats = resetCharacterThreatClears();
     clearBattleRecords();
     const freshUnlocks = resetUnlocksState();
+    resetLastLoadout();
     const defaultThreats = createDefaultThreatModifiers();
 
     setMeta(freshMeta);
@@ -784,38 +814,50 @@ export default function App() {
     setActiveBanner(null);
     setBannerVisible(false);
     setSelectedCharacter('supreme_leader');
+    setPreviewedHeroId(null);
     setSelectedTheme('desert');
+    setSelectedMode(DEFAULT_GAME_MODE);
     setSelectedDoctrine('standard');
     setSelectedThreats(defaultThreats);
+    setHasQuickStart(false);
 
     engineRef.current?.setArmoryRanks(freshMeta.armoryRanks);
     engineRef.current?.setCharacter('supreme_leader');
     engineRef.current?.setTheme('desert');
+    engineRef.current?.setMode(DEFAULT_GAME_MODE);
     engineRef.current?.setDoctrine('standard');
     engineRef.current?.setThreatModifiers(defaultThreats);
   }, []);
 
   const handleOpenArmoryFromSummary = useCallback(() => {
     engineRef.current?.returnToTitle();
-    setTitleStage('hub');
-    setRecordsOpen(false);
-    setArsenalOpen(false);
-    setUnlocksOpen(false);
+    setTitleStage('title');
     setSettingsOpen(false);
-    setArmoryOpen(true);
+    setModifiersOpen(false);
+    setExtrasTab('armory');
+    setExtrasOpen(true);
   }, []);
 
   const handleStart = useCallback(() => {
+    soundEngine.unlock();
     enterFullscreenAndLockLandscape();
-    setArmoryOpen(false);
-    setRecordsOpen(false);
-    setArsenalOpen(false);
-    setUnlocksOpen(false);
+    setExtrasOpen(false);
+    setModifiersOpen(false);
     setSettingsOpen(false);
     setBanishMode(false);
+    setPreviewedHeroId(null);
     setShareFeedback('idle');
+    setHasQuickStart(true);
+    saveLastLoadout({
+      characterId: selectedCharacter,
+      themeId: selectedTheme,
+      modeId: selectedMode,
+      doctrineId: selectedDoctrine,
+      threatModifiers: selectedThreats,
+      hasPlayed: true,
+    });
     engineRef.current?.startNewGame();
-  }, []);
+  }, [selectedCharacter, selectedTheme, selectedMode, selectedDoctrine, selectedThreats]);
 
   const handleTogglePause = useCallback(() => {
     setSettingsOpen(false);
@@ -906,14 +948,13 @@ export default function App() {
   );
 
   const handleReturnToTitle = useCallback(() => {
-    setArmoryOpen(false);
-    setRecordsOpen(false);
-    setArsenalOpen(false);
-    setUnlocksOpen(false);
+    setExtrasOpen(false);
+    setModifiersOpen(false);
     setSettingsOpen(false);
     setBanishMode(false);
+    setPreviewedHeroId(null);
     setShareFeedback('idle');
-    setTitleStage('hub');
+    setTitleStage('title');
     engineRef.current?.returnToTitle();
   }, []);
 
@@ -1022,6 +1063,16 @@ export default function App() {
 
   const canAffordAnyArmory = hasAffordableArmoryUpgrade(meta);
   const unclaimedUnlocksCount = getUnclaimedMilestoneCount(unlocks);
+  const hasExtrasBadge = canAffordAnyArmory || unclaimedUnlocksCount > 0;
+  const activeThreatBonusPct = getThreatMedalBonusPct(selectedThreats);
+  const hasActiveModifiers = selectedDoctrine !== 'standard' || activeThreatBonusPct > 0;
+  const displayedHeroId = previewedHeroId ?? selectedCharacter;
+  const displayedHeroCfg = CHARACTERS[displayedHeroId];
+  const displayedHeroUnlocked = isCharacterUnlocked(
+    displayedHeroId,
+    meta.totalMedalsEarned,
+    unlocks.claimed
+  );
   const lang = settings.language;
   const isRtl = lang === 'fa';
   const tr = getTranslations(lang);
@@ -1417,344 +1468,311 @@ export default function App() {
         </header>
       )}
 
-      {/* Stage 1: Clickable "Press Anything to Start" Attract Title Screen */}
+      {/* Stage 1: Clean Title Screen (Title + Start + Corner Extras & Settings) */}
       {hud.gameState === 'TITLE' &&
-        titleStage === 'attract' &&
-        !armoryOpen &&
-        !recordsOpen &&
-        !arsenalOpen &&
-        !unlocksOpen &&
+        titleStage === 'title' &&
+        !extrasOpen &&
         !settingsOpen &&
         !isPortrait && (
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label={tr.attract.pressAnything}
-            onClick={handleDismissAttract}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handleDismissAttract();
-              }
-            }}
-            className="safe-inset-overlay absolute inset-0 z-30 flex flex-col items-center justify-center p-4 bg-gradient-to-b from-slate-950/65 via-slate-950/40 to-slate-950/75 cursor-pointer focus-visible:outline-2 focus-visible:outline-sky-400"
-          >
-            <div className="w-full max-w-xl flex flex-col items-center text-center">
-              <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.18em] text-amber-300/95">
-                {tr.attract.badge}
-              </div>
+          <div className="safe-inset-overlay absolute inset-0 z-30 flex flex-col justify-between bg-gradient-to-b from-slate-950/60 via-slate-950/35 to-slate-950/75">
+            {/* Compact Corner Icon Buttons: Extras & Settings */}
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleOpenExtras(unclaimedUnlocksCount > 0 ? 'unlocks' : 'armory')}
+                aria-label={tr.hub.extrasBtn}
+                title={tr.hub.extrasBtn}
+                className="relative flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-slate-100 border border-slate-700/90 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+              >
+                <LayoutGrid className="w-5 h-5 text-amber-400" aria-hidden="true" />
+                {hasExtrasBadge && (
+                  <span
+                    className={`absolute top-1.5 end-1.5 w-2.5 h-2.5 rounded-full border border-slate-950 ${
+                      unclaimedUnlocksCount > 0 ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.unlock();
+                  setSettingsOpen(true);
+                }}
+                aria-label={tr.hub.settings}
+                title={tr.hub.settings}
+                className="flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-slate-100 border border-slate-700/90 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+              >
+                <Settings className="w-5 h-5 text-slate-200" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Centered Title & Primary Start CTA */}
+            <div className="flex flex-col items-center text-center px-4">
               <h1
                 dir="ltr"
-                className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight text-slate-50 drop-shadow-[0_4px_18px_rgba(2,6,23,0.95)]"
+                className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-50 drop-shadow-[0_4px_20px_rgba(2,6,23,0.95)]"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
                 {tr.common.gameTitleFull}
               </h1>
 
-              <p className="mt-1.5 text-xs sm:text-sm text-slate-300 max-w-md">
-                {tr.attract.subtitle}
-              </p>
+              <button
+                type="button"
+                onClick={handleOpenSetup}
+                className="mt-6 sm:mt-7 inline-flex items-center justify-center gap-3 min-h-[56px] min-w-[200px] sm:min-w-[230px] px-10 py-3 rounded-2xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-lg sm:text-xl tracking-wide border-2 border-slate-950 shadow-[0_4px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                <Play className="w-5 h-5 fill-current shrink-0" aria-hidden="true" />
+                <span>{tr.hub.startBtn}</span>
+              </button>
 
-              <div className="mt-3.5 sm:mt-4 flex items-center gap-3.5 rounded-2xl bg-slate-900/85 border-2 border-slate-700/90 px-4 py-2 shadow-2xl">
-                <CharacterIcon
-                  id={selectedCharacter}
-                  className="w-11 h-11 sm:w-14 sm:h-14 shrink-0"
-                />
-                <div className="text-start min-w-0">
-                  <div
-                    className="text-xs sm:text-sm font-bold text-slate-100 truncate"
-                    style={{ fontFamily: 'var(--font-display)' }}
-                  >
+              {hasQuickStart && (
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  className="mt-3.5 inline-flex items-center gap-2 min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/95 border border-slate-700/85 text-xs text-slate-200 shadow-lg active:scale-[0.98] transition-all duration-150 max-w-full focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <CharacterIcon id={selectedCharacter} className="w-5 h-5 shrink-0" />
+                  <span className="font-bold text-sky-300 whitespace-nowrap">
+                    {tr.hub.quickStartBtn}:
+                  </span>
+                  <span className="truncate font-semibold text-slate-100">
                     {tr.characters[selectedCharacter].name}
-                  </div>
-                  <div className="text-[11px] font-medium text-slate-400 truncate">
-                    {tr.characters[selectedCharacter].weaponName} · {tr.themes[selectedTheme].name}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-4 sm:mt-5 inline-flex items-center gap-2.5 min-h-[46px] px-7 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm sm:text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] transition-colors duration-150">
-                <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
-                <span style={{ fontFamily: 'var(--font-display)' }}>
-                  {tr.attract.pressAnything}
-                </span>
-              </div>
-
-              <p className="mt-2 font-mono text-[10px] sm:text-[11px] text-slate-300/85 tracking-wide">
-                {tr.attract.controlsHint}
-              </p>
-
-              <p className="mt-3 pt-2 border-t border-slate-800/70 w-full max-w-xs text-[10px] sm:text-[11px] text-slate-300 tracking-wide font-semibold">
-                {tr.common.createdByLine}
-              </p>
+                  </span>
+                  <span className="text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="whitespace-nowrap text-slate-300">
+                    {tr.themes[selectedTheme].name}
+                  </span>
+                  <span className="text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-mono whitespace-nowrap text-slate-300">
+                    {tr.modes[selectedMode].shortLabel}
+                  </span>
+                </button>
+              )}
             </div>
+
+            {/* Subtle Non-Intrusive Creator Credit */}
+            <footer className="pb-0.5 text-center text-[10px] sm:text-[11px] font-medium text-slate-300/65 tracking-wide">
+              {tr.common.createdByLine}
+            </footer>
           </div>
         )}
 
-      {/* Stage 2: Main Command Hub */}
+      {/* Stage 2: Streamlined Pre-Run Setup (Hero Icon Grid → Zone & Mode Pills → Play) */}
       {hud.gameState === 'TITLE' &&
-        titleStage === 'hub' &&
-        !armoryOpen &&
-        !recordsOpen &&
-        !arsenalOpen &&
-        !unlocksOpen &&
+        titleStage === 'setup' &&
+        !extrasOpen &&
         !settingsOpen &&
+        !modifiersOpen &&
         !isPortrait && (
-          <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/50">
-            <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900/95 border-2 border-slate-800 p-3 sm:p-4 shadow-2xl">
-              {/* Top Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-                <div className="flex items-baseline gap-2.5">
+          <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center bg-slate-950/55">
+            <section className="w-full max-w-4xl max-h-[94dvh] overflow-y-auto rounded-2xl bg-slate-900/95 border-2 border-slate-800 p-3 sm:p-4 shadow-2xl flex flex-col gap-3">
+              {/* Top Bar: Back + Title + Medals + Modifiers + Settings */}
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewedHeroId(null);
+                      setTitleStage('title');
+                    }}
+                    aria-label={tr.common.back}
+                    className="min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                  >
+                    {isRtl ? (
+                      <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="hidden sm:inline">{tr.common.back}</span>
+                  </button>
+
                   <h1
-                    dir="ltr"
-                    className="text-base sm:text-xl font-bold tracking-tight text-slate-50 whitespace-nowrap"
+                    className="text-base sm:text-lg font-bold tracking-tight text-slate-50 truncate"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    {tr.common.gameTitleFull}
+                    {tr.setup.selectOperative}
                   </h1>
-                  <div
-                    className="flex items-center gap-1 text-xs sm:text-sm font-mono font-bold tabular-nums text-amber-400"
-                    aria-label={tr.common.medals}
-                  >
-                    <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{meta.medals}</span>
-                    <span className="text-[11px] font-sans font-medium text-slate-400">
-                      {tr.common.medalsShort}
-                    </span>
-                  </div>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={handleToggleMute}
-                    aria-label={tr.hud.muteTitle}
-                    className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                    onClick={() => handleOpenExtras('armory')}
+                    aria-label={tr.hub.armory}
+                    className={`relative min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-xl font-mono text-xs font-bold tabular-nums border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                      canAffordAnyArmory
+                        ? 'bg-amber-950/65 text-amber-200 border-amber-400/80'
+                        : 'bg-slate-800/90 text-amber-300 border-slate-700 hover:bg-slate-700'
+                    }`}
                   >
-                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    <Award className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>{meta.medals}</span>
                   </button>
 
-                  {fullscreenSupported && (
-                    <button
-                      type="button"
-                      onClick={handleToggleFullscreen}
-                      aria-label={tr.hud.fullscreenTitle}
-                      title={tr.hud.fullscreenTitle}
-                      className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
-                    >
-                      {isFullscreen ? (
-                        <Minimize2 className="w-4 h-4" />
-                      ) : (
-                        <Maximize2 className="w-4 h-4" />
-                      )}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Active Deployment Briefing & Primary Start / New Game CTA */}
-              <div className="mt-3 rounded-xl bg-slate-950/80 border border-slate-800 p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <CharacterIcon
-                    id={selectedCharacter}
-                    className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-sky-400">
-                      {tr.hub.commandHub}
-                    </div>
-                    <div
-                      className="text-sm sm:text-base font-bold text-slate-50 truncate"
-                      style={{ fontFamily: 'var(--font-display)' }}
-                    >
-                      {tr.characters[selectedCharacter].name}
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-400">
-                      <span
-                        className="inline-block w-2 h-2 rounded-sm border border-slate-950 shrink-0"
-                        style={{ backgroundColor: THEMES[selectedTheme].swatchPrimary }}
-                        aria-hidden="true"
-                      />
-                      <span className="text-slate-200 font-medium">
-                        {tr.themes[selectedTheme].name}
-                      </span>
-                      <span className="text-slate-600" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="font-mono text-sky-300">
-                        {tr.modes[selectedMode].shortLabel}
-                      </span>
-                      {getThreatMedalBonusPct(selectedThreats) > 0 && (
-                        <>
-                          <span className="text-slate-600" aria-hidden="true">
-                            ·
-                          </span>
-                          <span className="font-mono text-amber-300">
-                            +{getThreatMedalBonusPct(selectedThreats)}
-                            {pctSign} {tr.setup.selectThreats}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.unlock();
-                    setTitleStage('setup');
-                  }}
-                  className="min-h-[46px] flex items-center justify-center gap-2 px-6 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm sm:text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
-                  <span>{tr.hub.newGame}</span>
-                </button>
-              </div>
-
-              {/* Hub Navigation Grid */}
-              <div className="mt-3 grid grid-cols-2 min-[560px]:grid-cols-5 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setArmoryOpen(true)}
-                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl border font-semibold text-xs active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
-                    canAffordAnyArmory
-                      ? 'bg-amber-950/65 hover:bg-amber-900/65 text-amber-100 border-amber-400/80'
-                      : 'bg-slate-800/90 hover:bg-slate-700 text-slate-100 border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Shield className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>{tr.hub.armory}</span>
-                  </div>
-                  <span className="font-mono text-[10px] text-amber-300/90 tabular-nums">
-                    {canAffordAnyArmory
-                      ? tr.hub.armoryTagReady
-                      : `${meta.medals} ${tr.common.medalsShort}`}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setUnlocksOpen(true)}
-                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl border font-semibold text-xs active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-emerald-400 ${
-                    unclaimedUnlocksCount > 0
-                      ? 'bg-emerald-950/70 hover:bg-emerald-900/70 text-emerald-100 border-emerald-400/80'
-                      : 'bg-slate-800/90 hover:bg-slate-700 text-slate-100 border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <ListChecks className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-                    <span>{tr.hub.unlocks}</span>
-                  </div>
-                  <span className="font-mono text-[10px] text-emerald-300/90 tabular-nums">
-                    {unclaimedUnlocksCount > 0
-                      ? `${unclaimedUnlocksCount} ${tr.hub.unlocksTagClaim}`
-                      : tr.unlocks.completedCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRecordsOpen(true)}
-                  className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Trophy className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>{tr.hub.records}</span>
-                  </div>
-                  <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                    {endlessBestSec > 0
-                      ? `∞ ${formatClock(endlessBestSec)}`
-                      : `${records.length} ${tr.hub.recordsTagSaved}`}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setArsenalOpen(true)}
-                  className="min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <BookOpen className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
-                    <span>{tr.hub.codex}</span>
-                  </div>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {tr.codex.tabWeapons}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  className="col-span-2 min-[560px]:col-span-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-[0.98] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Settings className="w-4 h-4 text-slate-300 shrink-0" aria-hidden="true" />
-                    <span>{tr.hub.settings}</span>
-                  </div>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {lang === 'fa' ? 'فارسی' : 'EN'} · {settings.cameraZoom}
-                    {zoomMult}
-                  </span>
-                </button>
-              </div>
-
-              <footer className="mt-2.5 pt-2 border-t border-slate-800/80 text-center text-[10px] sm:text-[11px] text-slate-300 font-semibold">
-                {tr.common.createdByLine}
-              </footer>
-            </section>
-          </div>
-        )}
-
-      {/* Stage 3: Pre-Run Deployment Setup (Character + Zone + Mode + Modifiers) */}
-      {hud.gameState === 'TITLE' &&
-        titleStage === 'setup' &&
-        !armoryOpen &&
-        !recordsOpen &&
-        !arsenalOpen &&
-        !unlocksOpen &&
-        !settingsOpen &&
-        !isPortrait && (
-          <div className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-1.5 sm:p-3 bg-slate-950/50">
-            <section className="w-full max-w-5xl max-h-[95dvh] overflow-y-auto rounded-xl bg-slate-900/95 border-2 border-slate-800 p-2 sm:p-3 shadow-2xl">
-              {/* Top Bar: Back to Hub + Title + Medal Balance + Zone Picker */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-slate-800">
-                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setTitleStage('hub')}
-                    aria-label={tr.common.back}
-                    className="min-h-[34px] flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 active:scale-95 transition-transform duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                    onClick={() => setModifiersOpen(true)}
+                    aria-label={tr.setup.modifiersBtn}
+                    title={tr.setup.modifiersBtn}
+                    className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                      hasActiveModifiers
+                        ? 'bg-slate-800 text-amber-300 border-amber-400/80'
+                        : 'bg-slate-800/90 text-slate-200 border-slate-700 hover:bg-slate-700'
+                    }`}
                   >
-                    {isRtl ? (
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span className="hidden sm:inline">{tr.setup.modifiersBtn}</span>
+                    {activeThreatBonusPct > 0 && (
+                      <span dir="ltr" className="font-mono text-[10px] font-bold text-amber-300">
+                        +{activeThreatBonusPct}%
+                      </span>
                     )}
-                    <span>{tr.common.back}</span>
                   </button>
 
-                  <h1
-                    className="text-base sm:text-lg font-bold tracking-tight text-slate-50 whitespace-nowrap"
-                    style={{ fontFamily: 'var(--font-display)' }}
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    aria-label={tr.hub.settings}
+                    title={tr.hub.settings}
+                    className="flex items-center justify-center w-10 h-10 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
                   >
-                    {tr.setup.missionSetup}
-                  </h1>
-
-                  <div
-                    className="flex items-center gap-1 text-xs font-mono font-bold tabular-nums text-amber-400"
-                    aria-label={tr.common.medals}
-                  >
-                    <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>{meta.medals}</span>
-                  </div>
+                    <Settings className="w-4 h-4" aria-hidden="true" />
+                  </button>
                 </div>
+              </div>
 
+              {/* Clean 9-Hero Icon Tiles */}
+              <div
+                className="grid grid-cols-5 min-[580px]:grid-cols-9 gap-2"
+                role="radiogroup"
+                aria-label={tr.setup.selectOperative}
+              >
+                {CHARACTER_LIST.map((char) => {
+                  const unlocked = isCharacterUnlocked(
+                    char.id,
+                    meta.totalMedalsEarned,
+                    unlocks.claimed
+                  );
+                  const isActive = unlocked && selectedCharacter === char.id && !previewedHeroId;
+                  const isPreviewed = previewedHeroId === char.id;
+                  const charLoc = tr.characters[char.id];
+
+                  return (
+                    <button
+                      key={char.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      aria-label={charLoc.name}
+                      title={charLoc.name}
+                      onClick={() => handleSelectCharacter(char.id)}
+                      className={`relative flex items-center justify-center min-h-[54px] sm:min-h-[60px] rounded-xl p-1.5 border-2 transition-all duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        isActive
+                          ? 'bg-slate-800 border-sky-400 shadow-[0_0_0_1px_rgba(56,189,248,0.35)]'
+                          : isPreviewed
+                            ? 'bg-slate-900 border-amber-400/80'
+                            : unlocked
+                              ? 'bg-slate-950/70 border-slate-800 hover:border-slate-600'
+                              : 'bg-slate-950/85 border-slate-800/80 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className={!unlocked ? 'grayscale opacity-45' : ''}>
+                        <CharacterIcon id={char.id} className="w-9 h-9 sm:w-10 sm:h-10" />
+                      </div>
+                      {!unlocked && (
+                        <span className="absolute top-1 end-1 flex items-center justify-center w-4 h-4 rounded bg-slate-900/95 border border-slate-700 text-amber-400">
+                          <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selected Hero Summary Strip (Name, Starting Weapon, Compact Summary) */}
+              {(() => {
+                const heroLoc = tr.characters[displayedHeroId];
+                const milestone = CHARACTER_MEDAL_MILESTONES[displayedHeroId];
+                const milestoneLoc = displayedHeroCfg.unlockMilestoneId
+                  ? tr.milestones[displayedHeroCfg.unlockMilestoneId]
+                  : null;
+                const milestoneReady = Boolean(
+                  displayedHeroCfg.unlockMilestoneId &&
+                    unlocks.unlocked[displayedHeroCfg.unlockMilestoneId]
+                );
+
+                return (
+                  <div className="rounded-xl bg-slate-950/75 border border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className={!displayedHeroUnlocked ? 'grayscale opacity-60 shrink-0' : 'shrink-0'}>
+                        <CharacterIcon id={displayedHeroId} className="w-12 h-12 sm:w-14 sm:h-14" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <h2
+                            className="text-sm sm:text-base font-bold text-slate-50 truncate"
+                            style={{ fontFamily: 'var(--font-display)' }}
+                          >
+                            {heroLoc.name}
+                          </h2>
+                          <span
+                            className="text-xs font-semibold whitespace-nowrap"
+                            style={{ color: displayedHeroCfg.accentColor }}
+                          >
+                            {heroLoc.weaponName}
+                          </span>
+                          {displayedHeroUnlocked && (
+                            <CharacterThreatBadges
+                              earned={characterThreats[displayedHeroId]}
+                              characterName={heroLoc.name}
+                              language={lang}
+                            />
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-300 leading-snug">
+                          {settings.compactDescriptions
+                            ? (heroLoc.shortStatSummary ?? heroLoc.statSummary)
+                            : heroLoc.statSummary}
+                        </p>
+                      </div>
+                    </div>
+
+                    {!displayedHeroUnlocked && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenExtras(milestoneLoc ? 'unlocks' : 'armory')}
+                        className={`min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono font-bold border shrink-0 whitespace-nowrap ${
+                          milestoneReady
+                            ? 'bg-amber-400 text-slate-950 border-slate-950'
+                            : 'bg-slate-900 text-amber-300 border-amber-500/50 hover:bg-slate-800'
+                        }`}
+                      >
+                        <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {milestoneLoc
+                            ? milestoneReady
+                              ? tr.unlocks.claimBtn
+                              : milestoneLoc.title
+                            : `${meta.totalMedalsEarned}/${milestone}`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Compact Single-Row Zone/Theme + Run Duration Pill Selector right above Play */}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
                 <div
-                  className="flex flex-wrap items-center gap-0.5 p-0.5 bg-slate-950 rounded-lg border border-slate-800"
+                  className="inline-flex items-center gap-1 shrink-0"
                   role="radiogroup"
                   aria-label={tr.setup.selectZone}
                 >
@@ -1779,34 +1797,33 @@ export default function App() {
                             : `${tLoc.name} — ${tLoc.subtitle}`
                         }
                         onClick={() => handleSelectTheme(theme.id)}
-                        className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        className={`min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                           !unlocked
-                            ? 'text-slate-500/80 cursor-not-allowed'
+                            ? 'bg-slate-950/60 border-slate-800/70 text-slate-500 cursor-not-allowed'
                             : active
-                              ? 'bg-slate-800 text-slate-50 shadow-sm'
-                              : 'text-slate-400 hover:text-slate-200'
+                              ? 'bg-slate-100 text-slate-950 border-slate-100 font-bold shadow-sm'
+                              : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-slate-500'
                         }`}
                       >
                         {unlocked ? (
                           <span
-                            className="w-2 h-2 rounded-sm border border-slate-950 shrink-0"
+                            className="w-2.5 h-2.5 rounded-full border border-slate-950/40 shrink-0"
                             style={{ backgroundColor: theme.swatchPrimary }}
                             aria-hidden="true"
                           />
                         ) : (
-                          <Lock className="w-2.5 h-2.5 text-amber-400/80 shrink-0" aria-hidden="true" />
+                          <Lock className="w-3 h-3 text-amber-400/80 shrink-0" aria-hidden="true" />
                         )}
                         <span>{tLoc.name}</span>
                       </button>
                     );
                   })}
                 </div>
-              </div>
 
-              {/* Session Duration Selector */}
-              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1">
+                <span className="h-5 w-px bg-slate-700/80 shrink-0" aria-hidden="true" />
+
                 <div
-                  className="flex flex-wrap items-center gap-1"
+                  className="inline-flex items-center gap-1 shrink-0"
                   role="radiogroup"
                   aria-label={tr.setup.selectMode}
                 >
@@ -1819,405 +1836,234 @@ export default function App() {
                         role="radio"
                         aria-checked={active}
                         onClick={() => handleSelectMode(mode.id)}
-                        className={`px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        className={`min-h-[36px] px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
                           active
-                            ? 'bg-sky-400 text-slate-950 font-bold shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200 bg-slate-900/70'
+                            ? 'bg-sky-400 text-slate-950 border-slate-950 font-bold shadow-sm'
+                            : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-slate-500'
                         }`}
                       >
-                        {tr.modes[mode.id].label}
+                        {tr.modes[mode.id].shortLabel}
                       </button>
                     );
                   })}
                 </div>
-
-                <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400">
-                  <span className="hidden md:inline">
-                    {settings.compactDescriptions
-                      ? (tr.modes[selectedMode].shortDescription ??
-                        tr.modes[selectedMode].description)
-                      : tr.modes[selectedMode].description}
-                  </span>
-                  {selectedMode === 'endless' && endlessBestSec > 0 && (
-                    <span className="font-mono font-bold tabular-nums text-amber-400 whitespace-nowrap">
-                      {tr.records.endlessBest}: {formatClock(endlessBestSec)}
-                    </span>
-                  )}
-                </div>
               </div>
 
-              {/* Pre-Run Tactical Doctrine Selector */}
-              <div className="mt-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1.5">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span
-                    className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide whitespace-nowrap"
-                    style={{ fontFamily: 'var(--font-display)' }}
-                  >
-                    {tr.setup.selectDoctrine}
-                  </span>
-                  <span
-                    className="font-mono text-[10px] font-bold truncate"
-                    style={{ color: TACTICAL_DOCTRINE_MAP[selectedDoctrine].accentColor }}
-                  >
-                    {tr.doctrines[selectedDoctrine].name}
-                  </span>
+              {/* Primary Play Action Bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                <div className="text-[10px] sm:text-[11px] text-slate-400/75 text-center sm:text-start order-2 sm:order-1">
+                  {tr.common.createdByLine}
                 </div>
 
-                <div
-                  className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
-                  role="radiogroup"
-                  aria-label={tr.setup.selectDoctrine}
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  className="order-1 sm:order-2 min-h-[48px] w-full sm:w-auto sm:min-w-[220px] inline-flex items-center justify-center gap-2.5 px-8 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-base tracking-wide border-2 border-slate-950 shadow-[0_3px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                  style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  {TACTICAL_DOCTRINES.map((doc) => {
-                    const active = selectedDoctrine === doc.id;
-                    const docLoc = tr.doctrines[doc.id];
-                    return (
-                      <button
-                        key={doc.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => handleSelectDoctrine(doc.id)}
-                        className={`flex items-start gap-1.5 text-start rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                          active
-                            ? 'bg-slate-800/95 border-sky-400/90 shadow-sm'
-                            : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
-                        }`}
-                      >
-                        <span
-                          className="mt-1 w-2 h-2 rounded-sm border border-slate-950 shrink-0"
-                          style={{ backgroundColor: doc.accentColor }}
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
-                            {docLoc.shortLabel}
-                          </div>
-                          <div className="text-[9px] text-slate-400 leading-tight truncate">
-                            {settings.compactDescriptions
-                              ? (docLoc.shortEffectSummary ?? docLoc.effectSummary)
-                              : docLoc.effectSummary}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Optional Threat Modifiers Panel */}
-              <div className="mt-1.5 rounded-lg bg-slate-950/75 border border-slate-800 px-2 py-1.5">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="text-[10px] sm:text-[11px] font-bold text-slate-200 tracking-wide whitespace-nowrap"
-                      style={{ fontFamily: 'var(--font-display)' }}
-                    >
-                      {tr.setup.selectThreats}
-                    </span>
-                    <EliteThreatBadges language={lang} />
-                  </div>
-                  <span
-                    className={`font-mono text-[10px] font-bold tabular-nums whitespace-nowrap ${
-                      getThreatMedalBonusPct(selectedThreats) > 0
-                        ? 'text-amber-300'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    {formatLoc(tr.setup.threatTotalBonus, getThreatMedalBonusPct(selectedThreats))}
-                  </span>
-                </div>
-
-                <div
-                  className="grid grid-cols-3 gap-1.5"
-                  role="group"
-                  aria-label={tr.setup.selectThreats}
-                >
-                  {THREAT_MODIFIERS.map((mod) => {
-                    const active = selectedThreats[mod.id];
-                    const modLoc = tr.threats[mod.id];
-                    return (
-                      <button
-                        key={mod.id}
-                        type="button"
-                        role="checkbox"
-                        aria-checked={active}
-                        onClick={() => handleToggleThreat(mod.id)}
-                        className={`flex items-center justify-between gap-1.5 text-start rounded-md px-2 py-1 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                          active
-                            ? 'bg-slate-800/95 border-amber-400/85 shadow-sm'
-                            : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`flex items-center justify-center w-5 h-5 rounded border shrink-0 transition-colors ${
-                              active
-                                ? 'border-slate-950 text-slate-950'
-                                : 'bg-slate-950 border-slate-700 text-slate-400'
-                            }`}
-                            style={active ? { backgroundColor: mod.accentColor } : undefined}
-                          >
-                            <ThreatIcon id={mod.id} className="w-3 h-3" />
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate leading-tight">
-                              {modLoc.name}
-                            </div>
-                            <div className="text-[9px] text-slate-400 leading-tight truncate">
-                              {settings.compactDescriptions
-                                ? (modLoc.shortEffectSummary ?? modLoc.effectSummary)
-                                : modLoc.effectSummary}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <span
-                            dir="ltr"
-                            className="font-mono text-[9px] sm:text-[10px] font-bold tabular-nums whitespace-nowrap"
-                            style={{ color: active ? mod.accentColor : '#94A3B8' }}
-                          >
-                            +{mod.medalBonusPct}%
-                          </span>
-                          {active && (
-                            <Check className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Character Cards */}
-              <div
-                className="mt-1.5 grid grid-cols-3 min-[540px]:grid-cols-5 min-[960px]:grid-cols-9 gap-1.5"
-                role="radiogroup"
-                aria-label={tr.setup.selectOperative}
-              >
-                {CHARACTER_LIST.map((char) => {
-                  const unlocked = isCharacterUnlocked(
-                    char.id,
-                    meta.totalMedalsEarned,
-                    unlocks.claimed
-                  );
-                  const milestone = CHARACTER_MEDAL_MILESTONES[char.id];
-                  const milestoneLoc = char.unlockMilestoneId
-                    ? tr.milestones[char.unlockMilestoneId]
-                    : null;
-                  const milestoneReady = Boolean(
-                    char.unlockMilestoneId && unlocks.unlocked[char.unlockMilestoneId]
-                  );
-                  const isSelected = unlocked && selectedCharacter === char.id;
-                  const charLoc = tr.characters[char.id];
-                  const progressPct =
-                    milestone > 0
-                      ? Math.min(100, Math.round((meta.totalMedalsEarned / milestone) * 100))
-                      : 100;
-
-                  return (
-                    <button
-                      key={char.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      aria-disabled={!unlocked}
-                      disabled={!unlocked}
-                      onClick={() => handleSelectCharacter(char.id)}
-                      className={`relative flex flex-col items-center text-center rounded-lg p-1.5 border-2 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                        !unlocked
-                          ? 'bg-slate-950/80 border-slate-800/80 opacity-85 cursor-not-allowed'
-                          : isSelected
-                            ? 'bg-slate-800 border-sky-400 shadow-md active:scale-[0.98]'
-                            : 'bg-slate-950/60 border-slate-800 hover:border-slate-600 active:scale-[0.98]'
-                      }`}
-                    >
-                      <div className={`relative ${!unlocked ? 'grayscale opacity-50' : ''}`}>
-                        <CharacterIcon
-                          id={char.id}
-                          className="w-8 h-8 sm:w-9 sm:h-9 shrink-0"
-                        />
-                      </div>
-
-                      {!unlocked && (
-                        <div className="absolute top-1 end-1 flex items-center justify-center w-4 h-4 rounded bg-slate-900 border border-slate-700 text-amber-400">
-                          <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                        </div>
-                      )}
-
-                      <div
-                        className="mt-1 text-[10px] font-bold text-slate-50 leading-tight"
-                        style={{ fontFamily: 'var(--font-display)' }}
-                      >
-                        {charLoc.name}
-                      </div>
-
-                      {unlocked ? (
-                        <>
-                          <div
-                            className="mt-0.5 text-[9px] font-semibold leading-tight"
-                            style={{ color: char.accentColor }}
-                          >
-                            {charLoc.weaponName}
-                          </div>
-                          <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                            {settings.compactDescriptions
-                              ? (charLoc.shortStatSummary ?? charLoc.statSummary)
-                              : charLoc.statSummary}
-                          </div>
-                          {char.ultimate && charLoc.ultimateName && (
-                            <div
-                              className="mt-0.5 w-full truncate text-[8.5px] font-mono font-bold text-amber-300/95 leading-tight"
-                              title={
-                                settings.compactDescriptions ? undefined : charLoc.ultimateDesc
-                              }
-                            >
-                              {tr.setup.specialUltTag}: {charLoc.ultimateName}
-                            </div>
-                          )}
-                          <CharacterThreatBadges
-                            earned={characterThreats[char.id]}
-                            characterName={charLoc.name}
-                            language={lang}
-                          />
-                        </>
-                      ) : milestoneLoc ? (
-                        <div className="mt-0.5 w-full">
-                          <div
-                            className={`text-[9px] font-mono font-bold leading-tight ${
-                              milestoneReady ? 'text-amber-300' : 'text-sky-300'
-                            }`}
-                          >
-                            {milestoneReady ? tr.unlocks.claimBtn : milestoneLoc.title}
-                          </div>
-                          <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                            {tr.setup.unlocksViaMilestone}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="mt-0.5 w-full">
-                          <div
-                            dir="ltr"
-                            className="text-[9px] font-mono font-bold tabular-nums text-amber-400"
-                          >
-                            {meta.totalMedalsEarned}/{milestone}
-                          </div>
-                          <div className="mt-0.5 mx-auto w-4/5 h-1 bg-slate-800 rounded-sm overflow-hidden">
-                            <div
-                              className="h-full bg-amber-400"
-                              style={{ width: `${progressPct}%` }}
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[9px] text-slate-400 leading-tight">
-                            {formatLoc(tr.setup.unlocksAtMedals, milestone)}
-                          </div>
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Bottom Launch Bar */}
-              <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 min-w-0">
-                  <span className="font-semibold text-slate-100 truncate">
-                    {tr.characters[selectedCharacter].name}
-                  </span>
-                  <span className="text-slate-600" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="truncate">{tr.themes[selectedTheme].name}</span>
-                  <span className="text-slate-600" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="font-mono text-sky-300 whitespace-nowrap">
-                    {tr.modes[selectedMode].shortLabel}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <label className="min-h-[38px] flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer whitespace-nowrap select-none">
-                    <input
-                      type="checkbox"
-                      checked={settings.compactDescriptions}
-                      onChange={(e) =>
-                        handleUpdateSettings({ compactDescriptions: e.target.checked })
-                      }
-                      aria-label={tr.settings.compactDescriptionsTitle}
-                      className="w-3.5 h-3.5 rounded accent-sky-400 cursor-pointer shrink-0"
-                    />
-                    <span>{tr.settings.compactDescriptionsShort}</span>
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={() => setArmoryOpen(true)}
-                    className={`min-h-[38px] flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold text-xs border transition-all duration-150 active:scale-95 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
-                      canAffordAnyArmory
-                        ? 'bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 border-amber-400/80'
-                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                    }`}
-                  >
-                    <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>{tr.hub.armory}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setSettingsOpen(true)}
-                    aria-label={tr.hub.settings}
-                    className="flex items-center justify-center w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
-                  >
-                    <Settings className="w-4 h-4" aria-hidden="true" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleStart}
-                    className="min-h-[38px] px-5 sm:px-6 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-sm tracking-wide border-2 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
-                    style={{ fontFamily: 'var(--font-display)' }}
-                  >
-                    {tr.setup.deployBtn}
-                  </button>
-                </div>
+                  <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+                  <span>{tr.setup.playBtn}</span>
+                </button>
               </div>
             </section>
           </div>
         )}
 
-      {/* Battle Records Modal: Top 5 Personal Deployments */}
-      {hud.gameState === 'TITLE' && recordsOpen && !isPortrait && (
-        <BattleRecordsModal
+      {/* Collapsible Modifiers Dialog (Doctrines & Threat Modifiers preserved without cluttering Setup) */}
+      {hud.gameState === 'TITLE' && titleStage === 'setup' && modifiersOpen && !isPortrait && (
+        <div
+          className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modifiers-heading"
+        >
+          <section className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-slate-900 border-2 border-slate-700 p-3 sm:p-4 shadow-2xl flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                <h2
+                  id="modifiers-heading"
+                  className="text-base sm:text-lg font-bold text-slate-50"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  {tr.setup.modifiersBtn}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setModifiersOpen(false)}
+                aria-label={tr.common.close}
+                className="min-h-[38px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
+              >
+                <X className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{tr.common.close}</span>
+              </button>
+            </div>
+
+            {/* Tactical Doctrine Selector */}
+            <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span
+                  className="text-xs font-bold text-slate-200"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  {tr.setup.selectDoctrine}
+                </span>
+                <span
+                  className="font-mono text-[11px] font-bold truncate"
+                  style={{ color: TACTICAL_DOCTRINE_MAP[selectedDoctrine].accentColor }}
+                >
+                  {tr.doctrines[selectedDoctrine].name}
+                </span>
+              </div>
+
+              <div
+                className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                role="radiogroup"
+                aria-label={tr.setup.selectDoctrine}
+              >
+                {TACTICAL_DOCTRINES.map((doc) => {
+                  const active = selectedDoctrine === doc.id;
+                  const docLoc = tr.doctrines[doc.id];
+                  return (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => handleSelectDoctrine(doc.id)}
+                      className={`flex items-start gap-2 text-start rounded-lg p-2 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        active
+                          ? 'bg-slate-800/95 border-sky-400/90 shadow-sm'
+                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      <span
+                        className="mt-1 w-2.5 h-2.5 rounded-sm border border-slate-950 shrink-0"
+                        style={{ backgroundColor: doc.accentColor }}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-100 truncate leading-tight">
+                          {docLoc.shortLabel}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-400 leading-tight">
+                          {settings.compactDescriptions
+                            ? (docLoc.shortEffectSummary ?? docLoc.effectSummary)
+                            : docLoc.effectSummary}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Optional Threat Modifiers */}
+            <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="text-xs font-bold text-slate-200"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    {tr.setup.selectThreats}
+                  </span>
+                  <EliteThreatBadges language={lang} />
+                </div>
+                <span
+                  className={`font-mono text-[11px] font-bold tabular-nums whitespace-nowrap ${
+                    activeThreatBonusPct > 0 ? 'text-amber-300' : 'text-slate-500'
+                  }`}
+                >
+                  {formatLoc(tr.setup.threatTotalBonus, activeThreatBonusPct)}
+                </span>
+              </div>
+
+              <div
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                role="group"
+                aria-label={tr.setup.selectThreats}
+              >
+                {THREAT_MODIFIERS.map((mod) => {
+                  const active = selectedThreats[mod.id];
+                  const modLoc = tr.threats[mod.id];
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={active}
+                      onClick={() => handleToggleThreat(mod.id)}
+                      className={`flex items-center justify-between gap-2 text-start rounded-lg p-2 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                        active
+                          ? 'bg-slate-800/95 border-amber-400/85 shadow-sm'
+                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`flex items-center justify-center w-6 h-6 rounded border shrink-0 transition-colors ${
+                            active
+                              ? 'border-slate-950 text-slate-950'
+                              : 'bg-slate-950 border-slate-700 text-slate-400'
+                          }`}
+                          style={active ? { backgroundColor: mod.accentColor } : undefined}
+                        >
+                          <ThreatIcon id={mod.id} className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-100 truncate leading-tight">
+                            {modLoc.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400 leading-tight truncate">
+                            {settings.compactDescriptions
+                              ? (modLoc.shortEffectSummary ?? modLoc.effectSummary)
+                              : modLoc.effectSummary}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <span
+                          dir="ltr"
+                          className="font-mono text-[10px] font-bold tabular-nums whitespace-nowrap"
+                          style={{ color: active ? mod.accentColor : '#94A3B8' }}
+                        >
+                          +{mod.medalBonusPct}%
+                        </span>
+                        {active && (
+                          <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Unified Tabbed Extras Modal (Armory/Medals, Unlocks, Battle Records, Arsenal Codex) */}
+      {hud.gameState === 'TITLE' && extrasOpen && !isPortrait && (
+        <ExtrasModal
+          activeTab={extrasTab}
+          onChangeTab={setExtrasTab}
+          meta={meta}
+          unlocks={unlocks}
           records={records}
           endlessBestSec={endlessBestSec}
           language={lang}
-          onClose={() => setRecordsOpen(false)}
-        />
-      )}
-
-      {/* Arsenal Codex Modal: Weapons, Passives & Evolution Recipes */}
-      {hud.gameState === 'TITLE' && arsenalOpen && !isPortrait && (
-        <ArsenalCodexModal
-          language={lang}
           compactDescriptions={settings.compactDescriptions}
-          onClose={() => setArsenalOpen(false)}
+          onBuyArmoryUpgrade={handleBuyArmoryUpgrade}
+          onClaimMilestone={handleClaimMilestone}
+          onClose={() => setExtrasOpen(false)}
         />
       )}
 
-      {/* Unlocks Checklist Modal */}
-      {hud.gameState === 'TITLE' && unlocksOpen && !isPortrait && (
-        <UnlocksModal
-          unlocksState={unlocks}
-          language={lang}
-          compactDescriptions={settings.compactDescriptions}
-          onClaim={handleClaimMilestone}
-          onClose={() => setUnlocksOpen(false)}
-        />
-      )}
-
-      {/* Dedicated Settings Modal (accessible from Hub, Setup, or Pause) */}
+      {/* Dedicated Settings Modal (accessible from Title, Setup, or Pause) */}
       {(hud.gameState === 'TITLE' || hud.gameState === 'PAUSED') &&
         settingsOpen &&
         !isPortrait && (
@@ -2229,162 +2075,6 @@ export default function App() {
             onClose={() => setSettingsOpen(false)}
           />
         )}
-
-      {/* Armory Modal: Permanent Account-Wide Upgrades (Compact Landscape Layout) */}
-      {hud.gameState === 'TITLE' && armoryOpen && !isPortrait && (
-        <div
-          className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-3.5 bg-slate-950/75"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="armory-heading"
-        >
-          <section className="w-full max-w-3xl max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
-              <div>
-                <h2
-                  id="armory-heading"
-                  className="text-base sm:text-lg font-bold text-slate-50 leading-tight"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  {tr.armory.title}
-                </h2>
-                {!settings.compactDescriptions && (
-                  <p className="text-[10px] sm:text-[11px] text-slate-400">
-                    {tr.armory.subtitle}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2.5 shrink-0">
-                <div className="flex items-center gap-1 text-xs sm:text-sm font-mono font-bold tabular-nums text-amber-400">
-                  <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{meta.medals}</span>
-                  <span className="text-[11px] font-sans font-medium text-slate-400">
-                    {tr.common.medalsShort}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setArmoryOpen(false)}
-                  className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
-                >
-                  {tr.common.close}
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-2 grid grid-cols-2 min-[680px]:grid-cols-3 gap-1.5 sm:gap-2">
-              {ARMORY_UPGRADES.map((upg, index) => {
-                const rank = meta.armoryRanks[upg.id];
-                const cost = getArmoryUpgradeCost(upg.id, rank);
-                const isMax = rank >= upg.maxRank || cost === null;
-                const canBuy = !isMax && cost !== null && meta.medals >= cost;
-                const activeStatusLabel = getArmoryActiveLabel(upg, rank, lang);
-                const upgLoc = tr.armoryItems[upg.id];
-                const isFullRowTrailing = index === ARMORY_UPGRADES.length - 1;
-
-                return (
-                  <div
-                    key={upg.id}
-                    className={`flex flex-col justify-between rounded-lg bg-slate-950/75 border border-slate-800 p-2 ${
-                      isFullRowTrailing
-                        ? 'col-span-2 min-[680px]:col-span-3 min-[560px]:flex-row min-[560px]:items-center min-[560px]:justify-between min-[560px]:gap-3'
-                        : ''
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-1.5 min-w-0">
-                      <div className="min-w-0">
-                        <div
-                          className="text-xs font-bold text-slate-50 leading-tight truncate"
-                          style={{ fontFamily: 'var(--font-display)' }}
-                        >
-                          {upgLoc?.title ?? upg.title}
-                        </div>
-                        <div className="mt-0.5 text-[10px] font-medium text-slate-400 leading-tight">
-                          <span style={{ color: upg.accentColor }}>
-                            {settings.compactDescriptions
-                              ? (upgLoc?.shortPerRankLabel ?? upgLoc?.perRankLabel ?? upg.perRankLabel)
-                              : (upgLoc?.perRankLabel ?? upg.perRankLabel)}
-                          </span>
-                          <span className="mx-1 text-slate-600" aria-hidden="true">
-                            ·
-                          </span>
-                          <span className="font-mono tabular-nums text-slate-300">
-                            {activeStatusLabel}
-                          </span>
-                        </div>
-                      </div>
-
-                      <span
-                        dir="ltr"
-                        className="font-mono text-[10px] font-bold tabular-nums text-slate-300 whitespace-nowrap shrink-0"
-                      >
-                        {rank}/{upg.maxRank}
-                      </span>
-                    </div>
-
-                    <div
-                      className={`flex items-center justify-between gap-2 ${
-                        isFullRowTrailing ? 'mt-1.5 min-[560px]:mt-0 shrink-0' : 'mt-1.5'
-                      }`}
-                    >
-                      <div
-                        className="flex items-center gap-1"
-                        aria-label={`${tr.common.rank} ${rank}/${upg.maxRank}`}
-                      >
-                        {Array.from({ length: upg.maxRank }, (_, pip) => (
-                          <span
-                            key={pip}
-                            className="w-3 sm:w-3.5 h-1.5 rounded-sm border border-slate-950"
-                            style={{
-                              backgroundColor: pip < rank ? upg.accentColor : '#1E293B',
-                            }}
-                          />
-                        ))}
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={!canBuy}
-                        onClick={() => handleBuyArmoryUpgrade(upg.id)}
-                        aria-label={upgLoc?.title ?? upg.title}
-                        className={`min-h-[36px] px-2.5 py-1 rounded-md font-mono text-[10px] sm:text-[11px] font-bold tabular-nums border transition-all duration-150 whitespace-nowrap shrink-0 ${
-                          isMax
-                            ? 'bg-slate-800/80 text-emerald-400 border-slate-700 cursor-default'
-                            : canBuy
-                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 border-slate-950 shadow-[0_2px_0_#090D16] active:translate-y-0.5'
-                              : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
-                        }`}
-                      >
-                        {isMax ? tr.armory.maxedBtn : `${cost} ${tr.common.medalsShort}`}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] text-slate-400">
-              <span className="font-mono tabular-nums">
-                {tr.armory.availableMedals}:{' '}
-                <strong className="text-slate-200">
-                  {meta.totalMedalsEarned} {tr.common.medalsShort}
-                </strong>
-              </span>
-              {!settings.compactDescriptions && (
-                <span>
-                  {!isCharacterUnlocked('field_marshal', meta.totalMedalsEarned, unlocks.claimed)
-                    ? `${tr.characters.field_marshal.name}: ${meta.totalMedalsEarned}/100`
-                    : !isCharacterUnlocked('nuclear_scientist', meta.totalMedalsEarned, unlocks.claimed)
-                      ? `${tr.characters.nuclear_scientist.name}: ${meta.totalMedalsEarned}/250`
-                      : tr.armory.footerNote}
-                </span>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
 
       {/* Level-Up Upgrade Selection (Compact Landscape Cards) */}
       {hud.gameState === 'LEVEL_UP' && !isPortrait && (
@@ -2950,6 +2640,9 @@ export default function App() {
                 {tr.endScreen.returnHub}
               </button>
             </div>
+            <footer className="mt-3 pt-2 border-t border-slate-800/70 text-center text-[10px] text-slate-400/70">
+              {tr.common.createdByLine}
+            </footer>
           </section>
         </div>
       )}

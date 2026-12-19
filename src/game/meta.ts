@@ -1,5 +1,6 @@
 import { CHARACTER_LIST, CHARACTERS, CharacterId } from '../config/characters';
 import type { MilestoneId } from '../config/milestones';
+import { DEFAULT_GAME_MODE, GAME_MODES, GameModeId } from '../config/modes';
 import { THEMES, ThemeId } from '../config/themes';
 import {
   createDefaultThreatModifiers,
@@ -10,7 +11,12 @@ import {
   getTranslations,
   LanguageCode,
 } from '../i18n/translations';
-import { CameraZoomLevel, RunMedalReward } from './types';
+import {
+  CameraZoomLevel,
+  RunMedalReward,
+  TACTICAL_DOCTRINE_MAP,
+  TacticalDoctrineId,
+} from './types';
 
 export type ArmoryUpgradeId =
   | 'maxHp'
@@ -535,6 +541,7 @@ export interface GameSettings {
   compactDescriptions: boolean;
   masterVolume: number;
   sfxVolume: number;
+  musicVolume: number;
   muted: boolean;
   hapticsEnabled: boolean;
   cameraZoom: CameraZoomLevel;
@@ -551,6 +558,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   compactDescriptions: false,
   masterVolume: 0.85,
   sfxVolume: 1.0,
+  musicVolume: 0.55,
   muted: false,
   hapticsEnabled: true,
   cameraZoom: DEFAULT_CAMERA_ZOOM,
@@ -617,6 +625,7 @@ export function loadGameSettings(): GameSettings {
           : fallback.compactDescriptions,
       masterVolume: clampUnit(parsed.masterVolume, fallback.masterVolume),
       sfxVolume: clampUnit(parsed.sfxVolume, fallback.sfxVolume),
+      musicVolume: clampUnit(parsed.musicVolume, fallback.musicVolume),
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : fallback.muted,
       hapticsEnabled:
         typeof parsed.hapticsEnabled === 'boolean'
@@ -643,5 +652,94 @@ export function saveGameSettings(settings: GameSettings): void {
     window.localStorage.setItem(HAPTICS_LEGACY_KEY, settings.hapticsEnabled ? '1' : '0');
   } catch {
     // Ignore storage quota or private-mode errors
+  }
+}
+
+export interface LastLoadout {
+  characterId: CharacterId;
+  themeId: ThemeId;
+  modeId: GameModeId;
+  doctrineId: TacticalDoctrineId;
+  threatModifiers: ThreatModifiersState;
+  hasPlayed: boolean;
+}
+
+export const LAST_LOADOUT_STORAGE_KEY = 'gridline_survivor_last_loadout_v1';
+
+export function createDefaultLoadout(): LastLoadout {
+  return {
+    characterId: 'supreme_leader',
+    themeId: 'desert',
+    modeId: DEFAULT_GAME_MODE,
+    doctrineId: 'standard',
+    threatModifiers: createDefaultThreatModifiers(),
+    hasPlayed: false,
+  };
+}
+
+export function loadLastLoadout(): LastLoadout | null {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(LAST_LOADOUT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastLoadout>;
+    const defaults = createDefaultLoadout();
+
+    const characterId =
+      typeof parsed.characterId === 'string' && parsed.characterId in CHARACTERS
+        ? (parsed.characterId as CharacterId)
+        : defaults.characterId;
+    const themeId =
+      typeof parsed.themeId === 'string' && parsed.themeId in THEMES
+        ? (parsed.themeId as ThemeId)
+        : defaults.themeId;
+    const modeId =
+      typeof parsed.modeId === 'string' && parsed.modeId in GAME_MODES
+        ? (parsed.modeId as GameModeId)
+        : defaults.modeId;
+    const doctrineId =
+      typeof parsed.doctrineId === 'string' && parsed.doctrineId in TACTICAL_DOCTRINE_MAP
+        ? (parsed.doctrineId as TacticalDoctrineId)
+        : defaults.doctrineId;
+    const rawThreats = parsed.threatModifiers;
+    const threatModifiers: ThreatModifiersState =
+      rawThreats && typeof rawThreats === 'object'
+        ? {
+            double_swarm: Boolean(rawThreats.double_swarm),
+            hyper_speed: Boolean(rawThreats.hyper_speed),
+            twin_air_wing: Boolean(rawThreats.twin_air_wing),
+          }
+        : defaults.threatModifiers;
+
+    return {
+      characterId,
+      themeId,
+      modeId,
+      doctrineId,
+      threatModifiers,
+      hasPlayed: Boolean(parsed.hasPlayed),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastLoadout(loadout: LastLoadout): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(LAST_LOADOUT_STORAGE_KEY, JSON.stringify(loadout));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function resetLastLoadout(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(LAST_LOADOUT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
   }
 }

@@ -285,6 +285,30 @@ export function SettingsModal({
               />
             </label>
 
+            {/* Music Volume */}
+            <label className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-300">{s.musicVolume}</span>
+                <span className="font-mono font-bold tabular-nums text-sky-300" dir="ltr">
+                  {settings.muted
+                    ? `0${pctSign}`
+                    : `${Math.round(settings.musicVolume * 100)}${pctSign}`}
+                </span>
+              </div>
+              <input
+                type="range"
+                dir="ltr"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(settings.musicVolume * 100)}
+                disabled={settings.muted}
+                onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) / 100 })}
+                aria-label={s.musicVolume}
+                className="w-full h-2 accent-sky-400 cursor-pointer disabled:opacity-45"
+              />
+            </label>
+
             {/* Haptics Toggle */}
             <div className="pt-1 border-t border-slate-800/80 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
