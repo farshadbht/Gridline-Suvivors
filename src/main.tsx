@@ -10,6 +10,7 @@ import '@fontsource/plus-jakarta-sans/500.css';
 import '@fontsource/plus-jakarta-sans/600.css';
 import '@fontsource/plus-jakarta-sans/700.css';
 import App from './App.tsx';
+import { ensureGameFontsLoaded } from './i18n/format';
 import './index.css';
 
 function isPackagedNativeContext(): boolean {
@@ -28,5 +29,7 @@ function isPackagedNativeContext(): boolean {
 if ('serviceWorker' in navigator && !isPackagedNativeContext()) {
   registerSW({immediate: true});
 }
+
+void ensureGameFontsLoaded();
 
 createRoot(document.getElementById('root')!).render(<App />);

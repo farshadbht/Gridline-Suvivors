@@ -12,9 +12,13 @@
     "android:fullscreen": "node scripts/patch-android-fullscreen.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
     "@fontsource/chakra-petch": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/lalezar": "^5.3.1",
     "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/vazirmatn": "^5.3.1",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
@@ -24,9 +28,7 @@
     "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^8.3.0",
-    "@capacitor/core": "^7.4.3",
-    "@capacitor/android": "^7.4.3"
+    "vite": "^8.3.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",

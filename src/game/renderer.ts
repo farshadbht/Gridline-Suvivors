@@ -1,5 +1,6 @@
 import { ThemeConfig } from '../config/themes';
 import { DEFAULT_LANGUAGE, getTranslations, LanguageCode } from '../i18n/translations';
+import { ensureGameFontsLoaded, formatNumber } from '../i18n/format';
 import { ObjectPool } from './pools';
 import {
   ActiveMapEvent,
@@ -33,12 +34,17 @@ import {
   SectorEllipsePatch,
 } from './zoneHazards';
 
-const LOCAL_UI_FONT_STACK = "'BYekan', 'B Yekan', Tahoma, system-ui, sans-serif";
-const LOCAL_MONO_FONT_STACK = "'JetBrains Mono', 'BYekan', 'B Yekan', Tahoma, monospace";
+const LOCAL_MONO_FONT_STACK = "'JetBrains Mono', 'Vazirmatn', Tahoma, monospace";
 let canvasFontApiChecked = false;
-let resolvedFaCanvasFontStack = LOCAL_UI_FONT_STACK;
+let canvasFontsTriggered = false;
+let faHudFontFamily = '"Vazirmatn"';
+let faDisplayFontFamily = '"Lalezar"';
 
-function getFaCanvasFont(weight: number, sizePx: number): string {
+function checkCanvasFontSupport(): void {
+  if (!canvasFontsTriggered) {
+    canvasFontsTriggered = true;
+    void ensureGameFontsLoaded();
+  }
   if (!canvasFontApiChecked) {
     canvasFontApiChecked = true;
     try {
@@ -48,13 +54,24 @@ function getFaCanvasFont(weight: number, sizePx: number): string {
         document.fonts !== null &&
         typeof document.fonts.check === 'function';
       if (!hasFontsApi) {
-        resolvedFaCanvasFontStack = 'Tahoma, system-ui, sans-serif';
+        faHudFontFamily = 'Tahoma, system-ui, sans-serif';
+        faDisplayFontFamily = 'Tahoma, system-ui, sans-serif';
       }
     } catch {
-      resolvedFaCanvasFontStack = 'Tahoma, system-ui, sans-serif';
+      faHudFontFamily = 'Tahoma, system-ui, sans-serif';
+      faDisplayFontFamily = 'Tahoma, system-ui, sans-serif';
     }
   }
-  return `${weight} ${sizePx}px ${resolvedFaCanvasFontStack}`;
+}
+
+function getFaHudFont(weight: number, sizePx: number): string {
+  checkCanvasFontSupport();
+  return `${weight} ${sizePx}px ${faHudFontFamily}`;
+}
+
+function getFaDisplayFont(sizePx: number): string {
+  checkCanvasFontSupport();
+  return `400 ${sizePx}px ${faDisplayFontFamily}`;
 }
 
 const RENDER_PATCH_SCRATCH: SectorEllipsePatch = {
@@ -193,7 +210,7 @@ export function renderFrame(rc: RenderContext): void {
   // 2c. Dynamic Map Event Ground Layer (Signal Relay Zone, Convoy Route, or Danger Zone Airstrike Circles)
   if (mapEvent.active) {
     if (mapEvent.type === 'signal_relay') {
-      drawSignalRelayZone(ctx, mapEvent);
+      drawSignalRelayZone(ctx, mapEvent, lang);
     } else if (mapEvent.type === 'supply_convoy') {
       drawConvoyRoute(ctx, mapEvent);
     } else if (mapEvent.type === 'danger_airstrike') {
@@ -435,7 +452,7 @@ export function renderFrame(rc: RenderContext): void {
 
   // 12. Pooled Floating Damage Numbers (max 25, batched font state)
   if (damageNumbers.activeCount > 0) {
-    ctx.font = `700 13px ${LOCAL_MONO_FONT_STACK}`;
+    ctx.font = lang === 'fa' ? getFaHudFont(700, 13) : `700 13px ${LOCAL_MONO_FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3;
@@ -446,7 +463,7 @@ export function renderFrame(rc: RenderContext): void {
       if (dn.x < viewLeft || dn.x > viewRight || dn.y < viewTop || dn.y > viewBottom) continue;
       const t = dn.life / dn.maxLife;
       ctx.globalAlpha = Math.min(1, t * 1.6);
-      const text = String(dn.value);
+      const text = formatNumber(dn.value, lang);
       ctx.strokeText(text, dn.x, dn.y);
       ctx.fillStyle = dn.color;
       ctx.fillText(text, dn.x, dn.y);
@@ -495,6 +512,7 @@ export function renderFrame(rc: RenderContext): void {
       Math.round(Math.hypot(mapEvent.targetX - player.x, mapEvent.targetY - player.y) / 12)
     );
     if (sx < 18 || sx > width - 18 || sy < 52 || sy > height - 18) {
+      const formattedDist = formatNumber(distMeters, lang);
       drawObjectiveEdgeArrow(
         ctx,
         width,
@@ -502,7 +520,7 @@ export function renderFrame(rc: RenderContext): void {
         sx,
         sy,
         mapEvent.accentColor,
-        lang === 'fa' ? `${distMeters} ${canvasTr.metersSuffix}` : `${distMeters}${canvasTr.metersSuffix}`,
+        lang === 'fa' ? `${formattedDist} ${canvasTr.metersSuffix}` : `${formattedDist}${canvasTr.metersSuffix}`,
         lang
       );
     }
@@ -1429,7 +1447,7 @@ function drawObjectiveEdgeArrow(
   ctx.save();
   ctx.font =
     lang === 'fa'
-      ? getFaCanvasFont(700, 11)
+      ? getFaHudFont(700, 11)
       : `700 11px ${LOCAL_MONO_FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -1445,7 +1463,11 @@ function drawObjectiveEdgeArrow(
   ctx.restore();
 }
 
-function drawSignalRelayZone(ctx: CanvasRenderingContext2D, ev: ActiveMapEvent): void {
+function drawSignalRelayZone(
+  ctx: CanvasRenderingContext2D,
+  ev: ActiveMapEvent,
+  lang: LanguageCode = DEFAULT_LANGUAGE
+): void {
   const x = ev.targetX;
   const y = ev.targetY;
   const r = ev.relayRadius;
@@ -1501,8 +1523,9 @@ function drawSignalRelayZone(ctx: CanvasRenderingContext2D, ev: ActiveMapEvent):
   ctx.fill();
 
   // Percentage label above beacon
-  const pctText = `${Math.round(progress * 100)}%`;
-  ctx.font = `700 12px ${LOCAL_MONO_FONT_STACK}`;
+  const pctNum = Math.round(progress * 100);
+  const pctText = lang === 'fa' ? `${formatNumber(pctNum, lang)}٪` : `${pctNum}%`;
+  ctx.font = lang === 'fa' ? getFaHudFont(700, 12) : `700 12px ${LOCAL_MONO_FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 3;
@@ -3422,9 +3445,9 @@ function drawZoneDirectionalCue(
     ? 0.55 + Math.sin((zh.timer / Math.max(0.1, zh.maxTimer)) * Math.PI * 8) * 0.3
     : 0.45 + zh.strength * 0.4;
 
-  // Compact top-center indicator badge below HUD timer bar
-  const boxW = lang === 'fa' ? 182 : 152;
-  const boxH = 22;
+  // Compact top-center indicator badge below HUD timer bar (uses Lalezar arcade callout face in fa)
+  const boxW = lang === 'fa' ? 196 : 152;
+  const boxH = lang === 'fa' ? 26 : 22;
   const cx = width * 0.5;
   const cy = Math.min(height * 0.22, 86);
 
@@ -3453,7 +3476,7 @@ function drawZoneDirectionalCue(
 
   ctx.font =
     lang === 'fa'
-      ? getFaCanvasFont(700, 11)
+      ? getFaDisplayFont(14)
       : `700 10px ${LOCAL_MONO_FONT_STACK}`;
   ctx.fillStyle = '#F8FAFC';
   ctx.textAlign = 'center';

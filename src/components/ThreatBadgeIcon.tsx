@@ -7,6 +7,7 @@ import {
   ThreatModifiersState,
 } from '../config/threats';
 import { DEFAULT_LANGUAGE, getTranslations, LanguageCode } from '../i18n/translations';
+import { formatNumber } from '../i18n/format';
 
 interface ThreatIconProps {
   id: ThreatModifierId;
@@ -147,7 +148,7 @@ export function CharacterThreatBadges({
         );
       })}
       <span dir="ltr" className="ms-0.5 font-mono text-[10px] font-bold tabular-nums text-slate-400">
-        {clearedCount}/{THREAT_MODIFIERS.length}
+        {formatNumber(clearedCount, language)}/{formatNumber(THREAT_MODIFIERS.length, language)}
       </span>
     </div>
   );

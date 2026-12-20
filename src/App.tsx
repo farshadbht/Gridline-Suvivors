@@ -79,6 +79,7 @@ import {
   saveLastLoadout,
   saveMetaProgression,
 } from './game/meta';
+import { formatClock, formatNumber } from './i18n/format';
 import {
   BattleRecord,
   clearBattleRecords,
@@ -168,13 +169,6 @@ const INITIAL_HUD: HudSnapshot = {
   overclockSec: 0,
   bonusMedals: 0,
 };
-
-function formatClock(totalSeconds: number): string {
-  const clamped = Math.max(0, Math.floor(totalSeconds));
-  const mins = Math.floor(clamped / 60);
-  const secs = clamped % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
 
 function isDocumentFullscreen(): boolean {
   if (typeof document === 'undefined') return false;
@@ -1142,19 +1136,22 @@ export default function App() {
                   />
                 </div>
                 <span className="font-mono text-[11px] sm:text-xs font-bold tabular-nums text-slate-100 whitespace-nowrap">
-                  {tr.hud.hp} <span dir="ltr">{hud.hp}/{hud.maxHp}</span>
+                  {tr.hud.hp}{' '}
+                  <span dir="ltr">
+                    {formatNumber(hud.hp, lang)}/{formatNumber(hud.maxHp, lang)}
+                  </span>
                 </span>
               </div>
 
               <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2 py-1 whitespace-nowrap">
                 <span className="font-mono tabular-nums text-sky-400">
-                  {tr.common.lv} {hud.level}
+                  {tr.common.lv} {formatNumber(hud.level, lang)}
                 </span>
                 <span className="text-slate-600" aria-hidden="true">
                   ·
                 </span>
                 <span dir="ltr" className="font-mono tabular-nums text-slate-300">
-                  {hud.xp}/{hud.xpToNext} XP
+                  {formatNumber(hud.xp, lang)}/{formatNumber(hud.xpToNext, lang)} XP
                 </span>
               </div>
 
@@ -1162,7 +1159,7 @@ export default function App() {
                 <div className="flex items-center gap-1 bg-cyan-950/90 border border-cyan-400/80 rounded-lg px-2 py-1 text-[10px] sm:text-[11px] font-mono font-bold tabular-nums text-cyan-300 whitespace-nowrap shadow-sm">
                   <Zap className="w-3 h-3 text-amber-300 fill-current shrink-0" aria-hidden="true" />
                   <span>
-                    {tr.hud.overclockActive} {hud.overclockSec}
+                    {tr.hud.overclockActive} {formatNumber(hud.overclockSec, lang)}
                     {tr.common.secondsShort}
                   </span>
                 </div>
@@ -1174,7 +1171,7 @@ export default function App() {
                   className="hidden sm:flex items-center gap-1 bg-amber-950/85 border border-amber-500/70 rounded-lg px-1.5 py-1 text-[10px] sm:text-[11px] font-mono font-bold tabular-nums text-amber-300 whitespace-nowrap"
                 >
                   <Award className="w-3 h-3 shrink-0" aria-hidden="true" />
-                  <span>+{hud.bonusMedals}</span>
+                  <span>+{formatNumber(hud.bonusMedals, lang)}</span>
                 </div>
               )}
             </div>
@@ -1194,7 +1191,8 @@ export default function App() {
                 aria-label={hud.modeId === 'endless' ? tr.endScreen.timeSurvived : tr.hud.endlessTag}
               >
                 {formatClock(
-                  hud.modeId === 'endless' ? hud.timeSurvivedSec : hud.timeRemainingSec
+                  hud.modeId === 'endless' ? hud.timeSurvivedSec : hud.timeRemainingSec,
+                  lang
                 )}
               </span>
             </div>
@@ -1202,7 +1200,9 @@ export default function App() {
             {/* End: Defeated Counter + Zoom, 1x/2x Speed, Mute, Fullscreen & Pause Controls */}
             <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
               <div className="hidden md:flex items-center gap-1.5 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-200 whitespace-nowrap">
-                <span className="font-mono font-bold tabular-nums text-amber-400">{hud.kills}</span>
+                <span className="font-mono font-bold tabular-nums text-amber-400">
+                  {formatNumber(hud.kills, lang)}
+                </span>
                 <span className="text-slate-400">{tr.hud.waveDefeated}</span>
               </div>
 
@@ -1614,14 +1614,14 @@ export default function App() {
                     }`}
                   >
                     <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>{meta.medals}</span>
+                    <span>{formatNumber(meta.medals, lang)}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setModifiersOpen(true)}
-                    aria-label={tr.setup.modifiersBtn}
-                    title={tr.setup.modifiersBtn}
+                    aria-label={`${tr.setup.modifiersBtn} · ${tr.modes[selectedMode].shortLabel}`}
+                    title={`${tr.setup.modifiersBtn} — ${tr.modes[selectedMode].label}`}
                     className={`min-h-[34px] sm:min-h-[38px] flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
                       hasActiveModifiers
                         ? 'bg-slate-800 text-amber-300 border-amber-400/80'
@@ -1630,9 +1630,12 @@ export default function App() {
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                     <span className="hidden sm:inline">{tr.setup.modifiersBtn}</span>
+                    <span className="px-1.5 py-0.5 rounded-md bg-sky-400/15 border border-sky-400/40 text-sky-300 font-mono text-[10px] font-bold leading-none">
+                      {formatNumber(tr.modes[selectedMode].shortLabel, lang)}
+                    </span>
                     {activeThreatBonusPct > 0 && (
                       <span dir="ltr" className="font-mono text-[10px] font-bold text-amber-300">
-                        +{activeThreatBonusPct}%
+                        +{formatNumber(activeThreatBonusPct, lang)}%
                       </span>
                     )}
                   </button>
@@ -1822,34 +1825,6 @@ export default function App() {
                       );
                     })}
                   </div>
-
-                  <span className="h-4 w-px bg-slate-700/80 shrink-0" aria-hidden="true" />
-
-                  <div
-                    className="inline-flex items-center gap-1 shrink-0"
-                    role="radiogroup"
-                    aria-label={tr.setup.selectMode}
-                  >
-                    {GAME_MODE_LIST.map((mode) => {
-                      const active = selectedMode === mode.id;
-                      return (
-                        <button
-                          key={mode.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => handleSelectMode(mode.id)}
-                          className={`min-h-[30px] sm:min-h-[32px] px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                            active
-                              ? 'bg-sky-400 text-slate-950 border-slate-950 font-bold shadow-sm'
-                              : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-slate-500'
-                          }`}
-                        >
-                          {tr.modes[mode.id].shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               </div>
 
@@ -1867,7 +1842,8 @@ export default function App() {
                     aria-label="Game version"
                     className="shrink-0 font-mono text-[10px] text-slate-400/80 hover:text-slate-200 transition-colors"
                   >
-                    {tr.common.versionPrefix}1.0.0
+                    {tr.common.versionPrefix}
+                    {formatNumber('1.0.0', lang)}
                   </button>
                 </div>
 
@@ -1888,13 +1864,13 @@ export default function App() {
       {/* Collapsible Modifiers Dialog (Doctrines & Threat Modifiers preserved without cluttering Setup) */}
       {hud.gameState === 'TITLE' && titleStage === 'setup' && modifiersOpen && !isPortrait && (
         <div
-          className="safe-inset-overlay absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75"
+          className="setup-modal-safe absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modifiers-heading"
         >
-          <section className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-slate-900 border-2 border-slate-700 p-3 sm:p-4 shadow-2xl flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+          <section className="setup-modal-panel w-full max-w-3xl overflow-hidden rounded-2xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl flex flex-col gap-2">
+            <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
                 <h2
@@ -1910,15 +1886,80 @@ export default function App() {
                 type="button"
                 onClick={() => setModifiersOpen(false)}
                 aria-label={tr.common.close}
-                className="min-h-[38px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
+                className="min-h-[34px] sm:min-h-[38px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600 active:scale-95 transition-transform duration-150 whitespace-nowrap"
               >
                 <X className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{tr.common.close}</span>
               </button>
             </div>
 
-            {/* Tactical Doctrine Selector */}
-            <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
+            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2">
+              {/* Match Duration Selector (5 Min / 15 Min Full Operation default / Endless) */}
+              <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span
+                    className="text-xs font-bold text-slate-200"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    {tr.setup.selectMode}
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-sky-300 whitespace-nowrap">
+                    {formatNumber(tr.modes[selectedMode].label, lang)}
+                  </span>
+                </div>
+
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 sm:gap-2"
+                  role="radiogroup"
+                  aria-label={tr.setup.selectMode}
+                >
+                  {GAME_MODE_LIST.map((mode) => {
+                    const active = selectedMode === mode.id;
+                    const modeLoc = tr.modes[mode.id];
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          soundEngine.unlock();
+                          handleSelectMode(mode.id);
+                        }}
+                        className={`flex flex-col items-start text-start rounded-lg p-2 border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                          active
+                            ? 'bg-sky-400/15 border-sky-400 shadow-sm'
+                            : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="w-full flex items-center justify-between gap-1.5">
+                          <span
+                            className={`text-xs font-bold leading-tight ${
+                              active ? 'text-sky-300' : 'text-slate-100'
+                            }`}
+                          >
+                            {formatNumber(modeLoc.label, lang)}
+                          </span>
+                          {active && (
+                            <Check className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </div>
+                        <span className="mt-0.5 text-[10px] text-slate-400 leading-tight">
+                          {formatNumber(
+                            settings.compactDescriptions
+                              ? (modeLoc.shortDescription ?? modeLoc.description)
+                              : modeLoc.description,
+                            lang
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Tactical Doctrine Selector */}
+              <div className="rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span
                   className="text-xs font-bold text-slate-200"
@@ -2058,6 +2099,7 @@ export default function App() {
                 })}
               </div>
             </div>
+            </div>
           </section>
         </div>
       )}
@@ -2112,7 +2154,7 @@ export default function App() {
                   className="text-base sm:text-lg font-bold text-slate-50 leading-tight"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  {tr.levelUp.title} · {tr.common.lv} {hud.level}
+                  {tr.levelUp.title} · {tr.common.lv} {formatNumber(hud.level, lang)}
                 </h2>
                 {banishNotice ? (
                   <p
@@ -2368,10 +2410,12 @@ export default function App() {
                 <p className="text-[11px] text-slate-400 font-mono tabular-nums whitespace-nowrap">
                   <span dir="ltr">
                     {formatClock(
-                      hud.modeId === 'endless' ? hud.timeSurvivedSec : hud.timeRemainingSec
+                      hud.modeId === 'endless' ? hud.timeSurvivedSec : hud.timeRemainingSec,
+                      lang
                     )}
                   </span>{' '}
-                  · {tr.modes[hud.modeId].shortLabel} · {tr.common.lv} {hud.level}
+                  · {tr.modes[hud.modeId].shortLabel} · {tr.common.lv}{' '}
+                  {formatNumber(hud.level, lang)}
                 </p>
                 <button
                   type="button"
@@ -2542,19 +2586,19 @@ export default function App() {
                   dir="ltr"
                   className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-100"
                 >
-                  {formatClock(hud.timeSurvivedSec)}
+                  {formatClock(hud.timeSurvivedSec, lang)}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] text-slate-400">{tr.common.lv}</div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-sky-400">
-                  {hud.level}
+                  {formatNumber(hud.level, lang)}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] text-slate-400">{tr.endScreen.enemiesDefeated}</div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-amber-400">
-                  {hud.kills}
+                  {formatNumber(hud.kills, lang)}
                 </div>
               </div>
               <div>
@@ -2562,7 +2606,7 @@ export default function App() {
                   {isRtl ? 'گوهر تجربه' : 'XP Gems'}
                 </div>
                 <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-emerald-400">
-                  {hud.gemsCollected}
+                  {formatNumber(hud.gemsCollected, lang)}
                 </div>
               </div>
             </div>
@@ -2572,38 +2616,42 @@ export default function App() {
                 <div className="flex items-center justify-center gap-1.5 font-mono text-sm sm:text-base font-bold tabular-nums text-amber-400">
                   <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>
-                    +{hud.lastRunMedals.totalEarned} {tr.common.medals}
+                    +{formatNumber(hud.lastRunMedals.totalEarned, lang)} {tr.common.medals}
                   </span>
                 </div>
                 <div className="mt-0.5 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-400">
-                  {tr.endScreen.baseMedals}: +{hud.lastRunMedals.combatMedals + hud.lastRunMedals.survivalMedals}
+                  {tr.endScreen.baseMedals}: +
+                  {formatNumber(
+                    hud.lastRunMedals.combatMedals + hud.lastRunMedals.survivalMedals,
+                    lang
+                  )}
                   {hud.lastRunMedals.victoryBonus > 0
-                    ? ` · ${tr.endScreen.victoryMultiplier} +${hud.lastRunMedals.victoryBonus}`
+                    ? ` · ${tr.endScreen.victoryMultiplier} +${formatNumber(hud.lastRunMedals.victoryBonus, lang)}`
                     : ''}
                   {hud.lastRunMedals.modeMultiplier > 1
-                    ? ` · ×${hud.lastRunMedals.modeMultiplier.toFixed(1)}`
+                    ? ` · ×${formatNumber(hud.lastRunMedals.modeMultiplier.toFixed(1), lang)}`
                     : ''}
                   {hud.lastRunMedals.medalGainMultiplier > 1
-                    ? ` · ${tr.endScreen.armoryBonus} ×${hud.lastRunMedals.medalGainMultiplier.toFixed(1)}`
+                    ? ` · ${tr.endScreen.armoryBonus} ×${formatNumber(hud.lastRunMedals.medalGainMultiplier.toFixed(1), lang)}`
                     : ''}
                   {hud.lastRunMedals.threatBonusPct > 0
-                    ? ` · ${tr.endScreen.threatBonus} +${hud.lastRunMedals.threatBonusPct}${pctSign}`
+                    ? ` · ${tr.endScreen.threatBonus} +${formatNumber(hud.lastRunMedals.threatBonusPct, lang)}${pctSign}`
                     : ''}
                   {(hud.lastRunMedals.doctrineBonusPct ?? 0) > 0
-                    ? ` · ${tr.setup.selectDoctrine} +${hud.lastRunMedals.doctrineBonusPct}${pctSign}`
+                    ? ` · ${tr.setup.selectDoctrine} +${formatNumber(hud.lastRunMedals.doctrineBonusPct ?? 0, lang)}${pctSign}`
                     : ''}
                   {(hud.lastRunMedals.bonusMedals ?? 0) > 0
-                    ? ` · ${tr.endScreen.crateBonus} +${hud.lastRunMedals.bonusMedals}`
+                    ? ` · ${tr.endScreen.crateBonus} +${formatNumber(hud.lastRunMedals.bonusMedals ?? 0, lang)}`
                     : ''}
                 </div>
                 <div className="mt-1 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-300">
                   {tr.armory.availableMedals}:{' '}
                   <strong className="text-amber-300">
-                    {meta.medals} {tr.common.medalsShort}
+                    {formatNumber(meta.medals, lang)} {tr.common.medalsShort}
                   </strong>
                   {hud.modeId === 'endless' && endlessBestSec > 0 ? (
                     <span className="ms-2 text-sky-300">
-                      · {tr.records.endlessBest}: {formatClock(endlessBestSec)}
+                      · {tr.records.endlessBest}: {formatClock(endlessBestSec, lang)}
                     </span>
                   ) : null}
                 </div>
@@ -2753,7 +2801,8 @@ export default function App() {
             aria-label="Game version"
             className="safe-bottom-left fixed z-40 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400/60 hover:text-slate-200/90 transition-colors"
           >
-            {tr.common.versionPrefix}1.0.0
+            {tr.common.versionPrefix}
+            {formatNumber('1.0.0', lang)}
           </button>
         )}
 
