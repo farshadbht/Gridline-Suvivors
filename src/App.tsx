@@ -18,6 +18,7 @@ import {
   Settings,
   Share2,
   Shield,
+  ShoppingBag,
   SlidersHorizontal,
   Smartphone,
   Volume2,
@@ -29,8 +30,15 @@ import {
 import { AchievementBanner } from './components/AchievementBanner';
 import { CharacterIcon } from './components/CharacterIcon';
 import { DevTestPanel } from './components/DevTestPanel';
+import { EnergyBadge, OutOfEnergyModal } from './components/EnergyIndicator';
 import { ExtrasModal, ExtrasTabId } from './components/ExtrasModal';
+import { ParentGateModal } from './components/ParentGateModal';
 import { SettingsModal } from './components/SettingsModal';
+import {
+  MockPurchaseConfirmModal,
+  PendingPurchaseAction,
+  ToyShopModal,
+} from './components/ToyShopModal';
 import { isPackagedNativeApp } from './hooks/usePWAInstall';
 import { CharacterThreatBadges, EliteThreatBadges, ThreatIcon } from './components/ThreatBadgeIcon';
 import { UpgradeIcon } from './components/UpgradeIcon';
@@ -53,6 +61,25 @@ import {
   ThreatModifiersState,
 } from './config/threats';
 import { soundEngine } from './game/audio';
+import {
+  consumeEnergy,
+  EnergyState,
+  getMsUntilNextDailyReset,
+  loadEnergyState,
+  MAX_DAILY_ENERGY,
+  refillEnergyFull,
+  refreshEnergyIfNewDay,
+} from './game/energy';
+import {
+  equipSoldierTheme,
+  getSoldierThemeConfig,
+  loadShopState,
+  purchaseSoldierTheme,
+  resetShopStateForTest,
+  ShopState,
+  SoldierThemeId,
+  unlockUnlimitedPlay,
+} from './game/shop';
 import { SurvivalEngine } from './game/engine';
 import {
   ArmoryUpgradeId,
@@ -324,6 +351,15 @@ export default function App() {
   const [extrasTab, setExtrasTab] = useState<ExtrasTabId>('armory');
   const [modifiersOpen, setModifiersOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [energyState, setEnergyState] = useState<EnergyState>(() => loadEnergyState());
+  const [energyMsUntilReset, setEnergyMsUntilReset] = useState<number>(() =>
+    getMsUntilNextDailyReset()
+  );
+  const [energyModalOpen, setEnergyModalOpen] = useState(false);
+  const [shopState, setShopState] = useState<ShopState>(() => loadShopState());
+  const [shopOpen, setShopOpen] = useState(false);
+  const [gateTarget, setGateTarget] = useState<PendingPurchaseAction | null>(null);
+  const [confirmedPurchase, setConfirmedPurchase] = useState<PendingPurchaseAction | null>(null);
   const [titleStage, setTitleStage] = useState<TitleStage>('title');
   const [settings, setSettings] = useState<GameSettings>(() => loadGameSettings());
   const [unlocks, setUnlocks] = useState<UnlocksState>(() => loadUnlocksState());
@@ -657,6 +693,35 @@ export default function App() {
     setTitleStage('setup');
   }, []);
 
+  // Tick daily energy countdown & handle local midnight rollover
+  useEffect(() => {
+    const syncEnergyClock = () => {
+      const now = new Date();
+      setEnergyMsUntilReset(getMsUntilNextDailyReset(now));
+      setEnergyState((prev) => refreshEnergyIfNewDay(prev, now));
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncEnergyClock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (energyState.energy >= MAX_DAILY_ENERGY && !energyModalOpen) {
+      return () => {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      };
+    }
+
+    syncEnergyClock();
+    const timer = window.setInterval(syncEnergyClock, 1000);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [energyState.energy, energyModalOpen]);
+
   const isFallbackLevelUp = isFallbackOptionList(hud.upgradeChoices);
 
   // Clear banish targeting and fallback checkbox whenever transitioning out of their valid state
@@ -853,12 +918,91 @@ export default function App() {
     setExtrasOpen(true);
   }, []);
 
+  const handleOpenEnergyModal = useCallback(() => {
+    soundEngine.unlock();
+    const now = new Date();
+    setEnergyState((prev) => refreshEnergyIfNewDay(prev, now));
+    setEnergyMsUntilReset(getMsUntilNextDailyReset(now));
+    setEnergyModalOpen(true);
+  }, []);
+
+  const handleRefillEnergyTest = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playPurchase();
+    const now = new Date();
+    setEnergyState((prev) => refillEnergyFull(prev, { trackMockPurchase: false }, now));
+    setEnergyMsUntilReset(getMsUntilNextDailyReset(now));
+  }, []);
+
+  const handleOpenShop = useCallback(() => {
+    soundEngine.unlock();
+    setExtrasOpen(false);
+    setModifiersOpen(false);
+    setSettingsOpen(false);
+    setEnergyModalOpen(false);
+    setShopOpen(true);
+  }, []);
+
+  const handleEquipSoldierTheme = useCallback((themeId: SoldierThemeId) => {
+    soundEngine.unlock();
+    soundEngine.playPurchase();
+    setShopState((prev) => equipSoldierTheme(prev, themeId));
+  }, []);
+
+  const handleRequestPurchase = useCallback((action: PendingPurchaseAction) => {
+    soundEngine.unlock();
+    setConfirmedPurchase(null);
+    setGateTarget(action);
+  }, []);
+
+  const handleParentGatePass = useCallback(() => {
+    if (gateTarget) {
+      setConfirmedPurchase(gateTarget);
+    }
+    setGateTarget(null);
+  }, [gateTarget]);
+
+  const handleCompleteMockPurchase = useCallback((action: PendingPurchaseAction) => {
+    soundEngine.unlock();
+    soundEngine.playPurchase();
+    if (action.kind === 'energy_refill') {
+      const now = new Date();
+      setEnergyState((prev) => refillEnergyFull(prev, { trackMockPurchase: true }, now));
+      setEnergyMsUntilReset(getMsUntilNextDailyReset(now));
+      setEnergyModalOpen(false);
+    } else if (action.kind === 'unlimited_play') {
+      setShopState((prev) => unlockUnlimitedPlay(prev));
+    } else if (action.kind === 'soldier_theme') {
+      setShopState((prev) => purchaseSoldierTheme(prev, action.themeId));
+    }
+    setConfirmedPurchase(null);
+  }, []);
+
+  const handleResetTestPurchases = useCallback(() => {
+    soundEngine.unlock();
+    setShopState(resetShopStateForTest());
+  }, []);
+
   const handleStart = useCallback(() => {
     soundEngine.unlock();
+    const now = new Date();
+    const energyResult = consumeEnergy(energyState, 1, now, shopState.unlimitedEnergy);
+    setEnergyState(energyResult.next);
+    setEnergyMsUntilReset(getMsUntilNextDailyReset(now));
+    if (!energyResult.allowed) {
+      setExtrasOpen(false);
+      setModifiersOpen(false);
+      setSettingsOpen(false);
+      setShopOpen(false);
+      setEnergyModalOpen(true);
+      return;
+    }
     enterFullscreenAndLockLandscape();
     setExtrasOpen(false);
     setModifiersOpen(false);
     setSettingsOpen(false);
+    setShopOpen(false);
+    setEnergyModalOpen(false);
     setBanishMode(false);
     setFallbackSetDefault(false);
     setPreviewedHeroId(null);
@@ -873,7 +1017,15 @@ export default function App() {
       hasPlayed: true,
     });
     engineRef.current?.startNewGame();
-  }, [selectedCharacter, selectedTheme, selectedMode, selectedDoctrine, selectedThreats]);
+  }, [
+    energyState,
+    shopState.unlimitedEnergy,
+    selectedCharacter,
+    selectedTheme,
+    selectedMode,
+    selectedDoctrine,
+    selectedThreats,
+  ]);
 
   const handleTogglePause = useCallback(() => {
     setSettingsOpen(false);
@@ -1507,25 +1659,50 @@ export default function App() {
         !settingsOpen &&
         !isPortrait && (
           <div className="safe-inset-overlay absolute inset-0 z-30 flex flex-col justify-between bg-gradient-to-b from-slate-950/60 via-slate-950/35 to-slate-950/75">
-            {/* Compact Corner Icon Buttons: Extras & Settings */}
+            {/* Compact Corner Icon Buttons: Extras, Toy Shop, Energy & Settings */}
             <div className="flex items-center justify-between gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleOpenExtras(unclaimedUnlocksCount > 0 ? 'unlocks' : 'armory')}
-                aria-label={tr.hub.extrasBtn}
-                title={tr.hub.extrasBtn}
-                className="relative flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-slate-100 border border-slate-700/90 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
-              >
-                <LayoutGrid className="w-5 h-5 text-amber-400" aria-hidden="true" />
-                {hasExtrasBadge && (
-                  <span
-                    className={`absolute top-1.5 end-1.5 w-2.5 h-2.5 rounded-full border border-slate-950 ${
-                      unclaimedUnlocksCount > 0 ? 'bg-emerald-400' : 'bg-amber-400'
-                    }`}
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenExtras(unclaimedUnlocksCount > 0 ? 'unlocks' : 'armory')}
+                  aria-label={tr.hub.extrasBtn}
+                  title={tr.hub.extrasBtn}
+                  className="relative flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-slate-100 border border-slate-700/90 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <LayoutGrid className="w-5 h-5 text-amber-400" aria-hidden="true" />
+                  {hasExtrasBadge && (
+                    <span
+                      className={`absolute top-1.5 end-1.5 w-2.5 h-2.5 rounded-full border border-slate-950 ${
+                        unclaimedUnlocksCount > 0 ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenShop}
+                  aria-label={tr.shop.title}
+                  title={tr.shop.title}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-amber-200 border border-amber-400/55 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-amber-400"
+                >
+                  <ShoppingBag className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline text-xs font-bold whitespace-nowrap">
+                    {tr.shop.title}
+                  </span>
+                </button>
+              </div>
+
+              <EnergyBadge
+                energy={energyState.energy}
+                maxEnergy={MAX_DAILY_ENERGY}
+                msUntilReset={energyMsUntilReset}
+                language={lang}
+                unlimitedEnergy={shopState.unlimitedEnergy}
+                showCountdown
+                onClick={handleOpenEnergyModal}
+              />
 
               <button
                 type="button"
@@ -1635,6 +1812,27 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <EnergyBadge
+                    energy={energyState.energy}
+                    maxEnergy={MAX_DAILY_ENERGY}
+                    msUntilReset={energyMsUntilReset}
+                    language={lang}
+                    unlimitedEnergy={shopState.unlimitedEnergy}
+                    showCountdown
+                    compactOnNarrow
+                    onClick={handleOpenEnergyModal}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={handleOpenShop}
+                    aria-label={tr.shop.title}
+                    title={tr.shop.title}
+                    className="flex items-center justify-center w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-xl bg-slate-800/90 hover:bg-slate-700 text-amber-300 border border-amber-400/50 active:scale-95 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-amber-400"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => handleOpenExtras('armory')}
@@ -1746,10 +1944,22 @@ export default function App() {
                       unlocks.unlocked[displayedHeroCfg.unlockMilestoneId]
                   );
 
+                  const activeSoldierTheme = getSoldierThemeConfig(shopState.equippedTheme);
+                  const activeSoldierThemeLoc = tr.shop.themes[activeSoldierTheme.id];
+
                   return (
-                    <div className="rounded-xl bg-slate-950/75 border border-slate-800 px-2.5 py-1.5 sm:px-3 sm:py-2 flex items-center justify-between gap-2.5">
+                    <div
+                      className={`rounded-xl bg-gradient-to-r ${activeSoldierTheme.cardGradientClass} border ${activeSoldierTheme.cardBorderClass} px-2.5 py-1.5 sm:px-3 sm:py-2 flex items-center justify-between gap-2.5`}
+                    >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={!displayedHeroUnlocked ? 'grayscale opacity-60 shrink-0' : 'shrink-0'}>
+                        <div
+                          className={!displayedHeroUnlocked ? 'grayscale opacity-60 shrink-0' : 'shrink-0'}
+                          style={
+                            displayedHeroUnlocked && activeSoldierTheme.iconFilter !== 'none'
+                              ? { filter: activeSoldierTheme.iconFilter }
+                              : undefined
+                          }
+                        >
                           <CharacterIcon id={displayedHeroId} className="w-10 h-10 sm:w-11 sm:h-11" />
                         </div>
                         <div className="min-w-0">
@@ -1766,6 +1976,18 @@ export default function App() {
                             >
                               {heroLoc.weaponName}
                             </span>
+                            {displayedHeroUnlocked && !activeSoldierTheme.isDefault && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9.5px] font-bold leading-none whitespace-nowrap ${activeSoldierTheme.badgeClass}`}
+                              >
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: activeSoldierTheme.swatchHex }}
+                                  aria-hidden="true"
+                                />
+                                <span>{activeSoldierThemeLoc.name}</span>
+                              </span>
+                            )}
                             {displayedHeroUnlocked && (
                               <CharacterThreatBadges
                                 earned={characterThreats[displayedHeroId]}
@@ -2160,11 +2382,62 @@ export default function App() {
           <SettingsModal
             settings={settings}
             inActiveRun={hud.gameState === 'PAUSED'}
+            energy={energyState.energy}
+            maxEnergy={MAX_DAILY_ENERGY}
+            unlimitedEnergy={shopState.unlimitedEnergy}
+            onRefillEnergyTest={handleRefillEnergyTest}
+            onResetTestPurchases={handleResetTestPurchases}
             onUpdateSettings={handleUpdateSettings}
             onResetSaveData={handleResetSaveData}
             onClose={() => setSettingsOpen(false)}
           />
         )}
+
+      {/* Offline Toy Shop Modal (Cosmetic Plastic Soldier Themes + Unlimited Play) */}
+      {shopOpen && !isPortrait && (
+        <ToyShopModal
+          shopState={shopState}
+          selectedCharacter={selectedCharacter}
+          language={lang}
+          onEquipTheme={handleEquipSoldierTheme}
+          onRequestPurchase={handleRequestPurchase}
+          onClose={() => setShopOpen(false)}
+        />
+      )}
+
+      {/* Out-of-Energy / Daily Energy Modal */}
+      {energyModalOpen && !isPortrait && (
+        <OutOfEnergyModal
+          energy={energyState.energy}
+          maxEnergy={MAX_DAILY_ENERGY}
+          msUntilReset={energyMsUntilReset}
+          mockPurchasesCount={energyState.mockPurchasesCount}
+          unlimitedEnergy={shopState.unlimitedEnergy}
+          language={lang}
+          onRequestRefillPurchase={() => handleRequestPurchase({ kind: 'energy_refill' })}
+          onClose={() => setEnergyModalOpen(false)}
+        />
+      )}
+
+      {/* Kid-Friendly Parent Gate (required before any mock purchase confirmation) */}
+      {gateTarget && !isPortrait && (
+        <ParentGateModal
+          language={lang}
+          onPass={handleParentGatePass}
+          onCancel={() => setGateTarget(null)}
+        />
+      )}
+
+      {/* Mock Purchase Confirmation Card (shown only after passing Parent Gate) */}
+      {confirmedPurchase && !isPortrait && (
+        <MockPurchaseConfirmModal
+          action={confirmedPurchase}
+          selectedCharacter={selectedCharacter}
+          language={lang}
+          onSimulatePurchase={handleCompleteMockPurchase}
+          onClose={() => setConfirmedPurchase(null)}
+        />
+      )}
 
       {/* Level-Up Upgrade Selection (Compact Landscape Cards) */}
       {hud.gameState === 'LEVEL_UP' && !isPortrait && (

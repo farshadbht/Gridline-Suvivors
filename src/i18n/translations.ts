@@ -340,6 +340,56 @@ export const TRANSLATIONS: Record<
       desc: string;
       fullscreenHint: string;
     };
+    energy: {
+      title: string;
+      nextRechargeIn: string;
+      squadNeedsRest: string;
+      squadNeedsRestDesc: string;
+      refillBtn: string;
+      storePreviewTitle: string;
+      storePreviewSubtitle: string;
+      packTitle: string;
+      pricePreview: string;
+      simulatePurchaseBtn: string;
+      purchaseSuccess: string;
+      fullLabel: string;
+      dailyCostNote: string;
+      mockDisclaimer: string;
+      testRefillTitle: string;
+      testRefillDesc: string;
+      testRefillBtn: string;
+      testRefillDone: string;
+      backToTimer: string;
+      unlimitedLabel: string;
+    };
+    shop: {
+      title: string;
+      visualOnlyBadge: string;
+      unlimitedTitle: string;
+      unlimitedDesc: string;
+      unlimitedActiveNote: string;
+      colorsSection: string;
+      owned: string;
+      equip: string;
+      equipped: string;
+      confirmTitle: string;
+      confirmSubtitle: string;
+      purchaseSuccess: string;
+      resetTestBtn: string;
+      resetTestDone: string;
+      themes: Record<
+        'classic_green' | 'desert_tan' | 'retro_blue' | 'golden_collector',
+        { name: string; desc: string }
+      >;
+    };
+    parentGate: {
+      title: string;
+      subtitle: string;
+      prompt: string;
+      verifyBtn: string;
+      clearBtn: string;
+      wrongAnswer: string;
+    };
     events: Record<
       MapEventType,
       {
@@ -663,6 +713,70 @@ export const TRANSLATIONS: Record<
       title: 'گوشی را به حالت افقی بچرخانید',
       desc: '«\u2066Gridline: بازی اکشن بقا\u2069» برای کنترل دو‌دستی و دید کامل میدان فقط در حالت افقی اجرا می‌شود.',
       fullscreenHint: 'برای تجربه بهتر، بازی با اولین لمس تمام‌صفحه می‌شود.',
+    },
+    energy: {
+      title: 'انرژی',
+      nextRechargeIn: 'شارژ بعدی تا',
+      squadNeedsRest: 'سربازان نیاز به استراحت دارند',
+      squadNeedsRestDesc: 'انرژی امروز به پایان رسید. تا شارژ رایگان روزانه صبر کنید یا انرژی را شارژ کنید.',
+      refillBtn: 'شارژ فوری انرژی',
+      storePreviewTitle: 'پیش‌نمایش فروشگاه',
+      storePreviewSubtitle: 'بسته شارژ کامل انرژی (۳/۳) — بدون پرداخت واقعی',
+      packTitle: 'پک باتری عروسکی ×۳',
+      pricePreview: '$0.99 — پیش‌نمایش',
+      simulatePurchaseBtn: 'شبیه‌سازی خرید (تست خرید)',
+      purchaseSuccess: 'انرژی به ۳/۳ شارژ شد! (تست)',
+      fullLabel: 'کامل',
+      dailyCostNote: 'هر عملیات ۱ انرژی مصرف می‌کند',
+      mockDisclaimer: 'حالت آفلاین و آزمایشی: هیچ خرید واقعی یا اتصال به فروشگاه انجام نمی‌شود.',
+      testRefillTitle: 'انرژی روزانه (تست)',
+      testRefillDesc: 'بازنشانی فوری انرژی به ۳/۳ برای آزمایش',
+      testRefillBtn: 'بازنشانی / شارژ انرژی (تست)',
+      testRefillDone: 'شارژ شد!',
+      backToTimer: 'بازگشت',
+      unlimitedLabel: 'نامحدود',
+    },
+    shop: {
+      title: 'فروشگاه اسباب‌بازی',
+      visualOnlyBadge: 'فقط ظاهری (بدون برتری در بازی)',
+      unlimitedTitle: 'نسخه کامل بدون محدودیت',
+      unlimitedDesc: 'حذف محدودیت انرژی روزانه ۳/۳ برای بازی بی‌وقفه',
+      unlimitedActiveNote: 'فعال — بدون نیاز به انتظار برای انرژی روزانه',
+      colorsSection: 'رنگ سرباز پلاستیکی',
+      owned: 'خریداری شده',
+      equip: 'انتخاب',
+      equipped: 'انتخاب‌شده',
+      confirmTitle: 'تأیید خرید تستی',
+      confirmSubtitle: 'پیش‌نمایش آفلاین فروشگاه — بدون پرداخت واقعی',
+      purchaseSuccess: 'خرید آزمایشی با موفقیت انجام شد!',
+      resetTestBtn: 'بازنشانی خریدهای تستی',
+      resetTestDone: 'بازنشانی شد!',
+      themes: {
+        classic_green: {
+          name: 'سبز کلاسیک',
+          desc: 'پلاستیک نظامی کلاسیک',
+        },
+        desert_tan: {
+          name: 'خاکی بیابانی',
+          desc: 'قاب گرم و رنگ ماسه‌ای',
+        },
+        retro_blue: {
+          name: 'آبی رترو',
+          desc: 'پلاستیک کلکسیونی آبی',
+        },
+        golden_collector: {
+          name: 'طلایی کلکسیونی',
+          desc: 'جلوه ویژه طلایی و درخشان',
+        },
+      },
+    },
+    parentGate: {
+      title: 'تأیید والدین',
+      subtitle: 'برای ادامه پیش‌نمایش فروشگاه، حاصل جمع را وارد کنید',
+      prompt: 'حاصل این جمع چند است؟',
+      verifyBtn: 'تأیید',
+      clearBtn: 'پاک',
+      wrongAnswer: 'پاسخ نادرست است! دوباره تلاش کنید.',
     },
     events: {
       signal_relay: {
@@ -1381,6 +1495,70 @@ export const TRANSLATIONS: Record<
       title: 'Rotate Device to Landscape',
       desc: '\u2066Gridline: بازی اکشن بقا\u2069 is built for two-thumb horizontal tactical control.',
       fullscreenHint: 'Tap anywhere to enter fullscreen landscape mode.',
+    },
+    energy: {
+      title: 'Energy',
+      nextRechargeIn: 'Next recharge in',
+      squadNeedsRest: 'Squad needs rest',
+      squadNeedsRestDesc: 'Daily energy is depleted. Wait for the free daily recharge or refill now.',
+      refillBtn: 'Refill Energy',
+      storePreviewTitle: 'Store Preview',
+      storePreviewSubtitle: 'Full Energy Refill Pack (3/3) — no real charge',
+      packTitle: 'Toy Battery Pack ×3',
+      pricePreview: '$0.99 — Preview',
+      simulatePurchaseBtn: 'Simulate Purchase (Test)',
+      purchaseSuccess: 'Energy refilled to 3/3! (Test)',
+      fullLabel: 'Full',
+      dailyCostNote: 'Each run costs 1 Energy',
+      mockDisclaimer: 'Offline preview mode: no real billing or external store connection.',
+      testRefillTitle: 'Daily Energy (Test)',
+      testRefillDesc: 'Instantly refill energy to 3/3 for testing',
+      testRefillBtn: 'Reset/Refill Energy (Test)',
+      testRefillDone: 'Refilled!',
+      backToTimer: 'Back',
+      unlimitedLabel: 'Unlimited',
+    },
+    shop: {
+      title: 'Toy Shop',
+      visualOnlyBadge: 'Visual Only (No Pay-to-Win)',
+      unlimitedTitle: 'Unlimited Play',
+      unlimitedDesc: 'Bypass the 3/3 daily energy cap for nonstop runs',
+      unlimitedActiveNote: 'Active — daily energy limit bypassed',
+      colorsSection: 'Plastic Soldier Color',
+      owned: 'Owned',
+      equip: 'Equip',
+      equipped: 'Equipped',
+      confirmTitle: 'Test Purchase Confirmation',
+      confirmSubtitle: 'Offline store preview — no real charge',
+      purchaseSuccess: 'Test purchase complete!',
+      resetTestBtn: 'Reset Test Purchases',
+      resetTestDone: 'Reset!',
+      themes: {
+        classic_green: {
+          name: 'Classic Green',
+          desc: 'Standard toy-soldier plastic',
+        },
+        desert_tan: {
+          name: 'Desert Tan',
+          desc: 'Warm sand-tinted hero card',
+        },
+        retro_blue: {
+          name: 'Retro Blue',
+          desc: 'Vintage blue collector tint',
+        },
+        golden_collector: {
+          name: 'Golden Collector',
+          desc: 'Shiny gold edition card badge',
+        },
+      },
+    },
+    parentGate: {
+      title: 'Parent Gate',
+      subtitle: 'Ask a parent to solve this quick sum before previewing purchase',
+      prompt: 'What is the answer?',
+      verifyBtn: 'Verify',
+      clearBtn: 'Clear',
+      wrongAnswer: 'Not quite! Try the new question.',
     },
     events: {
       signal_relay: {

@@ -9,6 +9,7 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  Zap,
   ZoomOut,
 } from 'lucide-react';
 import {
@@ -18,11 +19,18 @@ import {
   PerformanceMode,
 } from '../game/meta';
 import { CameraZoomLevel } from '../game/types';
+import { formatNumber } from '../i18n/format';
 import { getTranslations, LanguageCode } from '../i18n/translations';
+import { BatteryEnergyCells } from './EnergyIndicator';
 
 interface SettingsModalProps {
   settings: GameSettings;
   inActiveRun?: boolean;
+  energy?: number;
+  maxEnergy?: number;
+  unlimitedEnergy?: boolean;
+  onRefillEnergyTest?: () => void;
+  onResetTestPurchases?: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onResetSaveData: () => void;
   onClose: () => void;
@@ -31,12 +39,19 @@ interface SettingsModalProps {
 export function SettingsModal({
   settings,
   inActiveRun = false,
+  energy = 3,
+  maxEnergy = 3,
+  unlimitedEnergy = false,
+  onRefillEnergyTest,
+  onResetTestPurchases,
   onUpdateSettings,
   onResetSaveData,
   onClose,
 }: SettingsModalProps) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  const [energyRefilledDone, setEnergyRefilledDone] = useState(false);
+  const [shopResetDone, setShopResetDone] = useState(false);
 
   const lang = settings.language;
   const tr = getTranslations(lang);
@@ -86,6 +101,20 @@ export function SettingsModal({
     onResetSaveData();
     setConfirmReset(false);
     setResetDone(true);
+  };
+
+  const handleRefillEnergyClick = () => {
+    if (!onRefillEnergyTest) return;
+    onRefillEnergyTest();
+    setEnergyRefilledDone(true);
+    window.setTimeout(() => setEnergyRefilledDone(false), 1800);
+  };
+
+  const handleResetShopClick = () => {
+    if (!onResetTestPurchases) return;
+    onResetTestPurchases();
+    setShopResetDone(true);
+    window.setTimeout(() => setShopResetDone(false), 1800);
   };
 
   return (
@@ -437,6 +466,81 @@ export function SettingsModal({
             </div>
           </div>
         </div>
+
+        {/* Daily Energy Test Refill */}
+        {onRefillEnergyTest && (
+          <div className="mt-2.5 rounded-xl bg-slate-950/75 border border-emerald-500/30 p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BatteryEnergyCells energy={energy} maxEnergy={maxEnergy} size="sm" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h3
+                    className="text-xs font-bold uppercase tracking-wider text-slate-200"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    {tr.energy.testRefillTitle}
+                  </h3>
+                  <span
+                    dir="ltr"
+                    className={`font-mono text-[11px] font-bold tabular-nums ${
+                      unlimitedEnergy ? 'text-amber-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    {unlimitedEnergy
+                      ? `∞ ${tr.energy.unlimitedLabel}`
+                      : `${formatNumber(energy, lang)}/${formatNumber(maxEnergy, lang)}`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">{tr.energy.testRefillDesc}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {onResetTestPurchases && (
+                <button
+                  type="button"
+                  onClick={handleResetShopClick}
+                  className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors duration-150 whitespace-nowrap active:scale-95 ${
+                    shopResetDone
+                      ? 'bg-emerald-950/80 border-emerald-400/75 text-emerald-200'
+                      : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
+                  }`}
+                >
+                  {shopResetDone ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                      <span>{tr.shop.resetTestDone}</span>
+                    </>
+                  ) : (
+                    <span>{tr.shop.resetTestBtn}</span>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleRefillEnergyClick}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors duration-150 whitespace-nowrap active:scale-95 ${
+                  energyRefilledDone
+                    ? 'bg-emerald-950/80 border-emerald-400/75 text-emerald-200'
+                    : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-amber-400/60'
+                }`}
+              >
+                {energyRefilledDone ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                    <span>{tr.energy.testRefillDone}</span>
+                  </>
+                ) : (
+                  <>
+                    <Zap className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
+                    <span>{tr.energy.testRefillBtn}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Save Data Management */}
         <div className="mt-2.5 rounded-xl bg-slate-950/75 border border-slate-800 p-3">
