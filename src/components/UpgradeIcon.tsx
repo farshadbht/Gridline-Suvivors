@@ -279,6 +279,33 @@ export function UpgradeIcon({ id, className = 'w-9 h-9' }: UpgradeIconProps) {
         </svg>
       );
 
+    case 'bonus_medals':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M16 7 H24 L27 19 H21 Z" fill="#EF4444" stroke="#090D16" strokeWidth="2.4" strokeLinejoin="round" />
+          <path d="M32 7 H24 L21 19 H27 Z" fill="#3B82F6" stroke="#090D16" strokeWidth="2.4" strokeLinejoin="round" />
+          <circle cx="24" cy="29" r="13" fill="#FACC15" stroke="#090D16" strokeWidth="2.8" />
+          <circle cx="24" cy="29" r="9.2" fill="#EAB308" stroke="#FEF08A" strokeWidth="1.6" />
+          <path
+            d="M24 22.2 L26 26.4 L30.6 27 L27.2 30.2 L28.1 34.8 L24 32.6 L19.9 34.8 L20.8 30.2 L17.4 27 L22 26.4 Z"
+            fill="#FFFBEB"
+            stroke="#713F12"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+
+    case 'supply_drop':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="17" y="9" width="14" height="6" rx="2.5" fill="#64748B" stroke="#090D16" strokeWidth="2.4" />
+          <rect x="8" y="14" width="32" height="26" rx="5.5" fill="#10B981" stroke="#090D16" strokeWidth="2.8" />
+          <rect x="11.5" y="17.5" width="25" height="19" rx="3" fill="#059669" opacity="0.6" />
+          <path d="M24 20 V34 M17 27 H31" stroke="#ECFDF5" strokeWidth="4.6" strokeLinecap="round" />
+        </svg>
+      );
+
     case 'reactive_plating':
     default:
       return (

@@ -10,6 +10,7 @@ import {
   getOrbStats,
   getTurretStats,
   isEvolutionId,
+  isFallbackUpgradeId,
   MAX_UPGRADE_RANK,
   PassiveUpgradeId,
   UPGRADE_BY_ID,
@@ -18,6 +19,7 @@ import {
 } from '../config/weapons';
 import {
   EvolutionsState,
+  FallbackChoiceId,
   PlayerState,
   UpgradeEvolutionHint,
   UpgradeId,
@@ -34,9 +36,11 @@ export {
   getOrbStats,
   getTurretStats,
   isEvolutionId,
+  isFallbackUpgradeId,
   MAX_UPGRADE_RANK,
   UPGRADE_POOL,
 };
+export type { FallbackChoiceId };
 
 function buildEvolutionHintForBase(
   id: BaseUpgradeId,
@@ -146,6 +150,21 @@ function buildBaseOption(
   };
 }
 
+function makeBonusMedalsOption(): UpgradeOption {
+  return {
+    id: 'bonus_medals',
+    title: 'Bonus Medals',
+    effect: 'All gear maxed! Grants +15 Bonus Tactical Medals.',
+    category: 'Supply',
+    accentColor: '#FACC15',
+    currentRank: 0,
+    nextRank: 1,
+    maxRank: 1,
+    isFallback: true,
+    lockedAction: true,
+  };
+}
+
 function makeSupplyDropOption(): UpgradeOption {
   return {
     id: 'supply_drop',
@@ -156,7 +175,17 @@ function makeSupplyDropOption(): UpgradeOption {
     currentRank: 0,
     nextRank: 1,
     maxRank: 1,
+    isFallback: true,
+    lockedAction: true,
   };
+}
+
+export function makeFallbackOptions(): UpgradeOption[] {
+  return [makeBonusMedalsOption(), makeSupplyDropOption()];
+}
+
+export function isFallbackOptionList(options: readonly UpgradeOption[]): boolean {
+  return options.length > 0 && options.every((opt) => Boolean(opt.isFallback || opt.lockedAction));
 }
 
 export function pickUpgradeOptions(
@@ -201,7 +230,7 @@ export function pickUpgradeOptions(
     return combined;
   }
 
-  return [makeSupplyDropOption()];
+  return makeFallbackOptions();
 }
 
 export function replaceBanishedUpgradeOption(
@@ -247,12 +276,16 @@ export function replaceBanishedUpgradeOption(
   }
 
   if (nextChoices.length === 0) {
-    return [makeSupplyDropOption()];
+    return makeFallbackOptions();
   }
   return nextChoices;
 }
 
 export function applyUpgradeToPlayer(player: PlayerState, upgradeId: UpgradeId): void {
+  if (upgradeId === 'bonus_medals') {
+    player.bonusMedals += 15;
+    return;
+  }
   if (upgradeId === 'supply_drop') {
     player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.35));
     return;

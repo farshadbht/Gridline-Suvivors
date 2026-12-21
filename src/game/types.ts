@@ -2,12 +2,13 @@ import type { CharacterId, StartingWeaponId } from '../config/characters';
 import type { GameModeId } from '../config/modes';
 import type { ThemeId, ThemeZoneMechanicId } from '../config/themes';
 import type { ThreatModifierId, ThreatModifiersState } from '../config/threats';
-import type { BaseUpgradeId, EvolutionId, UpgradeId } from '../config/weapons';
+import type { BaseUpgradeId, EvolutionId, FallbackChoiceId, UpgradeId } from '../config/weapons';
 
 export type {
   BaseUpgradeId,
   CharacterId,
   EvolutionId,
+  FallbackChoiceId,
   GameModeId,
   StartingWeaponId,
   ThemeId,
@@ -439,6 +440,8 @@ export interface UpgradeOption {
   nextRank: number;
   maxRank: number;
   isEvolution?: boolean;
+  isFallback?: boolean;
+  lockedAction?: boolean;
   evolutionHint?: UpgradeEvolutionHint;
 }
 
@@ -576,4 +579,5 @@ export interface HudSnapshot {
   ultimateChargePct: number;
   overclockSec: number;
   bonusMedals: number;
+  fallbackAutoPick: FallbackChoiceId | null;
 }

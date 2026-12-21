@@ -299,6 +299,10 @@ export const TRANSLATIONS: Record<
       banishedToast: string;
       evoRequires: string;
       evoReadyHint: string;
+      fallbackTitle: string;
+      fallbackSubtitle: string;
+      setAsDefaultRun: string;
+      fallbackLockedNote: string;
     };
     pause: {
       title: string;
@@ -306,6 +310,10 @@ export const TRANSLATIONS: Record<
       resume: string;
       settings: string;
       abort: string;
+      fallbackDefaultLabel: string;
+      fallbackPromptEach: string;
+      fallbackMedals: string;
+      fallbackHealth: string;
     };
     endScreen: {
       victoryTitle: string;
@@ -615,6 +623,10 @@ export const TRANSLATIONS: Record<
       banishedToast: 'حذف شد',
       evoRequires: 'نیاز به جفت:',
       evoReadyHint: 'پیش‌نیاز تکامل آماده است!',
+      fallbackTitle: 'تمامی تجهیزات تکمیل شد!',
+      fallbackSubtitle: 'پاداش جایگزین این سطح را انتخاب کنید',
+      setAsDefaultRun: 'انتخاب به عنوان پیش‌فرض تا پایان این عملیات',
+      fallbackLockedNote: 'تعویض و حذف در حالت جایگزین غیرفعال است',
     },
     pause: {
       title: 'توقف عملیات',
@@ -622,6 +634,10 @@ export const TRANSLATIONS: Record<
       resume: 'ادامه نبرد',
       settings: 'تنظیمات',
       abort: 'پایان و بازگشت به منو',
+      fallbackDefaultLabel: 'پاداش پیش‌فرض پس از تکمیل تجهیزات',
+      fallbackPromptEach: 'سؤال هر بار',
+      fallbackMedals: 'مدال اضافه',
+      fallbackHealth: 'جیره جان',
     },
     endScreen: {
       victoryTitle: 'منطقه پاک‌سازی شد!',
@@ -997,6 +1013,14 @@ export const TRANSLATIONS: Record<
         shortNewEffect: 'بازیابی ۳۵٪ جان',
         shortRankEffect: 'بازیابی ۳۵٪ جان',
       },
+      bonus_medals: {
+        title: 'مدال‌های جایزه',
+        categoryLabel: 'پاداش',
+        newEffect: 'تمام تجهیزات کامل است! دریافت ۱۵ مدال تاکتیکی اضافه.',
+        rankEffect: 'تمام تجهیزات کامل است! دریافت ۱۵ مدال تاکتیکی اضافه.',
+        shortNewEffect: '+۱۵ مدال تاکتیکی',
+        shortRankEffect: '+۱۵ مدال تاکتیکی',
+      },
     },
     milestones: {
       first_deployment: {
@@ -1317,6 +1341,10 @@ export const TRANSLATIONS: Record<
       banishedToast: 'Banished',
       evoRequires: 'Pairs with:',
       evoReadyHint: 'Evolution prerequisites ready!',
+      fallbackTitle: 'ALL GEAR MAXED!',
+      fallbackSubtitle: 'Choose a bonus fallback reward for this level',
+      setAsDefaultRun: 'Set as default for rest of run',
+      fallbackLockedNote: 'Reroll & Banish disabled for fallback rewards',
     },
     pause: {
       title: 'Mission Paused',
@@ -1324,6 +1352,10 @@ export const TRANSLATIONS: Record<
       resume: 'Resume Combat',
       settings: 'Settings',
       abort: 'End Run & Return to Hub',
+      fallbackDefaultLabel: 'Max-Gear Auto-Reward',
+      fallbackPromptEach: 'Ask',
+      fallbackMedals: 'Medals',
+      fallbackHealth: 'Health',
     },
     endScreen: {
       victoryTitle: 'SECTOR CLEARED!',
@@ -1699,6 +1731,14 @@ export const TRANSLATIONS: Record<
         shortNewEffect: 'Heal 35% Max HP',
         shortRankEffect: 'Heal 35% Max HP',
       },
+      bonus_medals: {
+        title: 'Bonus Medals',
+        categoryLabel: 'Supply',
+        newEffect: 'All gear maxed! Grants +15 Bonus Tactical Medals.',
+        rankEffect: 'All gear maxed! Grants +15 Bonus Tactical Medals.',
+        shortNewEffect: '+15 Bonus Medals',
+        shortRankEffect: '+15 Bonus Medals',
+      },
     },
     milestones: {
       first_deployment: {
@@ -1779,6 +1819,7 @@ const WEAPON_TITLE_TO_ID: Record<string, UpgradeId> = {
   'Railgun Lance': 'railgun_lance',
   'Autonomous Bastion': 'autonomous_bastion',
   'Emergency Ration': 'supply_drop',
+  'Bonus Medals': 'bonus_medals',
 };
 
 export function getTranslations(lang: LanguageCode) {

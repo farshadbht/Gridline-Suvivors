@@ -33,7 +33,9 @@ export type EvolutionId =
   | 'railgun_lance'
   | 'autonomous_bastion';
 
-export type UpgradeId = BaseUpgradeId | EvolutionId | 'supply_drop';
+export type FallbackChoiceId = 'supply_drop' | 'bonus_medals';
+
+export type UpgradeId = BaseUpgradeId | EvolutionId | FallbackChoiceId;
 
 export interface UpgradePoolEntry {
   id: BaseUpgradeId;
@@ -412,4 +414,8 @@ export const EVOLUTION_BY_PASSIVE: Partial<Record<PassiveUpgradeId, EvolutionCon
 
 export function isEvolutionId(id: UpgradeId): id is EvolutionId {
   return id in EVOLUTION_BY_ID;
+}
+
+export function isFallbackUpgradeId(id: UpgradeId): id is FallbackChoiceId {
+  return id === 'supply_drop' || id === 'bonus_medals';
 }

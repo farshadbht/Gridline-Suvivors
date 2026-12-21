@@ -45,6 +45,7 @@ import {
   DamageNumber,
   Enemy,
   EnemyKind,
+  FallbackChoiceId,
   FireZone,
   GameState,
   HudEventSummary,
@@ -85,6 +86,8 @@ import {
   getOrbStats,
   getTurretStats,
   isEvolutionId,
+  isFallbackOptionList,
+  isFallbackUpgradeId,
   pickUpgradeOptions,
   replaceBanishedUpgradeOption,
 } from './upgrades';
@@ -170,6 +173,7 @@ export class SurvivalEngine {
   private lastCritHit = false;
 
   private upgradeChoices: UpgradeOption[] = [];
+  private fallbackAutoPick: FallbackChoiceId | null = null;
   private rerollsRemaining = 2;
   private banishesRemaining = 2;
   private readonly banishedUpgrades = new Set<BaseUpgradeId>();
@@ -216,6 +220,7 @@ export class SurvivalEngine {
   private lastHudUltimatePct = -1;
   private lastHudOverclockSec = 0;
   private lastHudBonusMedals = 0;
+  private lastHudFallbackAutoPick: FallbackChoiceId | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -547,6 +552,7 @@ export class SurvivalEngine {
     this.reportedRunWholeSec = 0;
     this.lastRunMedals = null;
     this.upgradeChoices = [];
+    this.fallbackAutoPick = null;
     this.banishedUpgrades.clear();
     this.rerollsRemaining = 2 + this.armoryRanks.rerollTokens;
     this.banishesRemaining = 2 + this.armoryRanks.banishTokens;
@@ -601,8 +607,58 @@ export class SurvivalEngine {
     }
   }
 
-  public selectUpgrade(upgradeId: UpgradeId): void {
+  public setFallbackAutoPick(choice: FallbackChoiceId | null): void {
+    this.fallbackAutoPick = choice;
+    this.emitHud(true);
+  }
+
+  private applyFallbackChoiceEffect(choice: FallbackChoiceId): void {
+    applyUpgradeToPlayer(this.player, choice);
+    if (choice === 'bonus_medals') {
+      this.spawnRing(this.player.x, this.player.y, '#FACC15', 56);
+      soundEngine.playBonusMedalPickup();
+    } else {
+      this.spawnRing(this.player.x, this.player.y, '#10B981', 52);
+      soundEngine.playSupplyPickup(false);
+    }
+  }
+
+  private offerLevelUpChoices(ringColor: string, ringRadius: number): void {
+    const choices = pickUpgradeOptions(
+      this.player.ranks,
+      this.player.evolutions,
+      3 + this.player.extraUpgradeChoices,
+      this.banishedUpgrades
+    );
+    if (isFallbackOptionList(choices) && this.fallbackAutoPick !== null) {
+      this.applyFallbackChoiceEffect(this.fallbackAutoPick);
+      this.emitHud(true);
+      return;
+    }
+    this.spawnRing(this.player.x, this.player.y, ringColor, ringRadius);
+    soundEngine.playLevelUp();
+    this.upgradeChoices = choices;
+    this.gameState = 'LEVEL_UP';
+    soundEngine.duckMusic(true);
+    this.clearJoystick();
+    this.emitHud(true);
+  }
+
+  public selectUpgrade(upgradeId: UpgradeId, setAsDefault = false): void {
     if (this.gameState !== 'LEVEL_UP') return;
+    if (isFallbackUpgradeId(upgradeId)) {
+      this.applyFallbackChoiceEffect(upgradeId);
+      if (setAsDefault) {
+        this.fallbackAutoPick = upgradeId;
+      }
+      this.upgradeChoices = [];
+      this.gameState = 'PLAYING';
+      soundEngine.duckMusic(false);
+      this.lastTimestamp = performance.now();
+      this.resetFpsMonitor();
+      this.emitHud(true);
+      return;
+    }
     const isEvo = isEvolutionId(upgradeId);
     applyUpgradeToPlayer(this.player, upgradeId);
     if (isEvo) {
@@ -633,7 +689,12 @@ export class SurvivalEngine {
   }
 
   public rerollUpgrades(): boolean {
-    if (this.gameState !== 'LEVEL_UP' || this.rerollsRemaining <= 0) {
+    if (
+      this.gameState !== 'LEVEL_UP' ||
+      this.rerollsRemaining <= 0 ||
+      this.upgradeChoices.length === 0 ||
+      isFallbackOptionList(this.upgradeChoices)
+    ) {
       return false;
     }
     const excludeIds = new Set<UpgradeId>();
@@ -654,10 +715,14 @@ export class SurvivalEngine {
   }
 
   public banishUpgrade(upgradeId: UpgradeId): boolean {
-    if (this.gameState !== 'LEVEL_UP' || this.banishesRemaining <= 0) {
+    if (
+      this.gameState !== 'LEVEL_UP' ||
+      this.banishesRemaining <= 0 ||
+      isFallbackOptionList(this.upgradeChoices)
+    ) {
       return false;
     }
-    if (upgradeId === 'supply_drop' || isEvolutionId(upgradeId)) {
+    if (isFallbackUpgradeId(upgradeId) || isEvolutionId(upgradeId)) {
       return false;
     }
     this.banishesRemaining--;
@@ -695,6 +760,7 @@ export class SurvivalEngine {
     this.reportedRunWholeSec = 0;
     this.lastRunMedals = null;
     this.upgradeChoices = [];
+    this.fallbackAutoPick = null;
     this.banishedUpgrades.clear();
     this.rerollsRemaining = 2 + this.armoryRanks.rerollTokens;
     this.banishesRemaining = 2 + this.armoryRanks.banishTokens;
@@ -733,18 +799,7 @@ export class SurvivalEngine {
     p.level++;
     p.xp = 0;
     p.xpToNext = Math.round(p.xpToNext * 1.32 + 15 * xpMult);
-    this.spawnRing(p.x, p.y, '#38BDF8', 58);
-    soundEngine.playLevelUp();
-    this.upgradeChoices = pickUpgradeOptions(
-      p.ranks,
-      p.evolutions,
-      3 + p.extraUpgradeChoices,
-      this.banishedUpgrades
-    );
-    this.gameState = 'LEVEL_UP';
-    soundEngine.duckMusic(true);
-    this.clearJoystick();
-    this.emitHud(true);
+    this.offerLevelUpChoices('#38BDF8', 58);
     return true;
   }
 
@@ -3967,18 +4022,7 @@ export class SurvivalEngine {
             }
           }
         } else if (kind === PickupKind.BOSS_DROP) {
-          this.spawnRing(p.x, p.y, '#FACC15', 70);
-          soundEngine.playLevelUp();
-          this.upgradeChoices = pickUpgradeOptions(
-            p.ranks,
-            p.evolutions,
-            3 + p.extraUpgradeChoices,
-            this.banishedUpgrades
-          );
-          this.gameState = 'LEVEL_UP';
-          soundEngine.duckMusic(true);
-          this.clearJoystick();
-          this.emitHud(true);
+          this.offerLevelUpChoices('#FACC15', 70);
           return;
         }
       }
@@ -4653,19 +4697,7 @@ export class SurvivalEngine {
           p.xp -= p.xpToNext;
           p.level++;
           p.xpToNext = Math.round(p.xpToNext * 1.32 + 15 * xpMult);
-          this.spawnRing(p.x, p.y, '#38BDF8', 58);
-          soundEngine.playLevelUp();
-
-          this.upgradeChoices = pickUpgradeOptions(
-            p.ranks,
-            p.evolutions,
-            3 + p.extraUpgradeChoices,
-            this.banishedUpgrades
-          );
-          this.gameState = 'LEVEL_UP';
-          soundEngine.duckMusic(true);
-          this.clearJoystick();
-          this.emitHud(true);
+          this.offerLevelUpChoices('#38BDF8', 58);
           return;
         }
       }
@@ -5080,7 +5112,8 @@ export class SurvivalEngine {
       eventKey === this.lastHudEventKey &&
       ultimateChargePct === this.lastHudUltimatePct &&
       overclockSec === this.lastHudOverclockSec &&
-      bonusMedals === this.lastHudBonusMedals
+      bonusMedals === this.lastHudBonusMedals &&
+      this.fallbackAutoPick === this.lastHudFallbackAutoPick
     ) {
       return;
     }
@@ -5101,6 +5134,7 @@ export class SurvivalEngine {
     this.lastHudUltimatePct = ultimateChargePct;
     this.lastHudOverclockSec = overclockSec;
     this.lastHudBonusMedals = bonusMedals;
+    this.lastHudFallbackAutoPick = this.fallbackAutoPick;
 
     const highestWeapon = getHighestWeaponSummary(this.player.ranks, this.player.evolutions);
 
@@ -5136,6 +5170,7 @@ export class SurvivalEngine {
       ultimateChargePct,
       overclockSec,
       bonusMedals,
+      fallbackAutoPick: this.fallbackAutoPick,
     });
   }
 }

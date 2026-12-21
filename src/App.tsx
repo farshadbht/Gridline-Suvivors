@@ -100,6 +100,7 @@ import {
 import {
   CameraZoomLevel,
   CharacterId,
+  FallbackChoiceId,
   HudSnapshot,
   RunCompletePayload,
   TACTICAL_DOCTRINES,
@@ -107,6 +108,7 @@ import {
   TacticalDoctrineId,
   UpgradeOption,
 } from './game/types';
+import { isFallbackOptionList } from './game/upgrades';
 import {
   formatLoc,
   getLocalizedEventText,
@@ -168,6 +170,7 @@ const INITIAL_HUD: HudSnapshot = {
   ultimateChargePct: 0,
   overclockSec: 0,
   bonusMedals: 0,
+  fallbackAutoPick: null,
 };
 
 function isDocumentFullscreen(): boolean {
@@ -329,6 +332,7 @@ export default function App() {
   const [activeBanner, setActiveBanner] = useState<MilestoneConfig | null>(null);
   const [bannerVisible, setBannerVisible] = useState(false);
   const [banishMode, setBanishMode] = useState(false);
+  const [fallbackSetDefault, setFallbackSetDefault] = useState(false);
   const [banishNotice, setBanishNotice] = useState<{ title: string; slotIndex: number } | null>(
     null
   );
@@ -653,6 +657,18 @@ export default function App() {
     setTitleStage('setup');
   }, []);
 
+  const isFallbackLevelUp = isFallbackOptionList(hud.upgradeChoices);
+
+  // Clear banish targeting and fallback checkbox whenever transitioning out of their valid state
+  useEffect(() => {
+    if (isFallbackLevelUp && banishMode) {
+      setBanishMode(false);
+    }
+    if (hud.gameState !== 'LEVEL_UP' || !isFallbackLevelUp) {
+      setFallbackSetDefault(false);
+    }
+  }, [hud.gameState, isFallbackLevelUp, banishMode]);
+
   // Keyboard shortcuts 1/2/3/4 for level-up cards (disabled during banish targeting; Escape cancels banish)
   useEffect(() => {
     if (hud.gameState !== 'LEVEL_UP' || hud.upgradeChoices.length === 0) return;
@@ -662,19 +678,24 @@ export default function App() {
         return;
       }
       if (banishMode) return;
+      const shouldSetDefault = isFallbackLevelUp && fallbackSetDefault;
       if (e.key === '1' && hud.upgradeChoices[0]) {
-        engineRef.current?.selectUpgrade(hud.upgradeChoices[0].id);
+        engineRef.current?.selectUpgrade(hud.upgradeChoices[0].id, shouldSetDefault);
+        setFallbackSetDefault(false);
       } else if (e.key === '2' && hud.upgradeChoices[1]) {
-        engineRef.current?.selectUpgrade(hud.upgradeChoices[1].id);
+        engineRef.current?.selectUpgrade(hud.upgradeChoices[1].id, shouldSetDefault);
+        setFallbackSetDefault(false);
       } else if (e.key === '3' && hud.upgradeChoices[2]) {
-        engineRef.current?.selectUpgrade(hud.upgradeChoices[2].id);
+        engineRef.current?.selectUpgrade(hud.upgradeChoices[2].id, shouldSetDefault);
+        setFallbackSetDefault(false);
       } else if (e.key === '4' && hud.upgradeChoices[3]) {
-        engineRef.current?.selectUpgrade(hud.upgradeChoices[3].id);
+        engineRef.current?.selectUpgrade(hud.upgradeChoices[3].id, shouldSetDefault);
+        setFallbackSetDefault(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hud.gameState, hud.upgradeChoices, banishMode]);
+  }, [hud.gameState, hud.upgradeChoices, banishMode, isFallbackLevelUp, fallbackSetDefault]);
 
   const handleSelectTheme = useCallback(
     (themeId: ThemeId) => {
@@ -839,6 +860,7 @@ export default function App() {
     setModifiersOpen(false);
     setSettingsOpen(false);
     setBanishMode(false);
+    setFallbackSetDefault(false);
     setPreviewedHeroId(null);
     setShareFeedback('idle');
     setHasQuickStart(true);
@@ -901,6 +923,7 @@ export default function App() {
   }, [handleUpdateSettings, settings.hapticsEnabled]);
 
   const handleRerollUpgrades = useCallback(() => {
+    if (isFallbackLevelUp) return;
     soundEngine.unlock();
     setBanishMode(false);
     setBanishNotice(null);
@@ -909,16 +932,23 @@ export default function App() {
       banishNoticeTimerRef.current = null;
     }
     engineRef.current?.rerollUpgrades();
-  }, []);
+  }, [isFallbackLevelUp]);
 
   const handleToggleBanishMode = useCallback(() => {
+    if (isFallbackLevelUp) return;
     soundEngine.unlock();
     setBanishMode((prev) => !prev);
+  }, [isFallbackLevelUp]);
+
+  const handleSetFallbackAutoPick = useCallback((choice: FallbackChoiceId | null) => {
+    soundEngine.unlock();
+    engineRef.current?.setFallbackAutoPick(choice);
   }, []);
 
   const handleUpgradeCardClick = useCallback(
     (opt: UpgradeOption, slotIndex: number) => {
-      if (banishMode) {
+      const isFallbackCard = Boolean(opt.isFallback || opt.lockedAction);
+      if (banishMode && !isFallbackCard) {
         if (opt.category === 'Weapon' || opt.category === 'Passive') {
           const ok = engineRef.current?.banishUpgrade(opt.id);
           setBanishMode(false);
@@ -936,9 +966,10 @@ export default function App() {
         }
         return;
       }
-      engineRef.current?.selectUpgrade(opt.id);
+      engineRef.current?.selectUpgrade(opt.id, isFallbackLevelUp && fallbackSetDefault);
+      setFallbackSetDefault(false);
     },
-    [banishMode, settings.language]
+    [banishMode, settings.language, isFallbackLevelUp, fallbackSetDefault]
   );
 
   const handleReturnToTitle = useCallback(() => {
@@ -946,6 +977,7 @@ export default function App() {
     setModifiersOpen(false);
     setSettingsOpen(false);
     setBanishMode(false);
+    setFallbackSetDefault(false);
     setPreviewedHeroId(null);
     setShareFeedback('idle');
     setTitleStage('title');
@@ -2143,20 +2175,29 @@ export default function App() {
           aria-labelledby="level-up-heading"
         >
           <section
-            className={`w-full max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 border-slate-700 p-2.5 sm:p-3.5 shadow-2xl ${
-              hud.upgradeChoices.length >= 4 ? 'max-w-4xl' : 'max-w-3xl'
+            className={`w-full max-h-[94dvh] overflow-y-auto rounded-xl bg-slate-900 border-2 ${
+              isFallbackLevelUp ? 'border-amber-400/75 max-w-xl' : 'border-slate-700'
+            } p-2.5 sm:p-3.5 shadow-2xl ${
+              !isFallbackLevelUp && hud.upgradeChoices.length >= 4 ? 'max-w-4xl' : !isFallbackLevelUp ? 'max-w-3xl' : ''
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div className="min-w-0">
                 <h2
                   id="level-up-heading"
-                  className="text-base sm:text-lg font-bold text-slate-50 leading-tight"
+                  className={`text-base sm:text-lg font-bold leading-tight ${
+                    isFallbackLevelUp ? 'text-amber-300' : 'text-slate-50'
+                  }`}
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  {tr.levelUp.title} · {tr.common.lv} {formatNumber(hud.level, lang)}
+                  {isFallbackLevelUp ? tr.levelUp.fallbackTitle : tr.levelUp.title} ·{' '}
+                  {tr.common.lv} {formatNumber(hud.level, lang)}
                 </h2>
-                {banishNotice ? (
+                {isFallbackLevelUp ? (
+                  <p className="text-[11px] font-medium text-slate-300">
+                    {tr.levelUp.fallbackSubtitle}
+                  </p>
+                ) : banishNotice ? (
                   <p
                     role="status"
                     aria-live="polite"
@@ -2178,74 +2219,80 @@ export default function App() {
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={hud.rerollsRemaining <= 0 || banishMode}
-                  onClick={handleRerollUpgrades}
-                  aria-label={`${tr.levelUp.rerollBtn} (${hud.rerollsRemaining})`}
-                  className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                    hud.rerollsRemaining > 0 && !banishMode
-                      ? 'bg-slate-800 hover:bg-slate-700 text-sky-200 border-sky-400/70 active:scale-95'
-                      : 'bg-slate-950/70 text-slate-500 border-slate-800 cursor-not-allowed'
-                  }`}
-                >
-                  <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{tr.levelUp.rerollBtn}</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold tabular-nums leading-none ${
+              {!isFallbackLevelUp && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={hud.rerollsRemaining <= 0 || banishMode}
+                    onClick={handleRerollUpgrades}
+                    aria-label={`${tr.levelUp.rerollBtn} (${hud.rerollsRemaining})`}
+                    className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
                       hud.rerollsRemaining > 0 && !banishMode
-                        ? 'bg-sky-400/20 text-sky-300'
-                        : 'bg-slate-900 text-slate-500'
-                    }`}
-                  >
-                    {hud.rerollsRemaining}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={hud.banishesRemaining <= 0 && !banishMode}
-                  onClick={handleToggleBanishMode}
-                  aria-pressed={banishMode}
-                  aria-label={banishMode ? tr.levelUp.banishCancel : tr.levelUp.banishBtn}
-                  className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-rose-400 ${
-                    banishMode
-                      ? 'bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold border-slate-950 active:scale-95'
-                      : hud.banishesRemaining > 0
-                        ? 'bg-slate-800 hover:bg-slate-700 text-rose-200 border-rose-400/70 active:scale-95'
+                        ? 'bg-slate-800 hover:bg-slate-700 text-sky-200 border-sky-400/70 active:scale-95'
                         : 'bg-slate-950/70 text-slate-500 border-slate-800 cursor-not-allowed'
-                  }`}
-                >
-                  <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{banishMode ? tr.levelUp.banishCancel : tr.levelUp.banishBtn}</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold tabular-nums leading-none ${
-                      banishMode
-                        ? 'bg-slate-950/20 text-slate-950'
-                        : hud.banishesRemaining > 0
-                          ? 'bg-rose-400/20 text-rose-300'
-                          : 'bg-slate-900 text-slate-500'
                     }`}
                   >
-                    {hud.banishesRemaining}
-                  </span>
-                </button>
-              </div>
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{tr.levelUp.rerollBtn}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold tabular-nums leading-none ${
+                        hud.rerollsRemaining > 0 && !banishMode
+                          ? 'bg-sky-400/20 text-sky-300'
+                          : 'bg-slate-900 text-slate-500'
+                      }`}
+                    >
+                      {hud.rerollsRemaining}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={hud.banishesRemaining <= 0 && !banishMode}
+                    onClick={handleToggleBanishMode}
+                    aria-pressed={banishMode}
+                    aria-label={banishMode ? tr.levelUp.banishCancel : tr.levelUp.banishBtn}
+                    className={`min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-xs border transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-rose-400 ${
+                      banishMode
+                        ? 'bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold border-slate-950 active:scale-95'
+                        : hud.banishesRemaining > 0
+                          ? 'bg-slate-800 hover:bg-slate-700 text-rose-200 border-rose-400/70 active:scale-95'
+                          : 'bg-slate-950/70 text-slate-500 border-slate-800 cursor-not-allowed'
+                    }`}
+                  >
+                    <Ban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{banishMode ? tr.levelUp.banishCancel : tr.levelUp.banishBtn}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-mono text-[11px] font-bold tabular-nums leading-none ${
+                        banishMode
+                          ? 'bg-slate-950/20 text-slate-950'
+                          : hud.banishesRemaining > 0
+                            ? 'bg-rose-400/20 text-rose-300'
+                            : 'bg-slate-900 text-slate-500'
+                      }`}
+                    >
+                      {hud.banishesRemaining}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div
               className={`grid gap-2 ${
-                hud.upgradeChoices.length >= 4
-                  ? 'grid-cols-2 min-[520px]:grid-cols-4'
-                  : 'grid-cols-3'
+                isFallbackLevelUp
+                  ? 'grid-cols-2'
+                  : hud.upgradeChoices.length >= 4
+                    ? 'grid-cols-2 min-[520px]:grid-cols-4'
+                    : 'grid-cols-3'
               }`}
             >
               {hud.upgradeChoices.map((opt, idx) => {
                 const isEvo = Boolean(opt.isEvolution);
+                const isFallbackCard = Boolean(opt.isFallback || opt.lockedAction);
                 const hint = opt.evolutionHint;
                 const isEvoReady = Boolean(isEvo || hint?.prerequisitesMet);
-                const isBanishable = opt.category === 'Weapon' || opt.category === 'Passive';
+                const isBanishable =
+                  !isFallbackCard && (opt.category === 'Weapon' || opt.category === 'Passive');
                 const cardDisabled = banishMode && !isBanishable;
                 const wasReplaced = banishNotice?.slotIndex === idx;
                 const locOpt = getLocalizedUpgradeOption(
@@ -2385,6 +2432,23 @@ export default function App() {
                 );
               })}
             </div>
+
+            {isFallbackLevelUp && (
+              <div className="mt-2.5 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={fallbackSetDefault}
+                    onChange={(e) => setFallbackSetDefault(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-600 bg-slate-950 accent-amber-400 cursor-pointer"
+                  />
+                  <span>{tr.levelUp.setAsDefaultRun}</span>
+                </label>
+                <span className="text-[10px] font-medium text-slate-400">
+                  {tr.levelUp.fallbackLockedNote}
+                </span>
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -2528,6 +2592,51 @@ export default function App() {
                 })}
               </div>
             </div>
+
+            {hud.fallbackAutoPick !== null && (
+              <div className="mt-2 rounded-lg bg-slate-950/75 border border-amber-400/35 p-1.5">
+                <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1 px-0.5">
+                  <span className="font-semibold text-amber-200">
+                    {tr.pause.fallbackDefaultLabel}
+                  </span>
+                </div>
+                <div
+                  className="grid grid-cols-3 gap-1"
+                  role="radiogroup"
+                  aria-label={tr.pause.fallbackDefaultLabel}
+                >
+                  {(
+                    [
+                      { value: null, label: tr.pause.fallbackPromptEach },
+                      { value: 'bonus_medals', label: tr.pause.fallbackMedals },
+                      { value: 'supply_drop', label: tr.pause.fallbackHealth },
+                    ] as const
+                  ).map((item) => {
+                    const active = hud.fallbackAutoPick === item.value;
+                    return (
+                      <button
+                        key={item.value ?? 'ask'}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handleSetFallbackAutoPick(item.value)}
+                        className={`min-h-[30px] px-1.5 py-1 rounded-md text-[10px] font-bold transition-colors duration-150 whitespace-nowrap ${
+                          active
+                            ? item.value === 'bonus_medals'
+                              ? 'bg-amber-400 text-slate-950 shadow-sm'
+                              : item.value === 'supply_drop'
+                                ? 'bg-emerald-400 text-slate-950 shadow-sm'
+                                : 'bg-sky-400 text-slate-950 shadow-sm'
+                            : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="mt-2.5 flex flex-col gap-1.5">
               <button
