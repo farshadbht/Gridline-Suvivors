@@ -1,11 +1,13 @@
 /**
  * Modular Weapon, Passive & Evolution Configuration
  * ---------------------------------------------------------------------------
- * Defines all 6 auto-firing weapons, 6 paired passives, 6 Level-5 evolutions,
- * and rank scaling formulas in one standalone module.
+ * Defines all 12 auto-firing weapons, 12 paired passives, 12 Level-5 evolutions,
+ * 6/6 active loadout slot caps, and rank scaling formulas in one module.
  */
 
 export const MAX_UPGRADE_RANK = 5;
+export const MAX_ACTIVE_WEAPONS = 6;
+export const MAX_ACTIVE_PASSIVES = 6;
 
 export type WeaponUpgradeId =
   | 'homing_missiles'
@@ -13,7 +15,13 @@ export type WeaponUpgradeId =
   | 'mortar_shells'
   | 'emp_pulse'
   | 'gauss_slug'
-  | 'sentry_turret';
+  | 'sentry_turret'
+  | 'spring_mortar'
+  | 'toy_minefield'
+  | 'static_coil'
+  | 'ricochet_disc'
+  | 'recon_drone'
+  | 'confetti_flak';
 
 export type PassiveUpgradeId =
   | 'combat_boots'
@@ -21,7 +29,13 @@ export type PassiveUpgradeId =
   | 'reactive_plating'
   | 'capacitor_coil'
   | 'gyro_stabilizer'
-  | 'targeting_optics';
+  | 'targeting_optics'
+  | 'ammo_crate'
+  | 'blast_fuse'
+  | 'overclock_chip'
+  | 'rubber_bumper'
+  | 'wing_battery'
+  | 'brass_powder';
 
 export type BaseUpgradeId = WeaponUpgradeId | PassiveUpgradeId;
 
@@ -31,7 +45,13 @@ export type EvolutionId =
   | 'carpet_bombing'
   | 'ion_storm'
   | 'railgun_lance'
-  | 'autonomous_bastion';
+  | 'autonomous_bastion'
+  | 'cluster_jackbox'
+  | 'seismic_carpet'
+  | 'tesla_overdrive'
+  | 'hyper_spinner'
+  | 'sky_squadron'
+  | 'party_broadside';
 
 export type FallbackChoiceId = 'supply_drop' | 'bonus_medals';
 
@@ -108,6 +128,55 @@ export interface TurretWeaponStats {
   shieldInterval: number;
 }
 
+export interface SpringMortarWeaponStats {
+  count: number;
+  interval: number;
+  splashRadius: number;
+  damage: number;
+  clusterCount: number;
+}
+
+export interface ToyMineWeaponStats {
+  count: number;
+  interval: number;
+  splashRadius: number;
+  damage: number;
+  life: number;
+  triggerRadius: number;
+}
+
+export interface StaticCoilWeaponStats {
+  interval: number;
+  damage: number;
+  chainCount: number;
+  chainRange: number;
+}
+
+export interface RicochetDiscWeaponStats {
+  count: number;
+  interval: number;
+  damage: number;
+  speed: number;
+  bounces: number;
+}
+
+export interface ReconDroneWeaponStats {
+  droneCount: number;
+  interval: number;
+  damage: number;
+  speed: number;
+  range: number;
+}
+
+export interface ConfettiFlakWeaponStats {
+  pellets: number;
+  interval: number;
+  damage: number;
+  speed: number;
+  spreadRad: number;
+  range: number;
+}
+
 export const EVOLUTION_POOL: EvolutionConfig[] = [
   {
     id: 'swarm_barrage',
@@ -150,6 +219,48 @@ export const EVOLUTION_POOL: EvolutionConfig[] = [
     weaponKey: 'sentry_turret',
     passiveKey: 'targeting_optics',
     effect: 'Evolved! Long-lived twin-barrel heavy turrets with micro-rockets & shield pulses.',
+  },
+  {
+    id: 'cluster_jackbox',
+    title: 'Jack-in-the-Box Barrage',
+    weaponKey: 'spring_mortar',
+    passiveKey: 'ammo_crate',
+    effect: 'Evolved! Bouncing spring-shells burst into mini cluster bombs and burn zones.',
+  },
+  {
+    id: 'seismic_carpet',
+    title: 'Seismic Mine Ring',
+    weaponKey: 'toy_minefield',
+    passiveKey: 'blast_fuse',
+    effect: 'Evolved! Deploys a perimeter ring of high-yield mines leaving scorched ground.',
+  },
+  {
+    id: 'tesla_overdrive',
+    title: 'Tesla Overdrive',
+    weaponKey: 'static_coil',
+    passiveKey: 'overclock_chip',
+    effect: 'Evolved! Rapid hyper-voltage arcs leap through whole squads ignoring walls.',
+  },
+  {
+    id: 'hyper_spinner',
+    title: 'Hyper-Bounce Chakram',
+    weaponKey: 'ricochet_disc',
+    passiveKey: 'rubber_bumper',
+    effect: 'Evolved! Fires blazing twin chakrams that ricochet rapidly between visible foes.',
+  },
+  {
+    id: 'sky_squadron',
+    title: 'Ace Paperclip Wing',
+    weaponKey: 'recon_drone',
+    passiveKey: 'wing_battery',
+    effect: 'Evolved! Three orbiting air drones unleash rapid darts bypassing all cliffs.',
+  },
+  {
+    id: 'party_broadside',
+    title: 'Grand Broadside',
+    weaponKey: 'confetti_flak',
+    passiveKey: 'brass_powder',
+    effect: 'Evolved! Wide roaring broadside volley of explosive brass flak pellets.',
   },
 ];
 
@@ -203,6 +314,54 @@ export const UPGRADE_POOL: UpgradePoolEntry[] = [
     rankEffect: 'More active turrets, longer uptime, and faster burst fire.',
   },
   {
+    id: 'spring_mortar',
+    title: 'Spring-Loaded Mortar',
+    category: 'Weapon',
+    accentColor: '#FACC15',
+    newEffect: 'Lobs high-arc spring shells over cliffs into enemy clusters.',
+    rankEffect: 'More shells, wider blast radius, and stronger spring blast.',
+  },
+  {
+    id: 'toy_minefield',
+    title: 'Pop-Up Minefield',
+    category: 'Weapon',
+    accentColor: '#FB923C',
+    newEffect: 'Deploys proximity mines on walkable ground that blast pursuing foes.',
+    rankEffect: 'Drops more mines with larger blast zones and higher damage.',
+  },
+  {
+    id: 'static_coil',
+    title: 'Static Arc Coil',
+    category: 'Weapon',
+    accentColor: '#C084FC',
+    newEffect: 'Zaps nearby enemies with chain lightning that arcs over cliffs.',
+    rankEffect: 'More lightning jumps, longer range, and faster zaps.',
+  },
+  {
+    id: 'ricochet_disc',
+    title: 'Ricochet Toy Disc',
+    category: 'Weapon',
+    accentColor: '#38BDF8',
+    newEffect: 'Hurls spinning toy discs that bounce between visible enemies.',
+    rankEffect: 'Extra discs, more bounces, and faster return speed.',
+  },
+  {
+    id: 'recon_drone',
+    title: 'Paperclip Recon Drone',
+    category: 'Weapon',
+    accentColor: '#60A5FA',
+    newEffect: 'Airborne paperclip drone fires darts over cliffs and ignores cover.',
+    rankEffect: 'Adds wingman drones with faster fire rate and heavier darts.',
+  },
+  {
+    id: 'confetti_flak',
+    title: 'Toy-Box Flak Cannon',
+    category: 'Weapon',
+    accentColor: '#FB7185',
+    newEffect: 'Blasts a tight cone of whistling brass flak pellets at visible foes.',
+    rankEffect: 'More pellets per blast, higher damage, and faster reload.',
+  },
+  {
     id: 'radar_magnet',
     title: 'Radar Magnet',
     category: 'Passive',
@@ -249,6 +408,54 @@ export const UPGRADE_POOL: UpgradePoolEntry[] = [
     accentColor: '#A855F7',
     newEffect: '+7% Crit Chance (1.75x DMG) & +10% Weapon Range per rank.',
     rankEffect: '+7% Crit Chance & +10% Weapon Range.',
+  },
+  {
+    id: 'ammo_crate',
+    title: 'Supply Satchel',
+    category: 'Passive',
+    accentColor: '#EAB308',
+    newEffect: '+10% Weapon Damage & +6% Weapon Area per rank.',
+    rankEffect: '+10% Weapon Damage & +6% Weapon Area.',
+  },
+  {
+    id: 'blast_fuse',
+    title: 'Quick-Fuse Primer',
+    category: 'Passive',
+    accentColor: '#F97316',
+    newEffect: '+10% Weapon Area & +8% Cooldown Speed per rank.',
+    rankEffect: '+10% Weapon Area & +8% Cooldown Speed.',
+  },
+  {
+    id: 'overclock_chip',
+    title: 'Overclock Chip',
+    category: 'Passive',
+    accentColor: '#A855F7',
+    newEffect: '+6% Crit Chance & +7% Cooldown Speed per rank.',
+    rankEffect: '+6% Crit Chance & +7% Cooldown Speed.',
+  },
+  {
+    id: 'rubber_bumper',
+    title: 'Rubber Bumper',
+    category: 'Passive',
+    accentColor: '#2DD4BF',
+    newEffect: '+12% Projectile Speed & +8% Weapon Damage per rank.',
+    rankEffect: '+12% Projectile Speed & +8% Weapon Damage.',
+  },
+  {
+    id: 'wing_battery',
+    title: 'Air-Cell Battery',
+    category: 'Passive',
+    accentColor: '#60A5FA',
+    newEffect: '+10% Move Speed & +10% Weapon Range per rank.',
+    rankEffect: '+10% Move Speed & +10% Weapon Range.',
+  },
+  {
+    id: 'brass_powder',
+    title: 'Brass Powder Keg',
+    category: 'Passive',
+    accentColor: '#F43F5E',
+    newEffect: '+10% Weapon Damage & +5% Crit Chance per rank.',
+    rankEffect: '+10% Weapon Damage & +5% Crit Chance.',
   },
 ];
 
@@ -375,6 +582,122 @@ export function getTurretStats(rank: number, evolved: boolean): TurretWeaponStat
     range: 280 + (rank - 1) * 28,
     rocketInterval: 0,
     shieldInterval: 0,
+  };
+}
+
+export function getSpringMortarStats(rank: number, evolved: boolean): SpringMortarWeaponStats {
+  if (evolved) {
+    return {
+      count: 3,
+      interval: 0.95,
+      splashRadius: 82,
+      damage: 42,
+      clusterCount: 3,
+    };
+  }
+  return {
+    count: rank >= 4 ? 2 : 1,
+    interval: Math.max(0.88, 1.38 - (rank - 1) * 0.11),
+    splashRadius: 52 + (rank - 1) * 9,
+    damage: 20 + (rank - 1) * 8,
+    clusterCount: 0,
+  };
+}
+
+export function getToyMineStats(rank: number, evolved: boolean): ToyMineWeaponStats {
+  if (evolved) {
+    return {
+      count: 4,
+      interval: 1.65,
+      splashRadius: 104,
+      damage: 62,
+      life: 16.0,
+      triggerRadius: 50,
+    };
+  }
+  return {
+    count: rank >= 5 ? 3 : rank >= 3 ? 2 : 1,
+    interval: Math.max(1.25, 2.15 - (rank - 1) * 0.2),
+    splashRadius: 62 + (rank - 1) * 10,
+    damage: 28 + (rank - 1) * 10,
+    life: 12.0 + (rank - 1) * 1.2,
+    triggerRadius: 38 + (rank - 1) * 2,
+  };
+}
+
+export function getStaticCoilStats(rank: number, evolved: boolean): StaticCoilWeaponStats {
+  if (evolved) {
+    return {
+      interval: 0.42,
+      damage: 34,
+      chainCount: 6,
+      chainRange: 340,
+    };
+  }
+  return {
+    interval: Math.max(0.58, 1.08 - (rank - 1) * 0.11),
+    damage: 14 + (rank - 1) * 5,
+    chainCount: 1 + rank,
+    chainRange: 210 + (rank - 1) * 24,
+  };
+}
+
+export function getRicochetDiscStats(rank: number, evolved: boolean): RicochetDiscWeaponStats {
+  if (evolved) {
+    return {
+      count: 2,
+      interval: 0.46,
+      damage: 38,
+      speed: 690,
+      bounces: 6,
+    };
+  }
+  return {
+    count: rank >= 4 ? 2 : 1,
+    interval: Math.max(0.54, 0.94 - (rank - 1) * 0.09),
+    damage: 16 + (rank - 1) * 5,
+    speed: 480 + (rank - 1) * 28,
+    bounces: 2 + rank,
+  };
+}
+
+export function getReconDroneStats(rank: number, evolved: boolean): ReconDroneWeaponStats {
+  if (evolved) {
+    return {
+      droneCount: 3,
+      interval: 0.3,
+      damage: 28,
+      speed: 650,
+      range: 460,
+    };
+  }
+  return {
+    droneCount: rank >= 5 ? 3 : rank >= 3 ? 2 : 1,
+    interval: Math.max(0.36, 0.68 - (rank - 1) * 0.075),
+    damage: 12 + (rank - 1) * 4,
+    speed: 520 + (rank - 1) * 20,
+    range: 340 + (rank - 1) * 24,
+  };
+}
+
+export function getConfettiFlakStats(rank: number, evolved: boolean): ConfettiFlakWeaponStats {
+  if (evolved) {
+    return {
+      pellets: 9,
+      interval: 0.66,
+      damage: 24,
+      speed: 680,
+      spreadRad: 0.64,
+      range: 330,
+    };
+  }
+  return {
+    pellets: 3 + rank,
+    interval: Math.max(0.72, 1.18 - (rank - 1) * 0.1),
+    damage: 10 + (rank - 1) * 3,
+    speed: 560 + (rank - 1) * 20,
+    spreadRad: 0.42 + (rank - 1) * 0.035,
+    range: 255 + (rank - 1) * 16,
   };
 }
 

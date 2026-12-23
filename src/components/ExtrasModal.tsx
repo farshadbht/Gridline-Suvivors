@@ -10,6 +10,7 @@ import {
   MetaProgression,
 } from '../game/meta';
 import { BattleRecord } from '../game/records';
+import type { BossDefeatRecords } from '../game/bosses';
 import { getUnclaimedMilestoneCount, UnlocksState } from '../game/unlocks';
 import { getTranslations, LanguageCode } from '../i18n/translations';
 import { ArsenalCodexModal } from './ArsenalCodexModal';
@@ -25,6 +26,7 @@ interface ExtrasModalProps {
   unlocks: UnlocksState;
   records: BattleRecord[];
   endlessBestSec: number;
+  bossRecords?: BossDefeatRecords;
   language: LanguageCode;
   compactDescriptions: boolean;
   onBuyArmoryUpgrade: (id: ArmoryUpgradeId) => void;
@@ -39,6 +41,7 @@ export function ExtrasModal({
   unlocks,
   records,
   endlessBestSec,
+  bossRecords,
   language,
   compactDescriptions,
   onBuyArmoryUpgrade,
@@ -310,6 +313,8 @@ export function ExtrasModal({
             <BattleRecordsModal
               records={records}
               endlessBestSec={endlessBestSec}
+              bossRecords={bossRecords}
+              unlocksState={unlocks}
               language={language}
               embedded
               onClose={onClose}
@@ -318,6 +323,7 @@ export function ExtrasModal({
 
           {activeTab === 'codex' && (
             <ArsenalCodexModal
+              bossRecords={bossRecords}
               language={language}
               compactDescriptions={compactDescriptions}
               embedded

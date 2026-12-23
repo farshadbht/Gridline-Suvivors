@@ -1,7 +1,9 @@
 import { Trophy } from 'lucide-react';
+import { BOSS_LIST, BossDefeatRecords } from '../game/bosses';
 import { BattleRecord, formatRunDuration } from '../game/records';
 import { TACTICAL_DOCTRINE_MAP } from '../game/types';
-import { THEMES } from '../config/themes';
+import { CHARACTER_LIST } from '../config/characters';
+import { THEME_LIST, THEMES } from '../config/themes';
 import {
   DEFAULT_LANGUAGE,
   getLocalizedUpgradeNameByEnglishTitle,
@@ -9,10 +11,13 @@ import {
   LanguageCode,
 } from '../i18n/translations';
 import { CharacterIcon } from './CharacterIcon';
+import type { UnlocksState } from '../game/unlocks';
 
 interface BattleRecordsModalProps {
   records: BattleRecord[];
   endlessBestSec: number;
+  bossRecords?: BossDefeatRecords;
+  unlocksState?: UnlocksState;
   language?: LanguageCode;
   embedded?: boolean;
   onClose: () => void;
@@ -21,12 +26,21 @@ interface BattleRecordsModalProps {
 export function BattleRecordsModal({
   records,
   endlessBestSec,
+  bossRecords,
+  unlocksState,
   language = DEFAULT_LANGUAGE,
   embedded = false,
   onClose,
 }: BattleRecordsModalProps) {
   const tr = getTranslations(language);
   const recTr = tr.records;
+  const numLocale = language === 'fa' ? 'fa-IR' : 'en-US';
+  const formatHours = (sec: number): string => {
+    const hrs = Math.floor(sec / 3600);
+    const mins = Math.floor((sec % 3600) / 60);
+    if (language === 'fa') return `${hrs}س ${mins}د`;
+    return `${hrs}h ${mins}m`;
+  };
 
   const content = (
     <>
@@ -65,6 +79,106 @@ export function BattleRecordsModal({
           >
             {tr.common.close}
           </button>
+        </div>
+      )}
+
+      {unlocksState && (
+        <div className="mt-2.5 mb-3 rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
+          <div className="text-[11px] font-bold text-slate-200 mb-2">
+            {language === 'fa' ? 'آمار کل دوره بازی' : 'Lifetime Career Stats'}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+            {[
+              {
+                label: language === 'fa' ? 'زمان کل نبرد' : 'Combat Time',
+                value: formatHours(unlocksState.stats.totalPlaytimeSec),
+                color: 'text-sky-300',
+              },
+              {
+                label: language === 'fa' ? 'مدال ذخیره‌شده' : 'Medals Banked',
+                value: unlocksState.stats.lifetimeMedalsBanked.toLocaleString(numLocale),
+                color: 'text-amber-300',
+              },
+              {
+                label: language === 'fa' ? 'کل دشمنان' : 'Total Kills',
+                value: unlocksState.stats.totalKills.toLocaleString(numLocale),
+                color: 'text-rose-300',
+              },
+              {
+                label: language === 'fa' ? 'کل باس‌ها' : 'Boss Kills',
+                value: unlocksState.stats.totalBossKills.toLocaleString(numLocale),
+                color: 'text-orange-300',
+              },
+              {
+                label: language === 'fa' ? 'قهرمانان پیروز' : 'Heroes Cleared',
+                value: `${unlocksState.stats.uniqueHeroesCleared}/${CHARACTER_LIST.length}`,
+                color: 'text-emerald-300',
+              },
+              {
+                label: language === 'fa' ? 'نقشه‌های پیروز' : 'Maps Cleared',
+                value: `${unlocksState.stats.uniqueThemesCleared}/${THEME_LIST.length}`,
+                color: 'text-cyan-300',
+              },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-lg bg-slate-900/90 border border-slate-800 px-2 py-1.5 text-center"
+              >
+                <div className="text-[9px] text-slate-400 truncate">{stat.label}</div>
+                <div
+                  dir="ltr"
+                  className={`font-mono text-xs font-bold tabular-nums mt-0.5 ${stat.color}`}
+                >
+                  {stat.value}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {bossRecords && (
+        <div className="mt-2.5 mb-3 rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
+          <div className="text-[11px] font-bold text-slate-200 mb-2">
+            {recTr.bossBountiesTitle}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-1.5">
+            {BOSS_LIST.map((boss) => {
+              const count = bossRecords[boss.id] ?? 0;
+              const bLoc = tr.bosses[boss.id];
+              return (
+                <div
+                  key={boss.id}
+                  className="rounded-lg bg-slate-900/90 border px-2 py-1.5 flex items-center justify-between gap-2"
+                  style={{ borderColor: count > 0 ? boss.accentColor : '#334155' }}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="w-2 h-2 rounded-sm shrink-0"
+                        style={{ backgroundColor: boss.accentColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="text-[10px] font-bold text-slate-100 truncate">
+                        {bLoc?.name ?? (language === 'fa' ? boss.nameFa : boss.name)}
+                      </span>
+                    </div>
+                    <div className="text-[9px] text-slate-400 truncate mt-0.5">
+                      {bLoc?.subtitle ?? (language === 'fa' ? boss.subtitleFa : boss.subtitle)}
+                    </div>
+                  </div>
+                  <span
+                    dir="ltr"
+                    className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                      count > 0 ? 'text-amber-300' : 'text-slate-600'
+                    }`}
+                  >
+                    {count > 0 ? `×${count}` : '—'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

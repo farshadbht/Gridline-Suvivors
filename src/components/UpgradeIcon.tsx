@@ -306,6 +306,174 @@ export function UpgradeIcon({ id, className = 'w-9 h-9' }: UpgradeIconProps) {
         </svg>
       );
 
+    case 'cluster_jackbox':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M16 39 L32 33 L16 27 L32 21" fill="none" stroke="#FEF08A" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="24" cy="14" r="9" fill="#FACC15" stroke="#090D16" strokeWidth="2.8" />
+          <circle cx="11" cy="20" r="4.5" fill="#F97316" stroke="#090D16" strokeWidth="2.2" />
+          <circle cx="37" cy="20" r="4.5" fill="#F97316" stroke="#090D16" strokeWidth="2.2" />
+          <circle cx="21" cy="11" r="2.5" fill="#FEF9C3" />
+        </svg>
+      );
+
+    case 'seismic_carpet':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="17" fill="#F97316" fillOpacity="0.22" stroke="#FACC15" strokeWidth="2.4" strokeDasharray="4 3" />
+          <circle cx="24" cy="24" r="10" fill="#991B1B" stroke="#090D16" strokeWidth="2.8" />
+          <circle cx="24" cy="24" r="6" fill="none" stroke="#FACC15" strokeWidth="2.2" />
+          <circle cx="24" cy="24" r="3" fill="#FEF08A" />
+        </svg>
+      );
+
+    case 'tesla_overdrive':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="18" fill="#E879F9" fillOpacity="0.2" stroke="#C084FC" strokeWidth="2.4" />
+          <path d="M27 7 L15 24 H24 L19 41 L34 21 H25 Z" fill="#F0ABFC" stroke="#090D16" strokeWidth="2.4" strokeLinejoin="round" />
+          <circle cx="24" cy="24" r="3" fill="#FFF" />
+        </svg>
+      );
+
+    case 'hyper_spinner':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="16" fill="#FACC15" stroke="#090D16" strokeWidth="2.8" />
+          <path d="M24 6 L28 20 L42 24 L28 28 L24 42 L20 28 L6 24 L20 20 Z" fill="#F97316" stroke="#090D16" strokeWidth="2.2" strokeLinejoin="round" />
+          <circle cx="24" cy="24" r="5" fill="#0F172A" stroke="#FEF08A" strokeWidth="2" />
+        </svg>
+      );
+
+    case 'sky_squadron':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M24 7 L34 25 L24 21 L14 25 Z" fill="#FACC15" stroke="#090D16" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="M12 23 L20 39 L12 36 L4 39 Z" fill="#60A5FA" stroke="#090D16" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M36 23 L44 39 L36 36 L28 39 Z" fill="#60A5FA" stroke="#090D16" strokeWidth="2.2" strokeLinejoin="round" />
+        </svg>
+      );
+
+    case 'party_broadside':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="7" y="18" width="16" height="12" rx="3" fill="#475569" stroke="#090D16" strokeWidth="2.6" />
+          <circle cx="30" cy="14" r="4.5" fill="#FACC15" stroke="#090D16" strokeWidth="2.2" />
+          <circle cx="38" cy="20" r="4.5" fill="#F43F5E" stroke="#090D16" strokeWidth="2.2" />
+          <circle cx="31" cy="26" r="4.5" fill="#FBBF24" stroke="#090D16" strokeWidth="2.2" />
+          <circle cx="37" cy="33" r="4.5" fill="#F43F5E" stroke="#090D16" strokeWidth="2.2" />
+        </svg>
+      );
+
+    case 'spring_mortar':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M17 38 L31 33 L17 28 L31 23" fill="none" stroke="#D97706" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="24" cy="16" r="9.5" fill="#FACC15" stroke="#090D16" strokeWidth="2.8" />
+          <circle cx="20.5" cy="13" r="2.8" fill="#FEF9C3" />
+        </svg>
+      );
+
+    case 'toy_minefield':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="25" r="14" fill="#334155" stroke="#090D16" strokeWidth="2.8" />
+          <circle cx="24" cy="25" r="9" fill="none" stroke="#FB923C" strokeWidth="2.6" />
+          <circle cx="24" cy="25" r="4.5" fill="#EF4444" stroke="#090D16" strokeWidth="1.8" />
+          <circle cx="22.5" cy="23.5" r="1.4" fill="#FEF08A" />
+        </svg>
+      );
+
+    case 'static_coil':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="18" y="26" width="12" height="14" rx="2" fill="#475569" stroke="#090D16" strokeWidth="2.4" />
+          <circle cx="24" cy="19" r="9" fill="#C084FC" stroke="#090D16" strokeWidth="2.6" />
+          <path d="M26 12 L19 20 H24 L21 27 L29 18 H24 Z" fill="#FEF08A" stroke="#090D16" strokeWidth="1.4" strokeLinejoin="round" />
+        </svg>
+      );
+
+    case 'ricochet_disc':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="14" fill="#38BDF8" stroke="#090D16" strokeWidth="2.8" />
+          <path d="M24 10 V38 M10 24 H38" stroke="#E0F2FE" strokeWidth="2.6" />
+          <circle cx="24" cy="24" r="4" fill="#0F172A" />
+        </svg>
+      );
+
+    case 'recon_drone':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M24 7 L40 37 L24 30 L8 37 Z" fill="#60A5FA" stroke="#090D16" strokeWidth="2.8" strokeLinejoin="round" />
+          <path d="M24 14 L32 30 L24 26 L16 30 Z" fill="#E0F2FE" />
+        </svg>
+      );
+
+    case 'confetti_flak':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="8" y="20" width="16" height="10" rx="2.5" fill="#475569" stroke="#090D16" strokeWidth="2.6" />
+          <circle cx="31" cy="17" r="4" fill="#FBBF24" stroke="#090D16" strokeWidth="2" />
+          <circle cx="37" cy="24" r="4" fill="#FB7185" stroke="#090D16" strokeWidth="2" />
+          <circle cx="31" cy="31" r="4" fill="#FBBF24" stroke="#090D16" strokeWidth="2" />
+        </svg>
+      );
+
+    case 'ammo_crate':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="9" y="14" width="30" height="24" rx="4" fill="#EAB308" stroke="#090D16" strokeWidth="2.8" />
+          <rect x="14" y="9" width="20" height="7" rx="2" fill="#A16207" stroke="#090D16" strokeWidth="2.4" />
+          <rect x="18" y="21" width="12" height="10" rx="2" fill="#FEF08A" stroke="#090D16" strokeWidth="2" />
+        </svg>
+      );
+
+    case 'blast_fuse':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <path d="M24 38 L24 22 Q24 14 32 14" fill="none" stroke="#94A3B8" strokeWidth="4" strokeLinecap="round" />
+          <rect x="16" y="29" width="16" height="11" rx="3" fill="#F97316" stroke="#090D16" strokeWidth="2.6" />
+          <circle cx="35" cy="13" r="6" fill="#FACC15" stroke="#090D16" strokeWidth="2.2" />
+        </svg>
+      );
+
+    case 'overclock_chip':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="13" y="13" width="22" height="22" rx="4" fill="#7E22CE" stroke="#090D16" strokeWidth="2.8" />
+          <path d="M18 9 V13 M24 9 V13 M30 9 V13 M18 35 V39 M24 35 V39 M30 35 V39 M9 18 H13 M9 24 H13 M9 30 H13 M35 18 H39 M35 24 H39 M35 30 H39" stroke="#C084FC" strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M25 17 L19 25 H24 L22 31 L29 22 H24 Z" fill="#FACC15" />
+        </svg>
+      );
+
+    case 'rubber_bumper':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <circle cx="24" cy="24" r="15" fill="#2DD4BF" stroke="#090D16" strokeWidth="2.8" />
+          <circle cx="24" cy="24" r="9" fill="#0F766E" stroke="#99F6E4" strokeWidth="2.4" />
+          <circle cx="21" cy="21" r="2.6" fill="#CCFBF1" />
+        </svg>
+      );
+
+    case 'wing_battery':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="20" y="9" width="8" height="4" rx="1" fill="#94A3B8" stroke="#090D16" strokeWidth="2" />
+          <rect x="13" y="13" width="22" height="26" rx="4" fill="#60A5FA" stroke="#090D16" strokeWidth="2.8" />
+          <path d="M26 19 L19 28 H24 L22 35 L30 25 H25 Z" fill="#FEF08A" />
+        </svg>
+      );
+
+    case 'brass_powder':
+      return (
+        <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="12" y="12" width="24" height="27" rx="6" fill="#F43F5E" stroke="#090D16" strokeWidth="2.8" />
+          <path d="M12 20 H36 M12 31 H36" stroke="#FACC15" strokeWidth="3" />
+          <circle cx="24" cy="25.5" r="3.2" fill="#FEF08A" />
+        </svg>
+      );
+
     case 'reactive_plating':
     default:
       return (

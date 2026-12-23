@@ -153,12 +153,25 @@ export function UnlocksModal({
           {MILESTONES.map((milestone, index) => {
             const prog = getMilestoneProgress(milestone, unlocksState);
             const isReadyToClaim = prog.unlocked && !prog.claimed;
-            const unit = milestone.unitLabel
-              ? milestone.unitLabel === 's'
-                ? tr.common.secondsShort
-                : milestone.unitLabel
-              : '';
             const mLoc = tr.milestones[milestone.id];
+            const formatMetric = (val: number): string => {
+              if (milestone.unitLabel === 'h') {
+                const hrs = Math.floor(val / 3600);
+                const mins = Math.floor((val % 3600) / 60);
+                return language === 'fa'
+                  ? mins > 0 && hrs < 10
+                    ? `${hrs}س ${mins}د`
+                    : `${hrs}س`
+                  : mins > 0 && hrs < 10
+                    ? `${hrs}h ${mins}m`
+                    : `${hrs}h`;
+              }
+              if (milestone.unitLabel === 's') {
+                return `${val.toLocaleString(language === 'fa' ? 'fa-IR' : 'en-US')}${tr.common.secondsShort}`;
+              }
+              return val.toLocaleString(language === 'fa' ? 'fa-IR' : 'en-US');
+            };
+            const isCareer = milestone.category === 'career';
 
             const stepBadgeClass = prog.claimed
               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/60'
@@ -196,6 +209,11 @@ export function UnlocksModal({
                       >
                         {mLoc?.title ?? milestone.title}
                       </span>
+                      {isCareer && (
+                        <span className="font-mono text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/30">
+                          {language === 'fa' ? 'بلندمدت' : 'Career'}
+                        </span>
+                      )}
                       {isReadyToClaim && (
                         <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
                           {uTr.completedCount}
@@ -209,31 +227,31 @@ export function UnlocksModal({
                         : (mLoc?.description ?? milestone.description)}
                     </p>
 
-                    {!prog.unlocked && (
-                      <div className="mt-1.5 flex items-center gap-2 max-w-sm">
+                    <div className="mt-1.5 flex items-center gap-2 max-w-sm">
+                      <div
+                        className="flex-1 h-1.5 bg-slate-800 rounded-sm overflow-hidden"
+                        role="progressbar"
+                        aria-label={mLoc?.title ?? milestone.title}
+                        aria-valuenow={prog.current}
+                        aria-valuemin={0}
+                        aria-valuemax={prog.target}
+                      >
                         <div
-                          className="flex-1 h-1.5 bg-slate-800 rounded-sm overflow-hidden"
-                          role="progressbar"
-                          aria-label={mLoc?.title ?? milestone.title}
-                          aria-valuenow={prog.current}
-                          aria-valuemin={0}
-                          aria-valuemax={prog.target}
-                        >
-                          <div
-                            className="h-full bg-sky-400 transition-[width] duration-200 ease-out"
-                            style={{ width: `${prog.pct}%` }}
-                          />
-                        </div>
-                        <span
-                          dir="ltr"
-                          className="font-mono text-[11px] font-semibold tabular-nums text-slate-300 whitespace-nowrap shrink-0"
-                        >
-                          {prog.current}
-                          {unit} / {prog.target}
-                          {unit}
-                        </span>
+                          className={`h-full transition-[width] duration-200 ease-out ${
+                            prog.unlocked ? 'bg-emerald-400' : 'bg-sky-400'
+                          }`}
+                          style={{ width: `${prog.pct}%` }}
+                        />
                       </div>
-                    )}
+                      <span
+                        dir="ltr"
+                        className={`font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+                          prog.unlocked ? 'text-emerald-300' : 'text-slate-300'
+                        }`}
+                      >
+                        {formatMetric(prog.current)} / {formatMetric(prog.target)}
+                      </span>
+                    </div>
                   </div>
                 </div>
 

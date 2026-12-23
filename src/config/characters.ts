@@ -39,7 +39,13 @@ export type StartingWeaponId =
   | 'mortar_shells'
   | 'emp_pulse'
   | 'gauss_slug'
-  | 'sentry_turret';
+  | 'sentry_turret'
+  | 'spring_mortar'
+  | 'toy_minefield'
+  | 'static_coil'
+  | 'ricochet_disc'
+  | 'recon_drone'
+  | 'confetti_flak';
 
 export interface CharacterStatsConfig {
   maxHp: number;
@@ -176,8 +182,8 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   logistics_chief: {
     id: 'logistics_chief',
     name: 'Quartermaster Crate',
-    weaponName: 'Homing Micro-Missiles',
-    startingWeapon: 'homing_missiles',
+    weaponName: 'Spring-Loaded Mortar',
+    startingWeapon: 'spring_mortar',
     statSummary: '+30% XP Gain · +1 Level Choice',
     accentColor: '#FACC15',
     unlockMedals: 0,
@@ -196,8 +202,8 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   artillery_ace: {
     id: 'artillery_ace',
     name: 'Capt. Triggerfinger',
-    weaponName: 'Tactical Mortar Shells',
-    startingWeapon: 'mortar_shells',
+    weaponName: 'Pop-Up Minefield',
+    startingWeapon: 'toy_minefield',
     statSummary: '+20% Area · +15% Cooldown',
     accentColor: '#FB923C',
     unlockMedals: 0,
@@ -217,8 +223,8 @@ export const CHARACTERS: Record<CharacterId, CharacterConfig> = {
   cyber_commando: {
     id: 'cyber_commando',
     name: 'Lt. Glitchbyte',
-    weaponName: 'EMP Shockwave Pulse',
-    startingWeapon: 'emp_pulse',
+    weaponName: 'Static Arc Coil',
+    startingWeapon: 'static_coil',
     statSummary: '+15% Speed · +15% Armor · +15% CD',
     accentColor: '#C084FC',
     unlockMedals: 0,

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Plus } from 'lucide-react';
-import { ELITE_ARCHETYPES, THREAT_MODIFIERS } from '../config/threats';
+import { BOSS_LIST, ELITE_ARCHETYPES, THREAT_MODIFIERS } from '../config/threats';
+import type { BossDefeatRecords } from '../game/bosses';
 import {
   EVOLUTION_BY_PASSIVE,
   EVOLUTION_BY_WEAPON,
@@ -23,6 +24,7 @@ import { UpgradeIcon } from './UpgradeIcon';
 type CodexTab = 'all' | 'evolutions' | 'weapons' | 'passives' | 'threats';
 
 interface ArsenalCodexModalProps {
+  bossRecords?: BossDefeatRecords;
   language?: LanguageCode;
   compactDescriptions?: boolean;
   embedded?: boolean;
@@ -33,6 +35,7 @@ const WEAPONS = UPGRADE_POOL.filter((item) => item.category === 'Weapon');
 const PASSIVES = UPGRADE_POOL.filter((item) => item.category === 'Passive');
 
 export function ArsenalCodexModal({
+  bossRecords,
   language = DEFAULT_LANGUAGE,
   compactDescriptions = false,
   embedded = false,
@@ -92,7 +95,7 @@ export function ArsenalCodexModal({
               { id: 'passives', label: `${cTr.tabPassives} (${PASSIVES.length})` },
               {
                 id: 'threats',
-                label: `${cTr.tabThreats} (${THREAT_MODIFIERS.length + ELITE_ARCHETYPES.length})`,
+                label: `${cTr.tabThreats} (${THREAT_MODIFIERS.length + ELITE_ARCHETYPES.length + BOSS_LIST.length})`,
               },
             ] as const
           ).map((item) => {
@@ -403,6 +406,68 @@ export function ArsenalCodexModal({
                           ? (eLoc?.shortRoleSummary ?? eLoc?.roleSummary ?? elite.roleSummary)
                           : (eLoc?.roleSummary ?? elite.roleSummary)}
                       </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <h3
+              className="text-xs sm:text-sm font-bold text-amber-300 mt-3 mb-1.5"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              {cTr.bossesHeading}
+            </h3>
+
+            <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[740px]:grid-cols-3 gap-2">
+              {BOSS_LIST.map((boss) => {
+                const bLoc = tr.bosses[boss.id];
+                const defeats = bossRecords ? bossRecords[boss.id] ?? 0 : 0;
+                return (
+                  <div
+                    key={boss.id}
+                    className="rounded-lg bg-slate-950/80 border p-2 flex flex-col justify-between gap-1.5"
+                    style={{ borderColor: defeats > 0 ? boss.accentColor : '#334155' }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span
+                          className="w-7 h-7 rounded-md flex items-center justify-center border border-slate-950 shrink-0 text-[10px] font-bold text-slate-950"
+                          style={{ backgroundColor: boss.accentColor }}
+                          aria-hidden="true"
+                        >
+                          {boss.isAerial ? '✈' : boss.maxPhases >= 3 ? '★' : '◆'}
+                        </span>
+                        <div className="min-w-0">
+                          <div
+                            className="text-xs font-bold text-slate-50 leading-tight"
+                            style={{ fontFamily: 'var(--font-display)' }}
+                          >
+                            {bLoc?.name ?? (isRtl ? boss.nameFa : boss.name)}
+                          </div>
+                          <div className="text-[10px] text-slate-400 flex items-center gap-1.5 flex-wrap">
+                            <span>{bLoc?.subtitle ?? (isRtl ? boss.subtitleFa : boss.subtitle)}</span>
+                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span>{boss.isAerial ? cTr.aerialTag : cTr.groundTag}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        dir="ltr"
+                        className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                          defeats > 0 ? 'text-amber-300' : 'text-slate-600'
+                        }`}
+                      >
+                        {defeats > 0 ? `×${defeats}` : '—'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[10px] pt-1 border-t border-slate-800/80">
+                      <span className="text-slate-300 truncate">
+                        {bLoc?.telegraphNote ?? (isRtl ? boss.telegraphNoteFa : boss.telegraphNote)}
+                      </span>
+                      <span className="font-mono font-bold text-amber-300 whitespace-nowrap shrink-0">
+                        +{boss.bonusMedals} {tr.common.medalsShort}
+                      </span>
                     </div>
                   </div>
                 );

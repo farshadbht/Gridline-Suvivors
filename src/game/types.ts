@@ -1,3 +1,4 @@
+import type { BossId } from '../config/bosses';
 import type { CharacterId, StartingWeaponId } from '../config/characters';
 import type { GameModeId } from '../config/modes';
 import type { ThemeId, ThemeZoneMechanicId } from '../config/themes';
@@ -133,12 +134,24 @@ export interface UpgradeRanks {
   emp_pulse: number;
   gauss_slug: number;
   sentry_turret: number;
+  spring_mortar: number;
+  toy_minefield: number;
+  static_coil: number;
+  ricochet_disc: number;
+  recon_drone: number;
+  confetti_flak: number;
   combat_boots: number;
   radar_magnet: number;
   reactive_plating: number;
   capacitor_coil: number;
   gyro_stabilizer: number;
   targeting_optics: number;
+  ammo_crate: number;
+  blast_fuse: number;
+  overclock_chip: number;
+  rubber_bumper: number;
+  wing_battery: number;
+  brass_powder: number;
 }
 
 export interface EvolutionsState {
@@ -148,6 +161,12 @@ export interface EvolutionsState {
   ion_storm: boolean;
   railgun_lance: boolean;
   autonomous_bastion: boolean;
+  cluster_jackbox: boolean;
+  seismic_carpet: boolean;
+  tesla_overdrive: boolean;
+  hyper_spinner: boolean;
+  sky_squadron: boolean;
+  party_broadside: boolean;
 }
 
 export const enum EnemyKind {
@@ -166,6 +185,11 @@ export const enum MissileKind {
   RAILGUN_LANCE = 3,
   TURRET_BULLET = 4,
   TURRET_ROCKET = 5,
+  SPRING_MORTAR = 6,
+  TOY_MINE = 7,
+  RICOCHET_DISC = 8,
+  DRONE_DART = 9,
+  FLAK_PELLET = 10,
 }
 
 export const enum BeamKind {
@@ -217,6 +241,10 @@ export interface Enemy {
   laneX2: number;
   laneY2: number;
   bombTimer: number;
+  bossType: number;
+  bossPhase: number;
+  bossTelegraphRadius: number;
+  bossMaxTimer: number;
   eliteTimer: number;
   elitePhase: number;
   strafeSign: number;
@@ -367,6 +395,7 @@ export interface PlayerState {
   basePickupRadius: number;
   pickupRadius: number;
   armorMultiplier: number;
+  baseDamageMultiplier: number;
   damageMultiplier: number;
   baseCooldownMultiplier: number;
   cooldownMultiplier: number;
@@ -394,6 +423,12 @@ export interface PlayerState {
   ionArcCooldown: number;
   gaussCooldown: number;
   turretCooldown: number;
+  springMortarCooldown: number;
+  mineCooldown: number;
+  staticCoilCooldown: number;
+  discCooldown: number;
+  droneCooldown: number;
+  flakCooldown: number;
   orbitAngle: number;
   bladeSpinAngle: number;
   orbitRadius: number;
@@ -550,6 +585,20 @@ export interface HudEventSummary {
   detail: string;
 }
 
+export interface ActiveBossHudSummary {
+  id: BossId;
+  name: string;
+  nameFa: string;
+  hp: number;
+  maxHp: number;
+  phase: number;
+  maxPhases: number;
+  isAerial: boolean;
+  accentColor: string;
+  statusTag: 'none' | 'overheat' | 'stunned' | 'charging' | 'mortar';
+  extraActiveCount: number;
+}
+
 export interface HudSnapshot {
   gameState: GameState;
   modeId: GameModeId;
@@ -578,6 +627,7 @@ export interface HudSnapshot {
   threatModifiers: ThreatModifiersState;
   lastRunMedals: RunMedalReward | null;
   activeEvent: HudEventSummary | null;
+  activeBoss: ActiveBossHudSummary | null;
   ultimateName: string | null;
   ultimateChargePct: number;
   overclockSec: number;

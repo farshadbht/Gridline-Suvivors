@@ -1,3 +1,4 @@
+import { CHARACTERS, CharacterId } from '../config/characters';
 import {
   MILESTONE_BY_ID,
   MilestoneConfig,
@@ -6,23 +7,32 @@ import {
   MilestoneStats,
 } from '../config/milestones';
 import { GameModeId } from '../config/modes';
+import { THEMES, ThemeId } from '../config/themes';
 
 const UNLOCKS_STORAGE_KEY = 'gridline_survivor_unlocks_v1';
 
 export interface UnlocksState {
+  version: number;
   stats: MilestoneStats;
   unlocked: Record<MilestoneId, boolean>;
   claimed: Record<MilestoneId, boolean>;
+  clearedCharacterIds: CharacterId[];
+  clearedThemeIds: ThemeId[];
 }
 
 export interface LiveMilestoneProgressDelta {
   killsDelta?: number;
   bossKillsDelta?: number;
   survivalSec?: number;
+  playtimeSecDelta?: number;
   evolvedWeaponDelta?: number;
+  fullEvolvedRunDelta?: number;
+  medalsBankedDelta?: number;
   runComplete?: {
     victory: boolean;
     modeId: GameModeId;
+    characterId?: CharacterId;
+    themeId?: ThemeId;
     activeThreatCount: number;
   };
 }
@@ -30,12 +40,18 @@ export interface LiveMilestoneProgressDelta {
 function createDefaultStats(): MilestoneStats {
   return {
     bestSurvivalSec: 0,
+    totalPlaytimeSec: 0,
     totalKills: 0,
     totalBossKills: 0,
     weaponsEvolvedCount: 0,
+    fullEvolvedRuns: 0,
     blitzClears: 0,
     operationClears: 0,
     maxThreatCountCleared: 0,
+    fullThreatClears: 0,
+    lifetimeMedalsBanked: 0,
+    uniqueHeroesCleared: 0,
+    uniqueThemesCleared: 0,
   };
 }
 
@@ -48,9 +64,12 @@ function createEmptyMilestoneFlags(): Record<MilestoneId, boolean> {
 
 export function createDefaultUnlocksState(): UnlocksState {
   return {
+    version: 2,
     stats: createDefaultStats(),
     unlocked: createEmptyMilestoneFlags(),
     claimed: createEmptyMilestoneFlags(),
+    clearedCharacterIds: [],
+    clearedThemeIds: [],
   };
 }
 
@@ -59,27 +78,72 @@ function sanitizeCount(val: unknown): number {
   return Math.max(0, Math.floor(val));
 }
 
-export function loadUnlocksState(): UnlocksState {
+function sanitizeIdArray<T extends string>(val: unknown, validMap: Record<string, unknown>): T[] {
+  if (!Array.isArray(val)) return [];
+  const seen = new Set<T>();
+  for (let i = 0; i < val.length; i++) {
+    const entry = val[i];
+    if (typeof entry === 'string' && entry in validMap) {
+      seen.add(entry as T);
+    }
+  }
+  return Array.from(seen);
+}
+
+export function loadUnlocksState(fallbackLifetimeMedals = 0): UnlocksState {
+  const safeFallbackMedals = sanitizeCount(fallbackLifetimeMedals);
   const fallback = createDefaultUnlocksState();
+  fallback.stats.lifetimeMedalsBanked = safeFallbackMedals;
+
   if (typeof window === 'undefined' || !window.localStorage) {
     return fallback;
   }
   try {
     const raw = window.localStorage.getItem(UNLOCKS_STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) {
+      return fallback;
+    }
     const parsed = JSON.parse(raw) as Partial<UnlocksState>;
     const statsRaw = (parsed.stats ?? {}) as Partial<MilestoneStats>;
     const unlockedRaw = (parsed.unlocked ?? {}) as Partial<Record<MilestoneId, unknown>>;
     const claimedRaw = (parsed.claimed ?? {}) as Partial<Record<MilestoneId, unknown>>;
 
+    const clearedCharacterIds = sanitizeIdArray<CharacterId>(
+      parsed.clearedCharacterIds,
+      CHARACTERS
+    );
+    const clearedThemeIds = sanitizeIdArray<ThemeId>(parsed.clearedThemeIds, THEMES);
+
+    const bestSurvivalSec = sanitizeCount(statsRaw.bestSurvivalSec);
+    const savedPlaytime = sanitizeCount(statsRaw.totalPlaytimeSec);
+    const maxThreatCountCleared = sanitizeCount(statsRaw.maxThreatCountCleared);
+    const savedFullThreat = sanitizeCount(statsRaw.fullThreatClears);
+
     const stats: MilestoneStats = {
-      bestSurvivalSec: sanitizeCount(statsRaw.bestSurvivalSec),
+      bestSurvivalSec,
+      // Backward-safe migration: seed cumulative playtime from best survival if absent
+      totalPlaytimeSec: savedPlaytime > 0 ? Math.max(savedPlaytime, bestSurvivalSec) : bestSurvivalSec,
       totalKills: sanitizeCount(statsRaw.totalKills),
       totalBossKills: sanitizeCount(statsRaw.totalBossKills),
       weaponsEvolvedCount: sanitizeCount(statsRaw.weaponsEvolvedCount),
+      fullEvolvedRuns: sanitizeCount(statsRaw.fullEvolvedRuns),
       blitzClears: sanitizeCount(statsRaw.blitzClears),
       operationClears: sanitizeCount(statsRaw.operationClears),
-      maxThreatCountCleared: sanitizeCount(statsRaw.maxThreatCountCleared),
+      maxThreatCountCleared,
+      fullThreatClears:
+        savedFullThreat > 0 ? savedFullThreat : maxThreatCountCleared >= 3 ? 1 : 0,
+      lifetimeMedalsBanked: Math.max(
+        sanitizeCount(statsRaw.lifetimeMedalsBanked),
+        safeFallbackMedals
+      ),
+      uniqueHeroesCleared: Math.max(
+        sanitizeCount(statsRaw.uniqueHeroesCleared),
+        clearedCharacterIds.length
+      ),
+      uniqueThemesCleared: Math.max(
+        sanitizeCount(statsRaw.uniqueThemesCleared),
+        clearedThemeIds.length
+      ),
     };
 
     const unlocked = createEmptyMilestoneFlags();
@@ -89,12 +153,26 @@ export function loadUnlocksState(): UnlocksState {
       const m = MILESTONES[i];
       const wasClaimed = Boolean(claimedRaw[m.id]);
       const metByStats = stats[m.metricKey] >= m.target;
+      // Preserve previously unlocked or claimed milestones even when thresholds rise
       const wasUnlocked = Boolean(unlockedRaw[m.id]) || wasClaimed || metByStats;
       unlocked[m.id] = wasUnlocked;
       claimed[m.id] = wasClaimed;
     }
 
-    return { stats, unlocked, claimed };
+    const migrated: UnlocksState = {
+      version: 2,
+      stats,
+      unlocked,
+      claimed,
+      clearedCharacterIds,
+      clearedThemeIds,
+    };
+
+    if (parsed.version !== 2) {
+      saveUnlocksState(migrated);
+    }
+
+    return migrated;
   } catch {
     return fallback;
   }
@@ -177,6 +255,8 @@ export function applyMilestoneProgressDelta(
   changed: boolean;
 } {
   const nextStats: MilestoneStats = { ...prev.stats };
+  let nextClearedHeroes = prev.clearedCharacterIds;
+  let nextClearedThemes = prev.clearedThemeIds;
   let statsChanged = false;
 
   if (delta.killsDelta && delta.killsDelta > 0) {
@@ -186,6 +266,11 @@ export function applyMilestoneProgressDelta(
 
   if (delta.bossKillsDelta && delta.bossKillsDelta > 0) {
     nextStats.totalBossKills += Math.floor(delta.bossKillsDelta);
+    statsChanged = true;
+  }
+
+  if (delta.playtimeSecDelta && delta.playtimeSecDelta > 0) {
+    nextStats.totalPlaytimeSec += Math.floor(delta.playtimeSecDelta);
     statsChanged = true;
   }
 
@@ -202,6 +287,16 @@ export function applyMilestoneProgressDelta(
     statsChanged = true;
   }
 
+  if (delta.fullEvolvedRunDelta && delta.fullEvolvedRunDelta > 0) {
+    nextStats.fullEvolvedRuns += Math.floor(delta.fullEvolvedRunDelta);
+    statsChanged = true;
+  }
+
+  if (delta.medalsBankedDelta && delta.medalsBankedDelta > 0) {
+    nextStats.lifetimeMedalsBanked += Math.floor(delta.medalsBankedDelta);
+    statsChanged = true;
+  }
+
   if (delta.runComplete?.victory) {
     if (delta.runComplete.modeId === 'blitz') {
       nextStats.blitzClears += 1;
@@ -212,6 +307,32 @@ export function applyMilestoneProgressDelta(
     }
     if (delta.runComplete.activeThreatCount > nextStats.maxThreatCountCleared) {
       nextStats.maxThreatCountCleared = delta.runComplete.activeThreatCount;
+      statsChanged = true;
+    }
+    if (delta.runComplete.activeThreatCount >= 3) {
+      nextStats.fullThreatClears += 1;
+      statsChanged = true;
+    }
+    if (
+      delta.runComplete.characterId &&
+      !nextClearedHeroes.includes(delta.runComplete.characterId)
+    ) {
+      nextClearedHeroes = [...nextClearedHeroes, delta.runComplete.characterId];
+      nextStats.uniqueHeroesCleared = Math.max(
+        nextStats.uniqueHeroesCleared,
+        nextClearedHeroes.length
+      );
+      statsChanged = true;
+    }
+    if (
+      delta.runComplete.themeId &&
+      !nextClearedThemes.includes(delta.runComplete.themeId)
+    ) {
+      nextClearedThemes = [...nextClearedThemes, delta.runComplete.themeId];
+      nextStats.uniqueThemesCleared = Math.max(
+        nextStats.uniqueThemesCleared,
+        nextClearedThemes.length
+      );
       statsChanged = true;
     }
   }
@@ -232,9 +353,12 @@ export function applyMilestoneProgressDelta(
   }
 
   const nextState: UnlocksState = {
+    version: 2,
     stats: nextStats,
     unlocked: nextUnlocked,
     claimed: prev.claimed,
+    clearedCharacterIds: nextClearedHeroes,
+    clearedThemeIds: nextClearedThemes,
   };
 
   if (persistNow || newlyUnlocked.length > 0 || delta.runComplete) {
@@ -253,12 +377,15 @@ export function claimMilestoneReward(
   }
   const milestone = MILESTONE_BY_ID[milestoneId];
   const nextState: UnlocksState = {
+    version: 2,
     stats: prev.stats,
     unlocked: prev.unlocked,
     claimed: {
       ...prev.claimed,
       [milestoneId]: true,
     },
+    clearedCharacterIds: prev.clearedCharacterIds,
+    clearedThemeIds: prev.clearedThemeIds,
   };
   saveUnlocksState(nextState);
   return { nextState, milestone };

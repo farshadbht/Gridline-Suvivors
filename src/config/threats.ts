@@ -1,4 +1,13 @@
 import type { GameModeId } from './modes';
+export {
+  BOSS_DEFINITIONS,
+  BOSS_LIST,
+  getBossDefinitionByType,
+  getBossScheduleForCheckpoint,
+  isBossTypeAerial,
+  MAX_CONCURRENT_BOSSES,
+} from './bosses';
+export type { BossDefinition, BossId } from './bosses';
 
 export type ThreatModifierId = 'double_swarm' | 'hyper_speed' | 'twin_air_wing';
 

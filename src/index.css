@@ -207,7 +207,7 @@ html[lang="en"] {
 
   .safe-inset-overlay {
     padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
-    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+    padding-right: max(1.75rem, calc(env(safe-area-inset-right, 0px) + 0.75rem));
     padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
     padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
   }

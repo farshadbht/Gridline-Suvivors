@@ -19,7 +19,7 @@ export function AchievementBanner({
 
   return (
     <div
-      className={`pointer-events-none fixed inset-x-0 top-12 sm:top-14 z-40 flex justify-center px-3 transition-all duration-300 ease-out ${
+      className={`pointer-events-none fixed inset-x-0 top-12 sm:top-14 z-40 flex justify-center pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(1.75rem,calc(env(safe-area-inset-right,0px)+0.75rem))] transition-all duration-300 ease-out ${
         visible ? 'translate-y-0 opacity-100' : '-translate-y-6 opacity-0'
       }`}
       role="status"

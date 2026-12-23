@@ -25,7 +25,7 @@ import {
   XpGem,
   ZoneHazardState,
 } from './types';
-import { getOrbStats } from './upgrades';
+import { getOrbStats, getReconDroneStats } from './upgrades';
 import {
   clampDesertCamera,
   DESERT_ARENA_HALF,
@@ -38,6 +38,11 @@ import {
   getDesertSpawnAnchors,
   hasDesertLineOfSight,
 } from './desertArena';
+import {
+  BossMortarZone,
+  getBossDefinitionByType,
+  isBossTypeAerial,
+} from './bosses';
 import {
   getArcticIceInSector,
   getDesertSandInSector,
@@ -198,7 +203,8 @@ function drawDesertColliderDebug(
   ctx.beginPath();
   for (let i = 0; i < enemies.activeCount; i++) {
     const e = enemies.items[i];
-    if (e.kind === EnemyKind.BOSS_JET || e.kind === EnemyKind.DRONE) continue;
+    if (e.kind === EnemyKind.DRONE) continue;
+    if (e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType)) continue;
     ctx.moveTo(e.x + e.radius, e.y);
     ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
   }
@@ -272,6 +278,7 @@ export interface RenderContext {
   mapEvent: ActiveMapEvent;
   zoneHazard: ZoneHazardState;
   joystick: JoystickState;
+  bossMortars?: BossMortarZone[];
   language?: LanguageCode;
   debugDesertColliders?: boolean;
 }
@@ -334,11 +341,27 @@ export function renderFrame(rc: RenderContext): void {
   const viewTop = viewCamY - halfViewH - 90;
   const viewBottom = viewCamY + halfViewH + 90;
 
-  // 2. Telegraphed Red Dashed Airstrike Lanes (ground layer)
+  // 2. Telegraphed Boss Lanes, Shockwave Rings & Mortar Impact Zones (ground layer)
   for (let i = 0; i < enemies.activeCount; i++) {
     const e = enemies.items[i];
-    if (e.kind === EnemyKind.BOSS_JET && e.bossState >= 1) {
+    if (e.kind !== EnemyKind.BOSS_JET || e.bossState < 1) continue;
+    if (e.bossType === 2) {
       drawAirstrikeLane(ctx, e);
+    } else if (e.bossTelegraphRadius > 0 && e.bossState === 1) {
+      drawBossShockwaveTelegraph(ctx, e);
+    } else if (e.bossState === 1 || e.bossState === 2) {
+      if (e.laneX1 !== e.laneX2 || e.laneY1 !== e.laneY2) {
+        drawBossChargeLane(ctx, e);
+      }
+    }
+  }
+
+  const bossMortars = rc.bossMortars;
+  if (bossMortars) {
+    for (let i = 0; i < bossMortars.length; i++) {
+      const bm = bossMortars[i];
+      if (!bm.active) continue;
+      drawBossMortarZone(ctx, bm);
     }
   }
 
@@ -456,8 +479,14 @@ export function renderFrame(rc: RenderContext): void {
 
   for (let i = 0; i < missiles.activeCount; i++) {
     const m = missiles.items[i];
-    if (m.kind !== MissileKind.MORTAR) continue;
-    drawMortarGroundMarker(ctx, m, theme);
+    if (m.kind === MissileKind.MORTAR || m.kind === MissileKind.SPRING_MORTAR) {
+      drawMortarGroundMarker(ctx, m, theme);
+    } else if (m.kind === MissileKind.TOY_MINE) {
+      if (m.x < viewLeft - 40 || m.x > viewRight + 40 || m.y < viewTop - 40 || m.y > viewBottom + 40) {
+        continue;
+      }
+      drawToyMine(ctx, m);
+    }
   }
 
   // 5. Smoke trails
@@ -475,10 +504,15 @@ export function renderFrame(rc: RenderContext): void {
   }
   ctx.globalAlpha = 1;
 
-  // 6. Ground Enemies (Trooper, Drone, Juggernaut) & Armored Supply Convoy
+  // 6. Ground Enemies (Trooper, Drone, Juggernaut, Ground Bosses) & Armored Supply Convoy
   for (let i = 0; i < enemies.activeCount; i++) {
     const e = enemies.items[i];
-    if (e.kind === EnemyKind.BOSS_JET) continue;
+    if (e.kind === EnemyKind.BOSS_JET) {
+      if (!isBossTypeAerial(e.bossType)) {
+        drawGroundBoss(ctx, e, theme);
+      }
+      continue;
+    }
     if (e.x < viewLeft || e.x > viewRight || e.y < viewTop || e.y > viewBottom) continue;
     drawEnemy(ctx, e, theme);
   }
@@ -516,16 +550,22 @@ export function renderFrame(rc: RenderContext): void {
   }
   drawPlayer(ctx, player);
 
-  // 8. Orbiting Isotope Orbs
+  // 8. Orbiting Isotope Orbs & Paperclip Recon Drones
   if (player.ranks.isotope_orbs > 0) {
     drawOrbitingIsotopes(ctx, player);
   }
+  if (player.ranks.recon_drone > 0) {
+    drawReconDrones(ctx, player);
+  }
 
-  // 9. Missiles, Gauss Slugs, Railgun Lances, Turret Rounds & Arcing Mortar Shells
+  // 9. Missiles, Gauss Slugs, Railgun Lances, Turret Rounds, New Arsenal & Arcing Mortar Shells
   for (let i = 0; i < missiles.activeCount; i++) {
     const m = missiles.items[i];
+    if (m.kind === MissileKind.TOY_MINE) continue;
     if (m.kind === MissileKind.MORTAR) {
       drawMortarShell(ctx, m, theme);
+    } else if (m.kind === MissileKind.SPRING_MORTAR) {
+      drawSpringMortarShell(ctx, m);
     } else {
       if (m.x < viewLeft || m.x > viewRight || m.y < viewTop || m.y > viewBottom) continue;
       if (m.kind === MissileKind.GAUSS_SLUG) {
@@ -536,6 +576,12 @@ export function renderFrame(rc: RenderContext): void {
         drawTurretBullet(ctx, m);
       } else if (m.kind === MissileKind.TURRET_ROCKET) {
         drawTurretRocket(ctx, m);
+      } else if (m.kind === MissileKind.RICOCHET_DISC) {
+        drawRicochetDisc(ctx, m);
+      } else if (m.kind === MissileKind.DRONE_DART) {
+        drawDroneDart(ctx, m);
+      } else if (m.kind === MissileKind.FLAK_PELLET) {
+        drawFlakPellet(ctx, m);
       } else {
         drawHomingMissile(ctx, m);
       }
@@ -558,10 +604,18 @@ export function renderFrame(rc: RenderContext): void {
     }
   }
 
-  // 10. Boss Interceptor Fighter Jet (flies above ground units!)
+  // 10. Aerial Boss (Air Marshal Paperclip) & In-Flight Boss Mortar Shells
+  if (bossMortars) {
+    for (let i = 0; i < bossMortars.length; i++) {
+      const bm = bossMortars[i];
+      if (!bm.active) continue;
+      drawBossMortarShell(ctx, bm);
+    }
+  }
+
   for (let i = 0; i < enemies.activeCount; i++) {
     const e = enemies.items[i];
-    if (e.kind === EnemyKind.BOSS_JET) {
+    if (e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType)) {
       drawFighterJetBoss(ctx, e, theme);
     }
   }
@@ -632,14 +686,15 @@ export function renderFrame(rc: RenderContext): void {
 
   ctx.restore();
 
-  // 13. Off-screen Edge Indicator Arrows (Boss Jet, Supply Crates, Boss Supply Drop)
+  // 13. Off-screen Edge Indicator Arrows (Bosses, Supply Crates, Boss Supply Drop)
   for (let i = 0; i < enemies.activeCount; i++) {
     const e = enemies.items[i];
     if (e.kind !== EnemyKind.BOSS_JET) continue;
     const sx = (e.x - viewCamX) * zoom + width * 0.5;
     const sy = (e.y - viewCamY) * zoom + height * 0.5;
     if (sx < 0 || sx > width || sy < 0 || sy > height) {
-      drawEdgeIndicator(ctx, width, height, sx, sy, '#EF4444', 1);
+      const bossDef = getBossDefinitionByType(e.bossType);
+      drawEdgeIndicator(ctx, width, height, sx, sy, bossDef.accentColor, 1);
     }
   }
 
@@ -2205,7 +2260,362 @@ function drawFighterJetBoss(ctx: CanvasRenderingContext2D, e: Enemy, theme: Them
   ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
   ctx.fillStyle = '#1E293B';
   ctx.fillRect(bx, by, bw, bh);
-  ctx.fillStyle = '#EF4444';
+  ctx.fillStyle = '#38BDF8';
+  ctx.fillRect(bx, by, bw * pct, bh);
+}
+
+function drawBossShockwaveTelegraph(ctx: CanvasRenderingContext2D, e: Enemy): void {
+  const maxR = e.bossTelegraphRadius;
+  const progress =
+    e.bossMaxTimer > 0 ? Math.max(0, Math.min(1, 1 - e.bossTimer / e.bossMaxTimer)) : 0.5;
+  const accent = e.bossType === 4 ? '#E11D48' : '#F59E0B';
+
+  ctx.save();
+  ctx.fillStyle =
+    e.bossType === 4
+      ? `rgba(225, 29, 72, ${0.1 + progress * 0.16})`
+      : `rgba(245, 158, 11, ${0.1 + progress * 0.16})`;
+  ctx.beginPath();
+  ctx.arc(e.x, e.y, maxR * progress, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 3.5;
+  ctx.setLineDash([12, 8]);
+  ctx.beginPath();
+  ctx.arc(e.x, e.y, maxR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(e.x, e.y, maxR * progress, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBossChargeLane(ctx: CanvasRenderingContext2D, e: Enemy): void {
+  const dx = e.laneX2 - e.laneX1;
+  const dy = e.laneY2 - e.laneY1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return;
+  const nx = dx / len;
+  const ny = dy / len;
+  const width = e.radius * 1.9;
+  const accent = e.bossType === 4 ? '#E11D48' : '#EA580C';
+
+  ctx.save();
+  ctx.strokeStyle = e.bossType === 4 ? 'rgba(225, 29, 72, 0.24)' : 'rgba(234, 88, 12, 0.26)';
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(e.laneX1, e.laneY1);
+  ctx.lineTo(e.laneX2, e.laneY2);
+  ctx.stroke();
+
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 3;
+  ctx.setLineDash([16, 12]);
+  ctx.beginPath();
+  ctx.moveTo(e.laneX1, e.laneY1);
+  ctx.lineTo(e.laneX2, e.laneY2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Chevron direction markers along charge corridor
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 2.8;
+  const step = 76;
+  const perpX = -ny;
+  const perpY = nx;
+  for (let d = step; d < len - 24; d += step) {
+    const cx = e.laneX1 + nx * d;
+    const cy = e.laneY1 + ny * d;
+    ctx.beginPath();
+    ctx.moveTo(cx - nx * 12 + perpX * 14, cy - ny * 12 + perpY * 14);
+    ctx.lineTo(cx + nx * 10, cy + ny * 10);
+    ctx.lineTo(cx - nx * 12 - perpX * 14, cy - ny * 12 - perpY * 14);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBossMortarZone(ctx: CanvasRenderingContext2D, bm: BossMortarZone): void {
+  const progress = bm.maxTimer > 0 ? Math.max(0, Math.min(1, 1 - bm.timer / bm.maxTimer)) : 1;
+  ctx.save();
+  ctx.fillStyle = `rgba(16, 185, 129, ${0.09 + progress * 0.16})`;
+  ctx.beginPath();
+  ctx.arc(bm.x, bm.y, bm.radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = progress > 0.72 ? '#EF4444' : '#10B981';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.arc(bm.x, bm.y, bm.radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = progress > 0.72 ? '#FCA5A5' : '#6EE7B7';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(bm.x, bm.y, bm.radius * progress, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBossMortarShell(ctx: CanvasRenderingContext2D, bm: BossMortarZone): void {
+  const progress = bm.maxTimer > 0 ? Math.max(0, Math.min(1, 1 - bm.timer / bm.maxTimer)) : 1;
+  const gx = bm.startX + (bm.x - bm.startX) * progress;
+  const gy = bm.startY + (bm.y - bm.startY) * progress;
+  const lift = Math.sin(progress * Math.PI) * 95;
+
+  ctx.save();
+  // Ground shadow
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(gx, gy, 10, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Arcing mortar canister
+  ctx.fillStyle = '#10B981';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(gx, gy - lift, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#FEF08A';
+  ctx.beginPath();
+  ctx.arc(gx - 2, gy - lift - 2, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawGroundBoss(ctx: CanvasRenderingContext2D, e: Enemy, _theme: ThemeConfig): void {
+  const def = getBossDefinitionByType(e.bossType);
+  const isFlashing = e.hitFlash > 0;
+  const r = e.radius;
+  const isOverheat = e.bossType === 0 && e.bossState === 3;
+  const isStunned = (e.bossType === 1 || e.bossType === 4) && e.bossState === 3 && e.stunTimer > 0;
+
+  // Ground drop shadow
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(e.x, e.y + r * 0.45, r * 1.08, r * 0.62, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Vulnerable aura when overheated or cliff-stunned
+  if (isOverheat || isStunned) {
+    ctx.strokeStyle = isOverheat ? '#FACC15' : '#38BDF8';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, r + 9, e.wobblePhase * 1.5, e.wobblePhase * 1.5 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Phase 2/3 power aura ring on Commander
+  if (e.bossType === 4 && e.bossPhase >= 2) {
+    ctx.strokeStyle = e.bossPhase >= 3 ? 'rgba(250, 204, 21, 0.72)' : 'rgba(225, 29, 72, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, r + 5 + Math.sin(e.wobblePhase * 3) * 2.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  ctx.rotate(e.facingAngle);
+
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 3.4;
+
+  if (e.bossType === 0) {
+    // Col. Wind-Up Titan: riveted olive/brass walker with spinning wind-up key
+    const walkBob = Math.sin(e.wobblePhase * 4) * 3;
+    // Heavy shoulders
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : isOverheat ? '#F97316' : '#65A30D';
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.62, -r * 0.88, r * 1.24, r * 1.76, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Twin cannon gauntlets
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#3F6212';
+    ctx.beginPath();
+    ctx.roundRect(r * 0.1, -r * 1.02 + walkBob, r * 0.92, r * 0.42, 6);
+    ctx.roundRect(r * 0.1, r * 0.6 - walkBob, r * 0.92, r * 0.42, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Brass armored dome head & visor
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#B45309';
+    ctx.beginPath();
+    ctx.arc(2, 0, r * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isOverheat ? '#FEF08A' : '#38BDF8';
+    ctx.beginPath();
+    ctx.roundRect(r * 0.16, -r * 0.28, r * 0.24, r * 0.56, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Spinning golden wind-up key on back
+    const keySpan = Math.max(4, Math.abs(Math.cos(e.wobblePhase * 3.5)) * 16);
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.roundRect(-r * 1.15, -4, r * 0.56, 8, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(-r * 1.15, -keySpan * 0.55, 7, Math.max(3, keySpan * 0.5), 0, 0, Math.PI * 2);
+    ctx.ellipse(-r * 1.15, keySpan * 0.55, 7, Math.max(3, keySpan * 0.5), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (e.bossType === 1) {
+    // Baron Brickwall: heavy brick-armored rammer with steel plow shield
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#C2410C';
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.78, -r * 0.8, r * 1.56, r * 1.6, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle mortar brick lines
+    if (!isFlashing) {
+      ctx.strokeStyle = 'rgba(255, 237, 213, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.74, -r * 0.26);
+      ctx.lineTo(r * 0.48, -r * 0.26);
+      ctx.moveTo(-r * 0.74, r * 0.26);
+      ctx.lineTo(r * 0.48, r * 0.26);
+      ctx.stroke();
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 3.4;
+    }
+
+    // Front steel battering plow
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#94A3B8';
+    ctx.beginPath();
+    ctx.moveTo(r * 0.56, -r * 0.96);
+    ctx.lineTo(r * 1.05, -r * 0.55);
+    ctx.lineTo(r * 1.05, r * 0.55);
+    ctx.lineTo(r * 0.56, r * 0.96);
+    ctx.lineTo(r * 0.42, r * 0.72);
+    ctx.lineTo(r * 0.42, -r * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Helmet turret
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#475569';
+    ctx.beginPath();
+    ctx.arc(-4, 0, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isStunned ? '#38BDF8' : '#EF4444';
+    ctx.beginPath();
+    ctx.arc(4, -6, 3.2, 0, Math.PI * 2);
+    ctx.arc(4, 6, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (e.bossType === 3) {
+    // Quartermaster Mortar-Crate: chunky reinforced supply crate with brass mortar tube
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#065F46';
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.85, -r * 0.78, r * 1.7, r * 1.56, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wooden/metal corner straps
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#10B981';
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.72, -r * 0.64, r * 1.44, r * 0.24, 3);
+    ctx.roundRect(-r * 0.72, r * 0.4, r * 1.44, r * 0.24, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Mounted mortar barrel ring
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#1E293B';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#D97706';
+    ctx.beginPath();
+    ctx.roundRect(-4, -r * 0.22, r * 0.92, r * 0.44, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.arc(r * 0.82, 0, r * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Overclocked Toybox Commander: crowned crimson/gold command mech
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#9F1239';
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.7, -r * 0.9, r * 1.4, r * 1.8, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Twin overclocked shoulder pods
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#FACC15';
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.18, -r * 1.06, r * 0.76, r * 0.38, 6);
+    ctx.roundRect(-r * 0.18, r * 0.68, r * 0.76, r * 0.38, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Command turret core
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#1E293B';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing overclock core visor
+    ctx.fillStyle = e.bossPhase >= 3 ? '#FACC15' : '#FB7185';
+    ctx.beginPath();
+    ctx.arc(r * 0.14, 0, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Crown spikes on crest
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.55, -10);
+    ctx.lineTo(-r * 0.85, -14);
+    ctx.lineTo(-r * 0.55, -2);
+    ctx.lineTo(-r * 0.92, 0);
+    ctx.lineTo(-r * 0.55, 2);
+    ctx.lineTo(-r * 0.85, 14);
+    ctx.lineTo(-r * 0.55, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // Prominent Boss HP Bar above the unit
+  const bw = 78;
+  const bh = 7;
+  const bx = e.x - bw * 0.5;
+  const by = e.y - r - 18;
+  const pct = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
+
+  ctx.fillStyle = OUTLINE_COLOR;
+  ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, bh + 3);
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = isOverheat ? '#FACC15' : isStunned ? '#38BDF8' : def.accentColor;
   ctx.fillRect(bx, by, bw * pct, bh);
 }
 
@@ -5228,3 +5638,187 @@ function traceRoundRect(
   ctx.quadraticCurveTo(x, y, x + rad, y);
   ctx.closePath();
 }
+
+function drawReconDrones(ctx: CanvasRenderingContext2D, p: PlayerState): void {
+  const evolved = p.evolutions.sky_squadron;
+  const stats = getReconDroneStats(p.ranks.recon_drone, evolved);
+  const orbitR = evolved ? 56 : 48;
+  for (let i = 0; i < stats.droneCount; i++) {
+    const a = p.orbitAngle * 1.15 + (i * Math.PI * 2) / stats.droneCount;
+    const dx = p.x + Math.cos(a) * orbitR;
+    const dy = p.y + Math.sin(a) * orbitR;
+    const facing = a + Math.PI * 0.5;
+
+    ctx.save();
+    // Soft elevated ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(dx, dy + 16, 10, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(dx, dy);
+    ctx.rotate(facing);
+
+    // Paperclip delta-wing body
+    ctx.fillStyle = evolved ? '#FACC15' : '#60A5FA';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(-9, -10);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-9, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner fold highlight
+    ctx.fillStyle = evolved ? '#FEF08A' : '#E0F2FE';
+    ctx.beginPath();
+    ctx.moveTo(8, 0);
+    ctx.lineTo(-5, -4);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-5, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawSpringMortarShell(ctx: CanvasRenderingContext2D, m: Missile): void {
+  const scale = 1 + Math.sin(m.arcProgress * Math.PI) * 0.35;
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.scale(scale, scale);
+
+  // Coiled brass spring under shell
+  ctx.strokeStyle = m.isEvolved ? '#FEF08A' : '#D97706';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-4, 7);
+  ctx.lineTo(4, 5);
+  ctx.lineTo(-4, 2.5);
+  ctx.lineTo(4, 0);
+  ctx.stroke();
+
+  // Toy mortar bulb
+  ctx.fillStyle = m.isEvolved ? '#FACC15' : '#FB923C';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, -2, m.radius * 0.85, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#FEF9C3';
+  ctx.beginPath();
+  ctx.arc(-2.5, -4.5, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawToyMine(ctx: CanvasRenderingContext2D, m: Missile): void {
+  const armed = m.trailTimer <= 0;
+  const blink = armed && Math.sin(m.life * 14) > 0;
+  ctx.save();
+  ctx.translate(m.x, m.y);
+
+  // Subtle trigger perimeter hint
+  ctx.strokeStyle = m.isEvolved ? 'rgba(249, 115, 22, 0.25)' : 'rgba(251, 146, 60, 0.2)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(28, m.radius * 0.68), 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Chunky octagonal plastic mine body
+  ctx.fillStyle = m.isEvolved ? '#991B1B' : '#334155';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, m.isEvolved ? 11.5 : 9.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hazard collar ring
+  ctx.strokeStyle = m.isEvolved ? '#FACC15' : '#FB923C';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, m.isEvolved ? 7.2 : 6, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Blinking LED center
+  ctx.fillStyle = armed ? (blink ? '#FEF08A' : '#EF4444') : '#64748B';
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRicochetDisc(ctx: CanvasRenderingContext2D, m: Missile): void {
+  const spin = m.life * 18;
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(spin);
+
+  ctx.fillStyle = m.isEvolved ? '#FACC15' : '#38BDF8';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, m.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cross notches / chakram fins
+  ctx.strokeStyle = m.isEvolved ? '#F97316' : '#E0F2FE';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-m.radius + 2, 0);
+  ctx.lineTo(m.radius - 2, 0);
+  ctx.moveTo(0, -m.radius + 2);
+  ctx.lineTo(0, m.radius - 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#0F172A';
+  ctx.beginPath();
+  ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDroneDart(ctx: CanvasRenderingContext2D, m: Missile): void {
+  const angle = Math.atan2(m.vy, m.vx);
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(angle);
+
+  ctx.fillStyle = m.isEvolved ? '#FACC15' : '#7DD3FC';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(9, 0);
+  ctx.lineTo(-6, -4);
+  ctx.lineTo(-3, 0);
+  ctx.lineTo(-6, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawFlakPellet(ctx: CanvasRenderingContext2D, m: Missile): void {
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.fillStyle = m.isEvolved ? '#F43F5E' : '#FBBF24';
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, m.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#FEF9C3';
+  ctx.beginPath();
+  ctx.arc(-1.6, -1.6, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+

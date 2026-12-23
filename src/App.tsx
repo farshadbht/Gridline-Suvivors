@@ -49,6 +49,8 @@ import { DEFAULT_GAME_MODE, GAME_MODES, GAME_MODE_LIST, GameModeId } from './con
 import { THEME_LIST, THEMES, ThemeId } from './config/themes';
 import {
   EVOLUTION_BY_WEAPON,
+  MAX_ACTIVE_PASSIVES,
+  MAX_ACTIVE_WEAPONS,
   MAX_UPGRADE_RANK,
   UPGRADE_POOL,
   WeaponUpgradeId,
@@ -81,6 +83,14 @@ import {
   SoldierThemeId,
   unlockUnlimitedPlay,
 } from './game/shop';
+import {
+  clearBossDefeatRecords,
+  createEmptyBossDefeatRecords,
+  loadBossDefeatRecords,
+  recordBossDefeat,
+  type BossDefeatRecords,
+  type BossId,
+} from './game/bosses';
 import { SurvivalEngine } from './game/engine';
 import {
   ArmoryUpgradeId,
@@ -173,12 +183,24 @@ const INITIAL_HUD: HudSnapshot = {
     emp_pulse: 0,
     gauss_slug: 0,
     sentry_turret: 0,
+    spring_mortar: 0,
+    toy_minefield: 0,
+    static_coil: 0,
+    ricochet_disc: 0,
+    recon_drone: 0,
+    confetti_flak: 0,
     combat_boots: 0,
     radar_magnet: 0,
     reactive_plating: 0,
     capacitor_coil: 0,
     gyro_stabilizer: 0,
     targeting_optics: 0,
+    ammo_crate: 0,
+    blast_fuse: 0,
+    overclock_chip: 0,
+    rubber_bumper: 0,
+    wing_battery: 0,
+    brass_powder: 0,
   },
   evolutions: {
     swarm_barrage: false,
@@ -187,6 +209,12 @@ const INITIAL_HUD: HudSnapshot = {
     ion_storm: false,
     railgun_lance: false,
     autonomous_bastion: false,
+    cluster_jackbox: false,
+    seismic_carpet: false,
+    tesla_overdrive: false,
+    hyper_spinner: false,
+    sky_squadron: false,
+    party_broadside: false,
   },
   upgradeChoices: [],
   rerollsRemaining: 2,
@@ -194,6 +222,7 @@ const INITIAL_HUD: HudSnapshot = {
   threatModifiers: createDefaultThreatModifiers(),
   lastRunMedals: null,
   activeEvent: null,
+  activeBoss: null,
   ultimateName: null,
   ultimateChargePct: 0,
   overclockSec: 0,
@@ -347,6 +376,7 @@ export default function App() {
     loadCharacterThreatClears()
   );
   const [records, setRecords] = useState<BattleRecord[]>(() => loadBattleRecords());
+  const [bossRecords, setBossRecords] = useState<BossDefeatRecords>(() => loadBossDefeatRecords());
   const [endlessBestSec, setEndlessBestSec] = useState<number>(() => loadEndlessBestSec());
   const [extrasOpen, setExtrasOpen] = useState(false);
   const [extrasTab, setExtrasTab] = useState<ExtrasTabId>('armory');
@@ -363,7 +393,9 @@ export default function App() {
   const [confirmedPurchase, setConfirmedPurchase] = useState<PendingPurchaseAction | null>(null);
   const [titleStage, setTitleStage] = useState<TitleStage>('title');
   const [settings, setSettings] = useState<GameSettings>(() => loadGameSettings());
-  const [unlocks, setUnlocks] = useState<UnlocksState>(() => loadUnlocksState());
+  const [unlocks, setUnlocks] = useState<UnlocksState>(() =>
+    loadUnlocksState(meta.totalMedalsEarned)
+  );
   const unlocksRef = useRef<UnlocksState>(unlocks);
   const [bannerQueue, setBannerQueue] = useState<MilestoneConfig[]>([]);
   const [activeBanner, setActiveBanner] = useState<MilestoneConfig | null>(null);
@@ -456,6 +488,21 @@ export default function App() {
           saveMetaProgression(next);
           return next;
         });
+        if (payload.reward.totalEarned > 0) {
+          const { nextState, newlyUnlocked, changed } = applyMilestoneProgressDelta(
+            unlocksRef.current,
+            { medalsBankedDelta: payload.reward.totalEarned },
+            true
+          );
+          if (changed) {
+            unlocksRef.current = nextState;
+            setUnlocks(nextState);
+          }
+          if (newlyUnlocked.length > 0) {
+            soundEngine.playAchievementUnlock();
+            setBannerQueue((q) => [...q, ...newlyUnlocked]);
+          }
+        }
         const updatedRecords = recordBattleRun({
           modeId: payload.modeId,
           characterId: payload.characterId,
@@ -494,6 +541,9 @@ export default function App() {
           soundEngine.playAchievementUnlock();
           setBannerQueue((q) => [...q, ...newlyUnlocked]);
         }
+      },
+      (bossId: BossId) => {
+        setBossRecords(recordBossDefeat(bossId));
       }
     );
     const initialSettings = loadGameSettings();
@@ -938,6 +988,7 @@ export default function App() {
     const freshMeta = resetMetaProgression();
     const freshThreats = resetCharacterThreatClears();
     clearBattleRecords();
+    clearBossDefeatRecords();
     const freshUnlocks = resetUnlocksState();
     resetLastLoadout();
     const defaultThreats = createDefaultThreatModifiers();
@@ -945,6 +996,7 @@ export default function App() {
     setMeta(freshMeta);
     setCharacterThreats(freshThreats);
     setRecords([]);
+    setBossRecords(createEmptyBossDefeatRecords());
     setEndlessBestSec(0);
     unlocksRef.current = freshUnlocks;
     setUnlocks(freshUnlocks);
@@ -1592,6 +1644,13 @@ export default function App() {
                   );
                 })}
 
+                <span
+                  className="font-mono text-[9px] font-bold px-1 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-slate-300 tabular-nums"
+                  title={`${activeWeapons.length}/${MAX_ACTIVE_WEAPONS} · ${activePassives.length}/${MAX_ACTIVE_PASSIVES}`}
+                >
+                  {activeWeapons.length}/{MAX_ACTIVE_WEAPONS} · {activePassives.length}/{MAX_ACTIVE_PASSIVES}
+                </span>
+
                 <button
                   type="button"
                   onClick={() => setBuildDrawerOpen((prev) => !prev)}
@@ -1614,7 +1673,7 @@ export default function App() {
                       className="text-[10px] font-bold uppercase tracking-wider text-slate-300"
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
-                      {tr.hud.buildDrawerTitle} ({activeWeapons.length}/{activePassives.length})
+                      {tr.hud.buildDrawerTitle} ({activeWeapons.length}/{MAX_ACTIVE_WEAPONS} · {activePassives.length}/{MAX_ACTIVE_PASSIVES})
                     </span>
                     <span
                       className="font-mono text-[9px] font-bold truncate"
@@ -1711,6 +1770,100 @@ export default function App() {
                   >
                     {localizedActiveEvent.detail}
                   </span>
+                </div>
+              </div>
+            )}
+
+            {hud.activeBoss && hud.gameState === 'PLAYING' && (
+              <div className="flex justify-center pe-6 sm:pe-8">
+                <div
+                  className="w-full max-w-[340px] rounded-lg bg-slate-950/85 border px-2.5 py-1 shadow-md"
+                  style={{ borderColor: hud.activeBoss.accentColor }}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] leading-tight mb-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-sm shrink-0"
+                        style={{ backgroundColor: hud.activeBoss.accentColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-bold text-slate-50 truncate">
+                        {lang === 'fa' ? hud.activeBoss.nameFa : hud.activeBoss.name}
+                      </span>
+                      {hud.activeBoss.extraActiveCount > 0 && (
+                        <span
+                          dir="ltr"
+                          className="font-mono font-bold text-amber-300 shrink-0"
+                        >
+                          +{hud.activeBoss.extraActiveCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hud.activeBoss.statusTag !== 'none' && (
+                        <span
+                          className={`text-[9px] font-bold uppercase px-1 rounded ${
+                            hud.activeBoss.statusTag === 'overheat'
+                              ? 'bg-amber-500/25 text-amber-300'
+                              : hud.activeBoss.statusTag === 'stunned'
+                                ? 'bg-sky-500/25 text-sky-300'
+                                : hud.activeBoss.statusTag === 'charging'
+                                  ? 'bg-orange-500/25 text-orange-300'
+                                  : 'bg-emerald-500/25 text-emerald-300'
+                          }`}
+                        >
+                          {hud.activeBoss.statusTag === 'overheat'
+                            ? lang === 'fa'
+                              ? 'داغ‌کرده'
+                              : 'OVERHEAT'
+                            : hud.activeBoss.statusTag === 'stunned'
+                              ? lang === 'fa'
+                                ? 'گیج‌شده'
+                                : 'STUNNED'
+                              : hud.activeBoss.statusTag === 'charging'
+                                ? lang === 'fa'
+                                  ? 'یورش'
+                                  : 'CHARGE'
+                                : lang === 'fa'
+                                  ? 'خمپاره'
+                                  : 'MORTAR'}
+                        </span>
+                      )}
+                      <div className="flex items-center gap-0.5" aria-label="Phase">
+                        {Array.from({ length: hud.activeBoss.maxPhases }).map((_, pIdx) => (
+                          <span
+                            key={pIdx}
+                            className="w-2 h-1.5 rounded-xs border border-slate-900"
+                            style={{
+                              backgroundColor:
+                                pIdx < hud.activeBoss!.phase
+                                  ? hud.activeBoss!.accentColor
+                                  : '#334155',
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="h-2 w-full rounded-sm bg-slate-800 overflow-hidden border border-slate-900">
+                    <div
+                      className="h-full transition-[width] duration-100"
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(100, (hud.activeBoss.hp / Math.max(1, hud.activeBoss.maxHp)) * 100)
+                        )}%`,
+                        backgroundColor:
+                          hud.activeBoss.statusTag === 'overheat'
+                            ? '#FACC15'
+                            : hud.activeBoss.statusTag === 'stunned'
+                              ? '#38BDF8'
+                              : hud.activeBoss.accentColor,
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -2488,6 +2641,7 @@ export default function App() {
           unlocks={unlocks}
           records={records}
           endlessBestSec={endlessBestSec}
+          bossRecords={bossRecords}
           language={lang}
           compactDescriptions={settings.compactDescriptions}
           onBuyArmoryUpgrade={handleBuyArmoryUpgrade}
@@ -2586,6 +2740,9 @@ export default function App() {
                 >
                   {isFallbackLevelUp ? tr.levelUp.fallbackTitle : tr.levelUp.title} ·{' '}
                   {tr.common.lv} {formatNumber(hud.level, lang)}
+                  <span className="ms-2 inline-block align-middle font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600/80 text-slate-200 tabular-nums">
+                    {activeWeapons.length}/{MAX_ACTIVE_WEAPONS} · {activePassives.length}/{MAX_ACTIVE_PASSIVES}
+                  </span>
                 </h2>
                 {isFallbackLevelUp ? (
                   <p className="text-[11px] font-medium text-slate-300">
