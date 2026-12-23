@@ -356,6 +356,7 @@ export interface PlayerState {
   vy: number;
   radius: number;
   aimAngle: number;
+  moveAngle: number;
   hp: number;
   maxHp: number;
   xp: number;
@@ -449,6 +450,8 @@ export interface RunMedalReward {
   combatMedals: number;
   survivalMedals: number;
   victoryBonus: number;
+  baseAcquiredMedals?: number;
+  modeCompletionBonus?: number;
   medalGainMultiplier: number;
   modeMultiplier: number;
   threatBonusPct: number;

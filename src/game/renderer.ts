@@ -27,6 +27,18 @@ import {
 } from './types';
 import { getOrbStats } from './upgrades';
 import {
+  clampDesertCamera,
+  DESERT_ARENA_HALF,
+  DESERT_ARENA_SIZE,
+  DESERT_MAP_FALLBACK_SRC,
+  DESERT_MAP_SRC,
+  DESERT_OUTSIDE_COLOR,
+  ensureDesertLayoutMaskLoaded,
+  getDesertMaskOverlayCanvas,
+  getDesertSpawnAnchors,
+  hasDesertLineOfSight,
+} from './desertArena';
+import {
   getArcticIceInSector,
   getDesertSandInSector,
   getUrbanBlockInSector,
@@ -98,6 +110,143 @@ const SHADOW_COLOR = 'rgba(9, 13, 22, 0.28)';
 const GRID_TILE = 64;
 const SECTOR_SIZE = 256;
 
+let desertMapImg: HTMLImageElement | null = null;
+let desertMapLoaded = false;
+let desertMapLoadStarted = false;
+
+let desertVignetteGrad: CanvasGradient | null = null;
+let desertVignetteW = 0;
+let desertVignetteH = 0;
+
+let desertMapTriedFallback = false;
+const RENDER_CAM_CLAMP_SCRATCH = { x: 0, y: 0 };
+
+function ensureDesertMapLoaded(): HTMLImageElement | null {
+  if (!desertMapLoadStarted && typeof Image !== 'undefined') {
+    desertMapLoadStarted = true;
+    ensureDesertLayoutMaskLoaded();
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      desertMapLoaded = true;
+    };
+    img.onerror = () => {
+      if (!desertMapTriedFallback) {
+        desertMapTriedFallback = true;
+        img.src = DESERT_MAP_FALLBACK_SRC;
+      } else {
+        desertMapLoaded = false;
+      }
+    };
+    img.src = DESERT_MAP_SRC;
+    desertMapImg = img;
+  }
+  return desertMapLoaded && desertMapImg ? desertMapImg : null;
+}
+
+function drawDesertVignette(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): void {
+  if (!desertVignetteGrad || desertVignetteW !== width || desertVignetteH !== height) {
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const outerR = Math.hypot(cx, cy);
+    const grad = ctx.createRadialGradient(cx, cy, outerR * 0.42, cx, cy, outerR * 1.05);
+    grad.addColorStop(0, 'rgba(15, 10, 6, 0)');
+    grad.addColorStop(1, 'rgba(15, 10, 6, 0.28)');
+    desertVignetteGrad = grad;
+    desertVignetteW = width;
+    desertVignetteH = height;
+  }
+  ctx.fillStyle = desertVignetteGrad;
+  ctx.fillRect(0, 0, width, height);
+}
+
+function drawDesertColliderDebug(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  enemies: ObjectPool<Enemy>
+): void {
+  ctx.save();
+
+  // Pre-baked walkable/blocked/spawn-anchor mask overlay (low alpha, single drawImage)
+  const overlay = getDesertMaskOverlayCanvas();
+  if (overlay) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      overlay,
+      -DESERT_ARENA_HALF,
+      -DESERT_ARENA_HALF,
+      DESERT_ARENA_SIZE,
+      DESERT_ARENA_SIZE
+    );
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  // Outer single-image arena bounds (0..1 -> world coordinates)
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([18, 10]);
+  ctx.strokeRect(-DESERT_ARENA_HALF, -DESERT_ARENA_HALF, DESERT_ARENA_SIZE, DESERT_ARENA_SIZE);
+  ctx.setLineDash([]);
+
+  // Ground enemy collision circles (verify symmetric obstacle containment)
+  ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i < enemies.activeCount; i++) {
+    const e = enemies.items[i];
+    if (e.kind === EnemyKind.BOSS_JET || e.kind === EnemyKind.DRONE) continue;
+    ctx.moveTo(e.x + e.radius, e.y);
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  // Verified spawn anchor rings (maroon markers from layout mask)
+  const anchors = getDesertSpawnAnchors();
+  if (anchors.length > 0) {
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      ctx.moveTo(a.x + 28, a.y);
+      ctx.arc(a.x, a.y, 28, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
+  // Faint Line-of-Sight target rays from player to up to 16 nearby enemies
+  const rayLimit = Math.min(enemies.activeCount, 16);
+  const maxRayDistSq = 620 * 620;
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < rayLimit; i++) {
+    const e = enemies.items[i];
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    if (dx * dx + dy * dy > maxRayDistSq) continue;
+    const clear = hasDesertLineOfSight(player.x, player.y, e.x, e.y);
+    ctx.strokeStyle = clear
+      ? 'rgba(74, 222, 128, 0.5)'
+      : 'rgba(248, 113, 113, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(e.x, e.y);
+    ctx.stroke();
+  }
+
+  // Player collision circle
+  ctx.strokeStyle = '#84CC16';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 export interface RenderContext {
   ctx: CanvasRenderingContext2D;
   width: number;
@@ -124,6 +273,7 @@ export interface RenderContext {
   zoneHazard: ZoneHazardState;
   joystick: JoystickState;
   language?: LanguageCode;
+  debugDesertColliders?: boolean;
 }
 
 export function renderFrame(rc: RenderContext): void {
@@ -157,8 +307,13 @@ export function renderFrame(rc: RenderContext): void {
   const canvasTr = getTranslations(lang).canvas;
 
   const zoom = Math.max(0.4, Math.min(1.5, cameraZoom || 0.65));
-  const viewCamX = camX - shakeX;
-  const viewCamY = camY - shakeY;
+  let viewCamX = camX - shakeX;
+  let viewCamY = camY - shakeY;
+  if (theme.id === 'desert') {
+    clampDesertCamera(viewCamX, viewCamY, width, height, zoom, RENDER_CAM_CLAMP_SCRATCH);
+    viewCamX = RENDER_CAM_CLAMP_SCRATCH.x;
+    viewCamY = RENDER_CAM_CLAMP_SCRATCH.y;
+  }
   const worldW = width / zoom;
   const worldH = height / zoom;
 
@@ -174,10 +329,10 @@ export function renderFrame(rc: RenderContext): void {
 
   const halfViewW = worldW * 0.5;
   const halfViewH = worldH * 0.5;
-  const viewLeft = camX - halfViewW - 90;
-  const viewRight = camX + halfViewW + 90;
-  const viewTop = camY - halfViewH - 90;
-  const viewBottom = camY + halfViewH + 90;
+  const viewLeft = viewCamX - halfViewW - 90;
+  const viewRight = viewCamX + halfViewW + 90;
+  const viewTop = viewCamY - halfViewH - 90;
+  const viewBottom = viewCamY + halfViewH + 90;
 
   // 2. Telegraphed Red Dashed Airstrike Lanes (ground layer)
   for (let i = 0; i < enemies.activeCount; i++) {
@@ -471,6 +626,10 @@ export function renderFrame(rc: RenderContext): void {
     ctx.globalAlpha = 1;
   }
 
+  if (theme.id === 'desert' && rc.debugDesertColliders) {
+    drawDesertColliderDebug(ctx, player, enemies);
+  }
+
   ctx.restore();
 
   // 13. Off-screen Edge Indicator Arrows (Boss Jet, Supply Crates, Boss Supply Drop)
@@ -526,6 +685,11 @@ export function renderFrame(rc: RenderContext): void {
     }
   }
 
+  // 13b. Subtle tabletop depth vignette on Desert illustrated arena backdrop
+  if (theme.id === 'desert') {
+    drawDesertVignette(ctx, width, height);
+  }
+
   // 13c. Screen-space Zone Telegraph & Active Gust/Roll Indicator
   if (
     zoneHazard.phase !== 'idle' &&
@@ -563,6 +727,111 @@ function drawTacticalGrid(
 
   ctx.fillStyle = g.base;
   ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+  // Single non-tiled Desert arena image with viewport source-region culling
+  const desertImg = theme.id === 'desert' ? ensureDesertMapLoaded() : null;
+  if (desertImg) {
+    // Seamless sandstone fill outside the square canyon bounds
+    ctx.fillStyle = DESERT_OUTSIDE_COLOR;
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    const arenaLeft = -DESERT_ARENA_HALF;
+    const arenaTop = -DESERT_ARENA_HALF;
+    const arenaRight = DESERT_ARENA_HALF;
+    const arenaBottom = DESERT_ARENA_HALF;
+
+    const visLeft = Math.max(arenaLeft, left);
+    const visTop = Math.max(arenaTop, top);
+    const visRight = Math.min(arenaRight, right);
+    const visBottom = Math.min(arenaBottom, bottom);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const natW = desertImg.naturalWidth || 1024;
+      const natH = desertImg.naturalHeight || 1024;
+      const sx = ((visLeft - arenaLeft) / DESERT_ARENA_SIZE) * natW;
+      const sy = ((visTop - arenaTop) / DESERT_ARENA_SIZE) * natH;
+      const sw = ((visRight - visLeft) / DESERT_ARENA_SIZE) * natW;
+      const sh = ((visBottom - visTop) / DESERT_ARENA_SIZE) * natH;
+      ctx.drawImage(desertImg, sx, sy, sw, sh, visLeft, visTop, visRight - visLeft, visBottom - visTop);
+    }
+
+    // Subtle contrast glaze so heroes, zombie enemies, projectiles, and gems stay crisp
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    // Subtle faint tactical grid overlay clipped to arena bounds
+    if (visRight > visLeft && visBottom > visTop) {
+      const startTileX = Math.floor(visLeft / GRID_TILE);
+      const endTileX = Math.ceil(visRight / GRID_TILE);
+      const startTileY = Math.floor(visTop / GRID_TILE);
+      const endTileY = Math.ceil(visBottom / GRID_TILE);
+      ctx.strokeStyle = 'rgba(120, 82, 34, 0.10)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let tx = startTileX; tx <= endTileX; tx++) {
+        const wx = tx * GRID_TILE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let ty = startTileY; ty <= endTileY; ty++) {
+        const wy = ty * GRID_TILE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+
+      const startSecX = Math.floor(visLeft / SECTOR_SIZE);
+      const endSecX = Math.ceil(visRight / SECTOR_SIZE);
+      const startSecY = Math.floor(visTop / SECTOR_SIZE);
+      const endSecY = Math.ceil(visBottom / SECTOR_SIZE);
+      ctx.strokeStyle = 'rgba(120, 82, 34, 0.16)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        const wx = sxIdx * SECTOR_SIZE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+        const wy = syIdx * SECTOR_SIZE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+
+      // Keep Desert slow-sand hazard ellipses clearly legible on top of the painted dunes
+      for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+        for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+          if (!getDesertSandInSector(sxIdx, syIdx, RENDER_PATCH_SCRATCH)) continue;
+          const { cx, cy, rx, ry, rot } = RENDER_PATCH_SCRATCH;
+          if (
+            cx + rx < arenaLeft ||
+            cx - rx > arenaRight ||
+            cy + ry < arenaTop ||
+            cy - ry > arenaBottom
+          ) {
+            continue;
+          }
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(rot);
+          ctx.fillStyle = 'rgba(160, 108, 44, 0.24)';
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.28)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+    return;
+  }
 
   const startTileX = Math.floor(left / GRID_TILE);
   const endTileX = Math.ceil(right / GRID_TILE);
@@ -926,142 +1195,317 @@ function drawXpGem(ctx: CanvasRenderingContext2D, g: XpGem, theme: ThemeConfig):
   ctx.fill();
 }
 
-function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, theme: ThemeConfig): void {
+function drawEnemyWindupKey(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  phase: number,
+  bodyColor: string,
+  glowColor: string,
+  isFlashing: boolean
+): void {
+  const spinScale = 0.62 + 0.38 * Math.abs(Math.sin(phase * 1.6));
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  if (!isFlashing) {
+    ctx.strokeStyle = glowColor;
+    ctx.lineWidth = 3.2;
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.arc(-5, -4.5 * spinScale, 3.6, 0, Math.PI * 2);
+    ctx.arc(-5, 4.5 * spinScale, 3.6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Key shaft
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 4.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(2, 0);
+  ctx.lineTo(-4.8, 0);
+  ctx.stroke();
+  ctx.strokeStyle = isFlashing ? '#FFFFFF' : bodyColor;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(2, 0);
+  ctx.lineTo(-4.8, 0);
+  ctx.stroke();
+
+  // Twin key loops
+  ctx.fillStyle = isFlashing ? '#FFFFFF' : bodyColor;
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(-6.2, -4.2 * spinScale, 3.2, 2.7 * Math.max(0.45, spinScale), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(-6.2, 4.2 * spinScale, 3.2, 2.7 * Math.max(0.45, spinScale), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+let enemyHitFlashing = false;
+function ef(color: string): string {
+  return enemyHitFlashing ? '#FFFFFF' : color;
+}
+
+function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, _theme: ThemeConfig): void {
   const r = e.radius;
-  const wobble = 1 + Math.sin(e.wobblePhase) * 0.05;
+  const wobble = 1 + Math.sin(e.wobblePhase) * 0.055;
+  const stride = Math.sin(e.wobblePhase) * 3.6;
   const isFlashing = e.hitFlash > 0;
-  const ep = theme.enemies;
+  enemyHitFlashing = isFlashing;
 
   // Ground drop shadow
   ctx.fillStyle = SHADOW_COLOR;
   ctx.beginPath();
-  ctx.ellipse(e.x, e.y + r * 0.85, r * 0.95, r * 0.42, 0, 0, Math.PI * 2);
+  ctx.ellipse(e.x, e.y + r * 0.85, r * 0.98, r * 0.44, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.save();
   ctx.translate(e.x, e.y);
 
   if (e.kind === EnemyKind.DRONE) {
-    // Recon Drone: Small quad-copter with spinning rotor lines
-    const armOffset = r * 0.78;
-    const rotorR = r * 0.46;
+    // 2. Micro-Motorized Scout (Fast Swarm): Purple-skinned zombie pilot in aviator helmet
+    // & goggles riding a tiny olive hover-trike with glowing blue rear thrusters & orange-tip SMG
+    ctx.rotate(e.facingAngle);
+    const thrustPulse = 0.72 + Math.sin(e.rotorPhase * 0.9) * 0.28;
 
-    // Quad-copter X arms
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 4.5;
-    ctx.beginPath();
-    ctx.moveTo(-armOffset, -armOffset);
-    ctx.lineTo(armOffset, armOffset);
-    ctx.moveTo(armOffset, -armOffset);
-    ctx.lineTo(-armOffset, armOffset);
-    ctx.stroke();
+    // Twin glowing cyan-blue rear thruster plumes
+    if (!isFlashing) {
+      for (const ty of [-r * 0.62, r * 0.62]) {
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.72, ty - 3.6);
+        ctx.lineTo(-r * (1.28 + thrustPulse * 0.42), ty);
+        ctx.lineTo(-r * 0.72, ty + 3.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#E0F2FE';
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.72, ty - 1.8);
+        ctx.lineTo(-r * (1.02 + thrustPulse * 0.22), ty);
+        ctx.lineTo(-r * 0.72, ty + 1.8);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
 
-    // Central armored pod
-    ctx.fillStyle = isFlashing ? '#FFFFFF' : ep.droneBody;
+    // Rear hover pods
+    ctx.fillStyle = ef('#475569');
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.58, 0, Math.PI * 2);
+    ctx.lineWidth = 2.4;
+    for (const ty of [-r * 0.62, r * 0.62]) {
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.56, ty, 5.8, 4.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (!isFlashing) {
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.arc(-r * 0.78, ty, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#475569';
+      }
+    }
+
+    // Tiny olive hover-trike body
+    ctx.fillStyle = ef('#657B45');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    traceRoundRect(ctx, -r * 0.62, -r * 0.46, r * 1.48, r * 0.92, 4.5);
     ctx.fill();
     ctx.stroke();
 
+    // Front turbine wheel pod
+    ctx.fillStyle = ef('#334155');
+    ctx.beginPath();
+    ctx.ellipse(r * 0.72, 0, 5.4, 5.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
     if (!isFlashing) {
-      // Sensor eye facing travel direction
-      ctx.fillStyle = ep.droneCore;
+      ctx.fillStyle = '#38BDF8';
       ctx.beginPath();
-      ctx.arc(
-        Math.cos(e.facingAngle) * r * 0.22,
-        Math.sin(e.facingAngle) * r * 0.22,
-        r * 0.22,
-        0,
-        Math.PI * 2
-      );
+      ctx.arc(r * 0.85, 0, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 4 spinning rotor blades
-    drawRotor(ctx, -armOffset, -armOffset, rotorR, e.rotorPhase);
-    drawRotor(ctx, armOffset, -armOffset, rotorR, -e.rotorPhase + 0.8);
-    drawRotor(ctx, -armOffset, armOffset, rotorR, -e.rotorPhase + 1.4);
-    drawRotor(ctx, armOffset, armOffset, rotorR, e.rotorPhase + 2.1);
-  } else if (e.kind === EnemyKind.SHIELD_BEARER) {
-    // Vanguard Shield-Bearer: Armored elite with curved frontal blast shield
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    // Stubby SMG with orange tip on right side (+Y)
+    ctx.fillStyle = ef('#334155');
+    ctx.strokeStyle = OUTLINE_COLOR;
     ctx.lineWidth = 2;
+    traceRoundRect(ctx, r * 0.15, 5.2, r * 0.95, 4.4, 1.8);
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#F97316';
+      ctx.fillRect(r * 0.98, 5.6, 3.5, 3.6);
+    }
+
+    // Purple zombie pilot shoulders + aviator jacket
+    ctx.fillStyle = ef('#8E6F4E');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.ellipse(-1.5, 0, r * 0.45, r * 0.66, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Purple zombie face rim peeking forward (+X)
+    ctx.fillStyle = ef('#9B72B0');
+    ctx.beginPath();
+    ctx.arc(1.2, 0, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Brown leather aviator helmet + silver/cyan goggles
+    ctx.fillStyle = ef('#8A5A3A');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(-1, 0, r * 0.54, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#E0F2FE';
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(4.2, -3.4, 2.8, 0, Math.PI * 2);
+      ctx.arc(4.2, 3.4, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (e.kind === EnemyKind.SHIELD_BEARER) {
+    // 7. Riot Blockade (Shield): Heavy olive riot armor zombie, visor helmet,
+    // glowing blue shock baton, large olive riot shield with transparent window & tucked pistol
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.save();
-    ctx.scale(wobble, 2 - wobble);
+    ctx.rotate(e.facingAngle);
 
-    // Heavy armored shoulders
-    ctx.fillStyle = isFlashing ? '#FFFFFF' : ep.juggernautBody;
+    // Subtle feet peek behind
+    ctx.fillStyle = ef('#2B302C');
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3.2;
-    traceRoundRect(ctx, -r * 0.96, -r * 0.56, r * 1.92, r * 1.12, 6);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-4 + stride * 0.45, -7.5, 4.2, 0, Math.PI * 2);
+    ctx.arc(-4 - stride * 0.45, 7.5, 4.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Helmet dome + elite gold crest
-    ctx.fillStyle = isFlashing ? '#FFFFFF' : ep.juggernautPlate;
+    // Right arm with glowing blue shock baton (+Y)
+    ctx.fillStyle = ef('#4E5A44');
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, -3, 9.5, 11.5, 5.8, 2.6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = ef('#1E293B');
+    traceRoundRect(ctx, 6, 10.2, 5.5, 4.2, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    // Glowing blue shock baton blade
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#38BDF8';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.8;
+    traceRoundRect(ctx, 10.5, 10.6, 14.5, 3.6, 1.8);
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#E0F2FE';
+      ctx.fillRect(12, 11.6, 11.5, 1.4);
+    }
+
+    // Heavy olive riot-armor torso & rounded shoulder pads
+    ctx.fillStyle = ef('#56614A');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(0, -1, r * 0.64, 0, Math.PI * 2);
+    ctx.ellipse(-2.5, 0, r * 0.65, r * 0.88, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = ef('#3F4838');
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -7, -r * 0.92, 9.5, 6.2, 2.6);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -7, r * 0.92 - 6.2, 9.5, 6.2, 2.6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Riot helmet + transparent cyan visor over green zombie face
+    ctx.fillStyle = ef('#606A52');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(-1.8, 0, r * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#7AA86E';
+      ctx.beginPath();
+      ctx.arc(3.4, 0, r * 0.34, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.55)';
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 1.6;
+      traceRoundRect(ctx, 2.5, -7.8, 5.2, 15.6, 2.4);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Large olive tactical riot shield blocking front arc (+X)
+    const shieldX = r * 0.72;
+    ctx.fillStyle = e.shieldFlash > 0 ? '#7DD3FC' : ef('#6F785A');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3.2;
+    traceRoundRect(ctx, shieldX - 3.6, -r * 0.96, 8.2, r * 1.92, 3.8);
     ctx.fill();
     ctx.stroke();
 
     if (!isFlashing) {
-      ctx.fillStyle = '#FACC15';
-      ctx.beginPath();
-      ctx.moveTo(-4, -r * 0.45);
-      ctx.lineTo(0, -r * 0.68);
-      ctx.lineTo(4, -r * 0.45);
-      ctx.lineTo(0, -r * 0.3);
-      ctx.closePath();
+      // Transparent ballistic window on shield
+      ctx.fillStyle = e.shieldFlash > 0 ? '#E0F2FE' : 'rgba(186, 230, 253, 0.78)';
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 1.6;
+      traceRoundRect(ctx, shieldX - 2.2, -r * 0.52, 5.4, r * 1.04, 1.8);
       ctx.fill();
-    }
-    ctx.restore();
+      ctx.stroke();
 
-    // Rotated frontal curved riot/blast shield
-    ctx.save();
-    ctx.rotate(e.facingAngle);
-    const shieldR = r * 1.08;
-    const shieldArc = 1.02;
-
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.arc(0, 0, shieldR, -shieldArc, shieldArc);
-    ctx.stroke();
-
-    ctx.strokeStyle = e.shieldFlash > 0 ? '#7DD3FC' : '#94A3B8';
-    ctx.lineWidth = 5.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, shieldR, -shieldArc, shieldArc);
-    ctx.stroke();
-
-    // Amber hazard centerline chevron on shield
-    ctx.strokeStyle = e.shieldFlash > 0 ? '#FFFFFF' : '#FACC15';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, shieldR, -0.34, 0.34);
-    ctx.stroke();
-
-    if (e.shieldFlash > 0) {
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.9)';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(0, 0, shieldR + 4.5, -shieldArc * 1.05, shieldArc * 1.05);
+      // Small pistol tucked on lower left side of shield (-Y)
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 1.6;
+      traceRoundRect(ctx, shieldX + 1.6, -r * 0.85, 8.5, 4, 1.2);
+      ctx.fill();
       ctx.stroke();
     }
-    ctx.restore();
+
+    if (e.shieldFlash > 0) {
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.92)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.18, -1.04, 1.04);
+      ctx.stroke();
+    }
   } else if (e.kind === EnemyKind.FLANKER_RAIDER) {
-    // Flanker Raider: Sleek swept recon-raider with dash telegraph & speed streaks
+    // 5. Sizzling Firecracker (Kamikaze/Rush): Panicked green zombie with dented helmet,
+    // sparkling lit fuse, red dynamite bundle & ticking clock dial on chest, white gloves
     if (e.elitePhase === 1) {
-      // Dash wind-up telegraph ring & arrow
       ctx.strokeStyle = '#FB7185';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -1069,12 +1513,10 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, theme: ThemeConfig):
       ctx.stroke();
     }
 
-    ctx.save();
     ctx.rotate(e.facingAngle);
 
     if (e.elitePhase === 1) {
-      // Forward dash trajectory telegraph line + chevron
-      ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)';
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.78)';
       ctx.lineWidth = 2;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
@@ -1091,108 +1533,553 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, theme: ThemeConfig):
       ctx.lineTo(r + 6, 7);
       ctx.stroke();
     } else if (e.elitePhase === 2) {
-      // Twin flank dash speed trails
-      ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.9)';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(-r * 0.7, -r * 0.55);
-      ctx.lineTo(-r * 1.75, -r * 0.72);
+      ctx.lineTo(-r * 1.78, -r * 0.72);
       ctx.moveTo(-r * 0.7, r * 0.55);
-      ctx.lineTo(-r * 1.75, r * 0.72);
+      ctx.lineTo(-r * 1.78, r * 0.72);
       ctx.stroke();
     }
 
-    // Swept chevron chassis
-    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#1E293B';
+    // Wind-up key on back (-X)
+    drawEnemyWindupKey(ctx, -r * 0.56, 0, 0.85, e.wobblePhase * 1.8, '#B8894B', '#F97316', isFlashing);
+
+    // Flailing arms + crisp white cartoon gloves
+    const armWave = Math.sin(e.wobblePhase * 1.8) * 3.8;
+    ctx.fillStyle = ef('#7C7648');
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -2, -r * 1.02 + armWave * 0.4, 11.5, 5.2, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -2, r * 0.65 - armWave * 0.4, 11.5, 5.2, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = ef('#F8FAFC');
     ctx.beginPath();
-    ctx.moveTo(r * 1.28, 0);
-    ctx.lineTo(-r * 0.55, -r * 0.98);
-    ctx.lineTo(-r * 0.25, -r * 0.28);
-    ctx.lineTo(-r * 0.95, 0);
-    ctx.lineTo(-r * 0.25, r * 0.28);
-    ctx.lineTo(-r * 0.55, r * 0.98);
+    ctx.arc(10.2, -r * 0.82 + armWave * 0.4, 3.8, 0, Math.PI * 2);
+    ctx.arc(10.2, r * 0.82 - armWave * 0.4, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Olive uniform torso
+    ctx.fillStyle = ef('#7C7648');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.62, r * 0.82, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Red dynamite bundle & ticking white clock dial strapped to forward chest (+X)
+    if (!isFlashing) {
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 1.6;
+      traceRoundRect(ctx, 3.2, -7.2, 5.2, 4.4, 1.4);
+      ctx.fill();
+      ctx.stroke();
+      traceRoundRect(ctx, 3.2, 2.8, 5.2, 4.4, 1.4);
+      ctx.fill();
+      ctx.stroke();
+      // White ticking clock face
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.arc(6.6, 0, 4.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      const handAng = e.wobblePhase * 1.4;
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(6.6, 0);
+      ctx.lineTo(6.6 + Math.cos(handAng) * 2.8, Math.sin(handAng) * 2.8);
+      ctx.stroke();
+    }
+
+    // Panicked green zombie rim + dented olive-brown helmet
+    ctx.fillStyle = ef('#80AE6E');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(2.8, 0, r * 0.44, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = ef('#73634B');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(-0.8, 0, r * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Sparkling lit fuse waving from helmet crown
+    if (!isFlashing) {
+      const sparkR = (e.elitePhase >= 1 ? 6.2 : 4.2) + Math.sin(e.wobblePhase * 3) * 1.5;
+      ctx.strokeStyle = '#D4AF37';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-2, -1);
+      ctx.quadraticCurveTo(-8.5, -5.5, -10.2, -1.5);
+      ctx.stroke();
+
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath();
+      ctx.arc(-10.8, -1.5, sparkR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(-10.8, -1.5, sparkR * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (e.kind === EnemyKind.JUGGERNAUT) {
+    ctx.rotate(e.facingAngle);
+    ctx.scale(wobble, 2 - wobble);
+
+    if (e.strafeSign === 2) {
+      // 8. Toybox Commando (Elite Mini-Boss): Red bandana with trailing tails,
+      // cyan & red glowing eyes, camo vest with grenades, backpack + antenna + wind-up key,
+      // heavy assault rifle with blue glow and orange tip
+      // Backpack with tall radio antenna & wind-up key
+      ctx.fillStyle = ef('#475569');
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.6;
+      traceRoundRect(ctx, -r * 0.88, -r * 0.5, r * 0.56, r, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      drawEnemyWindupKey(ctx, -r * 0.86, 4, 1.05, e.wobblePhase, '#B2CA62', '#84CC16', isFlashing);
+
+      // Tall backpack antenna (-Y)
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.65, -r * 0.42);
+      ctx.lineTo(-r * 1.15, -r * 0.82);
+      ctx.stroke();
+      if (!isFlashing) {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.beginPath();
+        ctx.arc(-r * 1.15, -r * 0.82, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Heavy assault rifle with glowing blue barrel & orange tip (+Y)
+      ctx.fillStyle = ef('#334155');
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.6;
+      traceRoundRect(ctx, r * 0.15, 7.5, r * 1.25, 7.5, 2.6);
+      ctx.fill();
+      ctx.stroke();
+      if (!isFlashing) {
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(r * 0.66, 9, r * 0.42, 4.5);
+        ctx.fillStyle = '#F97316';
+        ctx.fillRect(r * 1.28, 8.6, 5, 5.4);
+      }
+
+      // Broad olive/camo commando torso & vest with grenades
+      ctx.fillStyle = ef('#65704C');
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.68, r * 0.94, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (!isFlashing) {
+        // Two green grenades strapped on forward vest rim
+        ctx.fillStyle = '#4D7C0F';
+        ctx.strokeStyle = OUTLINE_COLOR;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(r * 0.48, -9, 3.8, 0, Math.PI * 2);
+        ctx.arc(r * 0.56, -1.5, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Trailing crimson bandana tails fluttering behind (-X)
+      const tailWave = Math.sin(e.wobblePhase * 1.7) * 4;
+      ctx.fillStyle = ef('#DC2626');
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.45, -3);
+      ctx.lineTo(-r * 1.05, -10.5 + tailWave * 0.5);
+      ctx.lineTo(-r * 0.85, -1.5 + tailWave * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Zombie commando head + rugged brown hair + red bandana
+      ctx.fillStyle = ef('#8DA376');
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(1.5, 0, r * 0.58, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Spiky dark-brown hair
+      ctx.fillStyle = ef('#5C4033');
+      ctx.beginPath();
+      ctx.arc(-1.8, 0, r * 0.52, Math.PI * 0.4, Math.PI * 1.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Crimson red bandana strap wrapping forehead
+      ctx.strokeStyle = ef('#DC2626');
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(1.5, 0, r * 0.52, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.stroke();
+
+      // Iconic asymmetric glowing eyes: blue left (-Y), red right (+Y)
+      if (!isFlashing) {
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.arc(r * 0.48, -4.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath();
+        ctx.arc(r * 0.48, 4.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // 3. Die-Cast Juggernaut (Heavy Tank): Bulky riveted dark-green armored tank trooper,
+      // green glowing visor slit, wind-up key on shoulder, green slime drips,
+      // dual-barrel heavy machine gun with blue glow, orange tips & ammo belt
+      drawEnemyWindupKey(ctx, -r * 0.72, -r * 0.68, 1.15, e.wobblePhase, '#B2CA62', '#4ADE80', isFlashing);
+
+      // Dual-barrel heavy machine gun on right side (+Y)
+      ctx.fillStyle = ef('#475569');
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.6;
+      traceRoundRect(ctx, -2, r * 0.46, r * 1.38, 11.2, 3);
+      ctx.fill();
+      ctx.stroke();
+      if (!isFlashing) {
+        // Brass ammo belt curve feeding into receiver
+        ctx.strokeStyle = '#D97706';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([2.5, 2]);
+        ctx.beginPath();
+        ctx.moveTo(4, r * 0.3);
+        ctx.lineTo(6, r * 0.96);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Glowing blue plasma coil sleeves + orange tips
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(r * 0.56, r * 0.55, r * 0.52, 3.6);
+        ctx.fillRect(r * 0.56, r * 0.78, r * 0.52, 3.6);
+        ctx.fillStyle = '#F97316';
+        ctx.fillRect(r * 1.16, r * 0.52, 4.6, 4.1);
+        ctx.fillRect(r * 1.16, r * 0.75, 4.6, 4.1);
+      }
+
+      // Bulky riveted dark-green armor hull
+      ctx.fillStyle = ef('#4F6047');
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 3.4;
+      traceRoundRect(ctx, -r * 0.96, -r * 0.94, r * 1.92, r * 1.88, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Heavy rounded riveted shoulder plates
+      ctx.fillStyle = ef('#5B6E52');
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(-2, -r * 0.74, r * 0.58, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(-2, r * 0.74, r * 0.58, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (!isFlashing) {
+        // Toxic lime slime drips clinging along armor
+        ctx.fillStyle = '#84CC16';
+        ctx.beginPath();
+        ctx.arc(-8, -r * 0.85, 3.2, 0, Math.PI * 2);
+        ctx.arc(-14, r * 0.48, 2.8, 0, Math.PI * 2);
+        ctx.arc(8, -r * 0.62, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        // Corner rivets
+        ctx.fillStyle = '#273024';
+        ctx.beginPath();
+        ctx.arc(-r * 0.7, -r * 0.68, 1.8, 0, Math.PI * 2);
+        ctx.arc(r * 0.65, -r * 0.68, 1.8, 0, Math.PI * 2);
+        ctx.arc(-r * 0.7, r * 0.68, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Armored dome helmet + glowing lime-green visor slit (+X)
+      ctx.fillStyle = ef('#44523E');
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.58, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (!isFlashing) {
+        ctx.fillStyle = '#86EFAC';
+        ctx.strokeStyle = OUTLINE_COLOR;
+        ctx.lineWidth = 2;
+        traceRoundRect(ctx, r * 0.24, -r * 0.36, 6.2, r * 0.72, 2.4);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  } else if (e.kind === EnemyKind.TROOPER && e.strafeSign === 2) {
+    // 4. Plastic Marksman (Sniper): Leafy molded camo ghillie suit, boonie hat with twigs,
+    // sunglasses with glowing blue magnifying scope lens, long slender sniper rifle with orange tip
+    ctx.rotate(e.facingAngle);
+    ctx.scale(wobble, 2 - wobble);
+
+    // Leafy molded ghillie fringe around shoulders
+    ctx.fillStyle = ef('#586B3A');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const rad = i % 2 === 0 ? r * 1.05 : r * 0.76;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    if (!isFlashing) {
-      // Crimson wing fins + glowing amber visor
-      ctx.fillStyle = e.elitePhase >= 1 ? '#FB7185' : '#F43F5E';
-      ctx.beginPath();
-      ctx.moveTo(r * 0.35, 0);
-      ctx.lineTo(-r * 0.42, -r * 0.62);
-      ctx.lineTo(-r * 0.22, 0);
-      ctx.lineTo(-r * 0.42, r * 0.62);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#FACC15';
-      ctx.beginPath();
-      ctx.arc(r * 0.42, 0, r * 0.22, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  } else if (e.kind === EnemyKind.JUGGERNAUT) {
-    // Heavy Juggernaut: Bulky armored square silhouette
-    ctx.scale(wobble, 2 - wobble);
-    ctx.fillStyle = isFlashing ? '#FFFFFF' : ep.juggernautBody;
+    // Long slender sniper rifle extending forward (+X)
+    ctx.fillStyle = ef('#334155');
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3.6;
-    traceRoundRect(ctx, -r, -r, r * 2, r * 2, 6);
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, 2, 5.2, r * 1.65, 4.2, 1.8);
+    ctx.fill();
+    ctx.stroke();
+    // Scope cylinder on top of rifle
+    ctx.fillStyle = ef('#1E293B');
+    traceRoundRect(ctx, 6, 3.6, 10.5, 4.8, 2);
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(14.8, 4.4, 2.5, 3.2);
+      ctx.fillStyle = '#F97316';
+      ctx.fillRect(r * 1.56, 5.5, 3.8, 3.6);
+    }
+
+    // Camo boonie hat with twigs
+    ctx.fillStyle = ef('#6D7A48');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.74, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ef('#525E35');
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     if (!isFlashing) {
-      // Top armor shoulder plates
-      ctx.fillStyle = ep.juggernautPlate;
-      ctx.lineWidth = 2.4;
-      traceRoundRect(ctx, -r * 0.72, -r * 0.72, r * 1.44, r * 1.44, 4);
+      // Twigs jutting from boonie hat
+      ctx.strokeStyle = '#6B4F3A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -9.5);
+      ctx.lineTo(-9.5, -14.2);
+      ctx.moveTo(-3, 9.5);
+      ctx.lineTo(-8.5, 13.8);
+      ctx.stroke();
+      // Glowing cyan magnifying scope lens over right eye
+      ctx.fillStyle = '#38BDF8';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(r * 0.44, -3.5, 3.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
-      // Visor slit facing player
-      const vx = Math.cos(e.facingAngle) * r * 0.22;
-      const vy = Math.sin(e.facingAngle) * r * 0.22;
-      ctx.fillStyle = ep.juggernautVisor;
-      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.fillStyle = '#0F172A';
+      ctx.fillRect(r * 0.34, 1.8, 3.8, 4.4);
+    }
+  } else if (e.kind === EnemyKind.TROOPER && e.strafeSign === 3) {
+    // 6. Megaphone Sergeant (Support Buffer): Purple zombie officer, green mustache,
+    // oversized red-and-gold cap, camo uniform, glowing blue baton, yellow/red megaphone w/ green sound waves
+    const wavePulse = (e.wobblePhase * 0.45) % 1;
+    if (!isFlashing) {
+      ctx.strokeStyle = `rgba(132, 204, 22, ${0.42 * (1 - wavePulse)})`;
       ctx.lineWidth = 2;
-      traceRoundRect(ctx, vx - r * 0.45, vy - 3.5, r * 0.9, 7, 3);
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 5 + wavePulse * 14, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.rotate(e.facingAngle);
+
+    // Left arm with glowing cyan baton (-Y)
+    ctx.fillStyle = ef('#656E42');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -2, -14.2, 10, 5.2, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isFlashing ? '#FFFFFF' : '#38BDF8';
+    ctx.lineWidth = 1.6;
+    traceRoundRect(ctx, 6.5, -13.2, 12.5, 3.2, 1.6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Right arm holding yellow-and-red megaphone (+Y)
+    ctx.fillStyle = ef('#656E42');
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -2, 8.8, 10, 5.2, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ef('#DC2626');
+    ctx.beginPath();
+    ctx.moveTo(6.8, 11.4);
+    ctx.lineTo(15.5, 5.5);
+    ctx.lineTo(15.5, 17.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(14.5, 5.8, 3.2, 11.2);
+      // Animated green acoustic wave arcs
+      ctx.strokeStyle = '#84CC16';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(17.5, 11.4, 4.5 + wavePulse * 6, -0.55, 0.55);
+      ctx.stroke();
+    }
+
+    // Camo uniform torso + gold fringed epaulettes
+    ctx.fillStyle = ef('#656E42');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.62, r * 0.88, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (!isFlashing) {
+      ctx.fillStyle = '#FACC15';
+      traceRoundRect(ctx, -3.5, -12.6, 7, 4.5, 1.5);
+      ctx.fill();
+      traceRoundRect(ctx, -3.5, 8.1, 7, 4.5, 1.5);
+      ctx.fill();
+    }
+
+    // Purple zombie head rim + bright green mustache
+    ctx.fillStyle = ef('#9B72B0');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(3.5, 0, r * 0.42, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#4ADE80';
+      ctx.beginPath();
+      ctx.ellipse(7.2, -3.4, 2.2, 4.2, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(7.2, 3.4, 2.2, 4.2, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Oversized red-and-gold peaked officer cap
+    ctx.fillStyle = ef('#DC2626');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(-1.2, 0, r * 0.72, r * 0.82, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.ellipse(5.5, 0, 5.2, r * 0.58, 0, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(4.8, 0, 3, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
   } else {
-    // Rookie Trooper: Basic helmeted silhouette
+    // 1. Clockwork Conscript (Basic Grunt): Green zombie toy soldier,
+    // cracked olive helmet, glowing green brass wind-up key on back,
+    // stubby rifle with blue energy glow and orange tip
+    ctx.rotate(e.facingAngle);
     ctx.scale(wobble, 2 - wobble);
 
-    // Shoulders
-    ctx.fillStyle = isFlashing ? '#FFFFFF' : ep.trooperUniform;
+    // Glowing brass wind-up key behind back (-X)
+    drawEnemyWindupKey(ctx, -r * 0.62, 0, 0.92, e.wobblePhase, '#C4D46D', '#4ADE80', isFlashing);
+
+    // Stubby rifle with blue energy glow & orange tip (+Y)
+    ctx.fillStyle = ef('#334155');
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.8;
-    traceRoundRect(ctx, -r * 0.92, -r * 0.35, r * 1.84, r * 0.9, 5);
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, 1.5, 5.5, r * 1.15, 5, 2);
+    ctx.fill();
+    ctx.stroke();
+    if (!isFlashing) {
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(r * 0.55, 6.4, r * 0.45, 3.2);
+      ctx.fillStyle = '#F97316';
+      ctx.fillRect(r * 1.06, 5.9, 3.8, 4.2);
+    }
+
+    // Olive uniform shoulders
+    ctx.fillStyle = ef('#7D8A55');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.56, r * 0.86, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Helmet dome
-    ctx.fillStyle = isFlashing ? '#FFFFFF' : ep.trooperHelmet;
+    // Green zombie face rim peeking forward (+X)
+    ctx.fillStyle = ef('#80AE6E');
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.arc(0, -1, r * 0.68, 0, Math.PI * 2);
+    ctx.arc(3.5, 0, r * 0.44, -Math.PI * 0.48, Math.PI * 0.48);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cracked olive helmet dome
+    ctx.fillStyle = ef('#657543');
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.7;
+    ctx.beginPath();
+    ctx.arc(-0.8, 0, r * 0.66, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     if (!isFlashing) {
-      // Helmet brim / visor rim pointing toward player
-      const bx = Math.cos(e.facingAngle) * r * 0.34;
-      const by = Math.sin(e.facingAngle) * r * 0.34;
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = OUTLINE_COLOR;
-      ctx.lineWidth = 1.8;
+      // Crisp dark crack across helmet + tiny highlight dot
+      ctx.strokeStyle = '#090D16';
+      ctx.lineWidth = 1.7;
       ctx.beginPath();
-      ctx.arc(bx, by - 1, r * 0.28, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(2.5, -6.5);
+      ctx.lineTo(0.8, -2.5);
+      ctx.lineTo(3.8, 0.2);
       ctx.stroke();
     }
   }
@@ -1228,40 +2115,6 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, theme: ThemeConfig):
     ctx.fillStyle = '#EF4444';
     ctx.fillRect(bx, by, bw * pct, bh);
   }
-}
-
-function drawRotor(
-  ctx: CanvasRenderingContext2D,
-  rx: number,
-  ry: number,
-  rotorR: number,
-  phase: number
-): void {
-  // Faint blur circle
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.2)';
-  ctx.beginPath();
-  ctx.arc(rx, ry, rotorR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Spinning rotor cross lines
-  const c1 = Math.cos(phase) * rotorR;
-  const s1 = Math.sin(phase) * rotorR;
-  const c2 = Math.cos(phase + Math.PI * 0.5) * rotorR;
-  const s2 = Math.sin(phase + Math.PI * 0.5) * rotorR;
-
-  ctx.strokeStyle = '#090D16';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(rx - c1, ry - s1);
-  ctx.lineTo(rx + c1, ry + s1);
-  ctx.moveTo(rx - c2, ry - s2);
-  ctx.lineTo(rx + c2, ry + s2);
-  ctx.stroke();
-
-  ctx.fillStyle = '#F8FAFC';
-  ctx.beginPath();
-  ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
-  ctx.fill();
 }
 
 function drawFighterJetBoss(ctx: CanvasRenderingContext2D, e: Enemy, theme: ThemeConfig): void {
@@ -2020,6 +2873,152 @@ function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup): void {
   ctx.restore();
 }
 
+function drawSplitLowerBody(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  lowerAngle: number,
+  moving: boolean,
+  walkPhase: number,
+  trouserColor: string,
+  bootColor: string,
+  beltColor: string,
+  buckleColor: string,
+  stripeColor?: string,
+  kneePadColor?: string
+): void {
+  const legStride = moving ? Math.sin(walkPhase) * 6.5 : 0;
+  const leftX = moving ? legStride : 2.2;
+  const rightX = moving ? -legStride : -2.2;
+
+  ctx.save();
+  ctx.rotate(lowerAngle);
+
+  // Left trouser leg
+  ctx.fillStyle = trouserColor;
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.4;
+  traceRoundRect(ctx, leftX - 4.8, -11.5, 10, 6.2, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  if (stripeColor) {
+    ctx.strokeStyle = stripeColor;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(leftX - 3.2, -11);
+    ctx.lineTo(leftX + 3.8, -11);
+    ctx.stroke();
+  }
+
+  // Left boot
+  ctx.fillStyle = bootColor;
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.2;
+  traceRoundRect(ctx, leftX + 0.6, -12, 8.4, 6.5, 3.1);
+  ctx.fill();
+  ctx.stroke();
+
+  if (kneePadColor) {
+    ctx.fillStyle = kneePadColor;
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.6;
+    traceRoundRect(ctx, leftX - 1.5, -11.7, 4.6, 4.8, 1.5);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Right trouser leg
+  ctx.fillStyle = trouserColor;
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.4;
+  traceRoundRect(ctx, rightX - 4.8, 5.3, 10, 6.2, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  if (stripeColor) {
+    ctx.strokeStyle = stripeColor;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(rightX - 3.2, 11);
+    ctx.lineTo(rightX + 3.8, 11);
+    ctx.stroke();
+  }
+
+  // Right boot
+  ctx.fillStyle = bootColor;
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.2;
+  traceRoundRect(ctx, rightX + 0.6, 5.5, 8.4, 6.5, 3.1);
+  ctx.fill();
+  ctx.stroke();
+
+  if (kneePadColor) {
+    ctx.fillStyle = kneePadColor;
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.6;
+    traceRoundRect(ctx, rightX - 1.5, 6.9, 4.6, 4.8, 1.5);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Waist / belt ring grounding the independent torso twist
+  ctx.fillStyle = beltColor;
+  ctx.strokeStyle = OUTLINE_COLOR;
+  ctx.lineWidth = 2.3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 0.56, r * 0.72, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = buckleColor;
+  ctx.fillRect(r * 0.42, -3.2, 3.2, 6.4);
+
+  ctx.restore();
+}
+
+function drawHeroMuzzleFlash(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  timer: number,
+  outerColor: string,
+  midColor: string,
+  size = 1
+): void {
+  if (timer <= 0) return;
+  const flashScale = (0.72 + Math.min(1, timer / 0.085) * 0.5) * size;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(flashScale, flashScale);
+
+  ctx.fillStyle = outerColor;
+  ctx.beginPath();
+  ctx.moveTo(0, -3.5);
+  ctx.lineTo(13, 0);
+  ctx.lineTo(0, 3.5);
+  ctx.lineTo(2.4, 7.2);
+  ctx.lineTo(-1, 2.5);
+  ctx.lineTo(-1, -2.5);
+  ctx.lineTo(2.4, -7.2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = midColor;
+  ctx.beginPath();
+  ctx.moveTo(0, -2.2);
+  ctx.lineTo(9.2, 0);
+  ctx.lineTo(0, 2.2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(2.4, 0, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
   const r = p.radius;
   const moving = Math.abs(p.vx) > 2 || Math.abs(p.vy) > 2;
@@ -2067,205 +3066,600 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
   ctx.save();
   ctx.translate(p.x, p.y + bobY);
 
-  const stride = moving ? Math.sin(p.walkPhase) * 4.5 : 0;
-  const flutter = Math.sin(p.walkPhase * 1.2) * 3;
-
   if (p.characterId === 'supreme_leader') {
-    ctx.fillStyle = '#E11D48';
+    // Split-body rig:
+    // 1) Lower body snaps to 8 movement directions (retaining last walk heading while idle)
+    const eightDirStep = Math.PI / 4;
+    const rawMoveAngle = p.moveAngle ?? 0;
+    const lowerAngle = Math.round(rawMoveAngle / eightDirStep) * eightDirStep;
+    const legStride = moving ? Math.sin(p.walkPhase) * 6.8 : 0;
+    const capeSway = moving ? Math.sin(p.walkPhase * 1.15) * 3.8 : Math.sin(p.orbitAngle * 1.5) * 0.9;
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 4.2 : 0;
+
+    // --- LAYER 1: Lower Body (8-direction movement aligned) ---
+    ctx.save();
+    ctx.rotate(lowerAngle);
+
+    // Trailing crimson cape behind back (-X)
+    ctx.fillStyle = '#C82333';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(-10, -4);
-    ctx.lineTo(-17 - flutter * 0.5, r * 0.95 + flutter);
-    ctx.quadraticCurveTo(0, r * 0.72 + flutter, 17 + flutter * 0.5, r * 0.95 - flutter);
-    ctx.lineTo(10, -4);
+    ctx.moveTo(-4, -10.5);
+    ctx.lineTo(-r * 1.18 - Math.abs(capeSway) * 0.25, -13.5 + capeSway * 0.65);
+    ctx.quadraticCurveTo(-r * 0.95, capeSway * 0.55, -r * 1.18 - Math.abs(capeSway) * 0.25, 13.5 + capeSway * 0.65);
+    ctx.lineTo(-4, 10.5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    drawBoots(ctx, r, stride);
-
-    ctx.save();
-    ctx.rotate(p.aimAngle);
-    ctx.fillStyle = '#F8FAFC';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.6;
-    traceRoundRect(ctx, r * 0.35, -3, r * 0.95, 6, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#FACC15';
+    // Inner cape shadow fold
+    ctx.strokeStyle = '#8F1622';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(r * 1.32, 0, 4.5, 0, Math.PI * 2);
+    ctx.moveTo(-7, -5.5);
+    ctx.lineTo(-r * 1.02, -7.2 + capeSway * 0.5);
+    ctx.moveTo(-7, 5.5);
+    ctx.lineTo(-r * 1.02, 7.2 + capeSway * 0.5);
+    ctx.stroke();
+
+    // Left & right legs + dark laced combat boots aligned to walk direction (+X forward)
+    const leftX = moving ? legStride : 2.2;
+    const rightX = moving ? -legStride : -2.2;
+
+    // Left trouser leg + gold outer stripe
+    ctx.fillStyle = '#3F4D50';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, leftX - 4.8, -11.6, 10.2, 6.2, 3);
     ctx.fill();
     ctx.stroke();
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(leftX - 3.5, -11.1);
+    ctx.lineTo(leftX + 4, -11.1);
+    ctx.stroke();
+
+    // Left combat boot
+    ctx.fillStyle = '#2B2B2F';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, leftX + 0.5, -12.1, 8.6, 6.6, 3.2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Right trouser leg + gold outer stripe
+    ctx.fillStyle = '#3F4D50';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, rightX - 4.8, 5.4, 10.2, 6.2, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(rightX - 3.5, 11.1);
+    ctx.lineTo(rightX + 4, 11.1);
+    ctx.stroke();
+
+    // Right combat boot
+    ctx.fillStyle = '#2B2B2F';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, rightX + 0.5, 5.5, 8.6, 6.6, 3.2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hip / belt ring grounding the torso twist
+    ctx.fillStyle = '#262220';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.58, r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(r * 0.44, -3.2, 3.2, 6.4);
+
     ctx.restore();
 
+    // --- LAYER 2: Upper Body & Toy SMG (independent aimAngle) ---
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+
+    // Subtle torso kick on recoil
+    ctx.translate(-recoil * 0.25, 0);
+
+    // Crimson shoulder mantle bridging cape seamlessly across any aim twist
+    ctx.fillStyle = '#C82333';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(-4.2, 0, r * 0.68, Math.PI * 0.42, Math.PI * 1.58);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Left arm & toy SMG side (-Y in local space is character's left side)
+    ctx.save();
+    ctx.translate(-recoil, 0);
+
+    // Left sleeve + gold cuff band
+    ctx.fillStyle = '#3F4D50';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, -1, -14.8, 12.2, 6.2, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(7.4, -14.4, 2.2, 5.4);
+
+    // Right bracing sleeve + gold cuff band (reaching slightly forward on +Y)
+    ctx.fillStyle = '#3F4D50';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, -1, 7.6, 10.6, 6.2, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(5.8, 8, 2.2, 5.4);
+
+    // Compact Toy SMG/sidearm held in left white-gloved hand
+    const gunY = -10.8;
+    // Side magazine stub peeking outward
     ctx.fillStyle = '#334155';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, r * 0.68, gunY - 6.6, 5.2, 5.5, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    // Receiver
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, r * 0.42, gunY - 3.6, r * 0.92, 7.2, 2.4);
+    ctx.fill();
+    ctx.stroke();
+    // Gold/brass top rail trim
+    ctx.fillStyle = '#FACC15';
+    traceRoundRect(ctx, r * 0.52, gunY - 1.5, r * 0.58, 3, 1);
+    ctx.fill();
+    // Playful safety-orange toy muzzle ring
+    ctx.fillStyle = '#F97316';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, r * 1.24, gunY - 2.6, 5.2, 5.2, 1.4);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#FACC15';
+    // Stylized muzzle flash burst
+    if (p.muzzleFlashTimer > 0) {
+      const flashScale = 0.72 + Math.min(1, p.muzzleFlashTimer / 0.085) * 0.48;
+      const mx = r * 1.56 + 1.5;
+      ctx.save();
+      ctx.translate(mx, gunY);
+      ctx.scale(flashScale, flashScale);
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath();
+      ctx.moveTo(0, -3.5);
+      ctx.lineTo(13, 0);
+      ctx.lineTo(0, 3.5);
+      ctx.lineTo(2.5, 7.5);
+      ctx.lineTo(-1, 2.5);
+      ctx.lineTo(-1, -2.5);
+      ctx.lineTo(2.5, -7.5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.moveTo(0, -2.2);
+      ctx.lineTo(9.2, 0);
+      ctx.lineTo(0, 2.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(2.4, 0, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Left white-gloved hand on grip
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = OUTLINE_COLOR;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(-11, 0, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(11, 0, 4.5, 0, Math.PI * 2);
+    ctx.arc(r * 0.64, -10.8, 3.7, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#FDE68A';
+    // Right white-gloved hand (relaxed fist / support balance)
+    ctx.beginPath();
+    ctx.arc(r * 0.56, 10.6, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Charcoal-slate military shoulders / torso
+    ctx.fillStyle = '#3F4D50';
     ctx.strokeStyle = OUTLINE_COLOR;
     ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.arc(0, -3, r * 0.65, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r * 0.62, r * 0.88, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
+    // White collar & dark tie peek at forward neckline (+X)
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.moveTo(4.2, -3.5);
+    ctx.lineTo(9.2, 0);
+    ctx.lineTo(4.2, 3.5);
+    ctx.closePath();
+    ctx.fill();
     ctx.fillStyle = '#1E293B';
+    ctx.fillRect(5.2, -1.1, 3.8, 2.2);
+    // Tiny double-breasted gold buttons
+    ctx.fillStyle = '#FACC15';
     ctx.beginPath();
-    ctx.ellipse(0, -10, r * 0.62, r * 0.32, -0.1, 0, Math.PI * 2);
+    ctx.arc(8.2, -3.8, 1.15, 0, Math.PI * 2);
+    ctx.arc(8.2, 3.8, 1.15, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
 
-    const gx = Math.cos(p.aimAngle) * 2.5;
-    const gy = Math.sin(p.aimAngle) * 2;
-    ctx.fillStyle = '#090D16';
-    ctx.strokeStyle = '#FACC15';
+    // Chunky gold tasseled epaulettes on both shoulders (±Y)
+    for (const side of [-1, 1]) {
+      const ey = side * 12.6;
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.2;
+      traceRoundRect(ctx, -5.2, ey - 3.6, 9.6, 7.2, 3);
+      ctx.fill();
+      ctx.stroke();
+      // Vertical fringe ticks
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-2.6, ey + side * 0.8);
+      ctx.lineTo(-2.6, ey + side * 3.1);
+      ctx.moveTo(-0.2, ey + side * 0.8);
+      ctx.lineTo(-0.2, ey + side * 3.1);
+      ctx.moveTo(2.2, ey + side * 0.8);
+      ctx.lineTo(2.2, ey + side * 3.1);
+      ctx.stroke();
+    }
+
+    // Head (chibi proportions, aligned with aimAngle so he stares downrange)
+    const headX = 1.2;
+    // Small ears
+    ctx.fillStyle = '#F3C7A1';
+    ctx.strokeStyle = OUTLINE_COLOR;
     ctx.lineWidth = 2;
-    traceRoundRect(ctx, gx - 12, gy - 6.5, 11, 7.5, 2.5);
-    ctx.fill();
-    ctx.stroke();
-    traceRoundRect(ctx, gx + 1, gy - 6.5, 11, 7.5, 2.5);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.strokeStyle = '#F8FAFC';
-    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(gx - 9, gy - 1);
-    ctx.lineTo(gx - 5, gy - 5);
-    ctx.moveTo(gx + 4, gy - 1);
-    ctx.lineTo(gx + 8, gy - 5);
+    ctx.arc(headX - 0.5, -10.8, 2.6, 0, Math.PI * 2);
+    ctx.arc(headX - 0.5, 10.8, 2.6, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
-  } else if (p.characterId === 'field_marshal') {
-    drawBoots(ctx, r, stride);
 
+    // Base head sphere
+    ctx.fillStyle = '#F3C7A1';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(headX, 0, r * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Swoopy espresso-charcoal pompadour (swept over top & back -X)
+    ctx.fillStyle = '#2E2724';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(headX + 3.2, -9.2);
+    ctx.quadraticCurveTo(headX - 10.5, -11.8, headX - 11.8, -1);
+    ctx.quadraticCurveTo(headX - 11.5, 10.2, headX + 2.8, 9.2);
+    ctx.quadraticCurveTo(headX + 5.8, 2.5, headX + 6.4, -1.6);
+    ctx.quadraticCurveTo(headX + 5.2, -6.5, headX + 3.2, -9.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Pompadour glossy highlight ridge
+    ctx.strokeStyle = '#4A403A';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(headX - 6.8, -6.5);
+    ctx.quadraticCurveTo(headX - 1.5, -8.5, headX + 3.6, -4.6);
+    ctx.stroke();
+
+    // Oversized gold-rimmed aviator sunglasses along forward face (+X)
+    ctx.fillStyle = '#3B2818';
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 1.9;
+    traceRoundRect(ctx, headX + 4.4, -8.8, 6.2, 7.6, 2.4);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, headX + 4.4, 1.2, 6.2, 7.6, 2.4);
+    ctx.fill();
+    ctx.stroke();
+    // Double gold nose bridge
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(headX + 6.2, -1.3);
+    ctx.lineTo(headX + 6.2, 1.3);
+    ctx.moveTo(headX + 8.6, -1.2);
+    ctx.lineTo(headX + 8.6, 1.2);
+    ctx.stroke();
+    // Crisp white diagonal lens shines
+    ctx.strokeStyle = '#FEF3C7';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(headX + 6.2, -6.8);
+    ctx.lineTo(headX + 8.8, -3.5);
+    ctx.moveTo(headX + 6.2, 3.2);
+    ctx.lineTo(headX + 8.8, 6.5);
+    ctx.stroke();
+
+    ctx.restore();
+  } else if (p.characterId === 'field_marshal') {
+    // Sgt. Tinplate (Hero 2): Olive officer uniform, gold/blue/silver medals,
+    // white handlebar mustache, peaked olive cap, chunky brass/olive mortar blaster
+    const lowerAngle = Math.round((p.moveAngle ?? 0) / (Math.PI / 4)) * (Math.PI / 4);
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 4.4 : 0;
+
+    // Layer 1: Lower body aligned to 8 movement directions
+    drawSplitLowerBody(ctx, r, lowerAngle, moving, p.walkPhase, '#5C613D', '#373626', '#2E2A1E', '#EAB308');
+
+    // Layer 2: Upper body & weapon independently aligned to aimAngle
     ctx.save();
     ctx.rotate(p.aimAngle);
-    ctx.fillStyle = '#B45309';
+    ctx.translate(-recoil * 0.25, 0);
+
+    // Arms & chunky brass-trimmed olive mortar/blaster on right side (+Y)
+    ctx.save();
+    ctx.translate(-recoil, 0);
+
+    // Left fist (relaxed sturdy posture)
+    ctx.fillStyle = '#5C613D';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    traceRoundRect(ctx, r * 0.2, -7, r * 1.0, 14, 4);
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, -1, -14.2, 10.2, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F3C7A1';
+    ctx.beginPath();
+    ctx.arc(9.8, -11.2, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Right arm holding compact mortar blaster
+    ctx.fillStyle = '#5C613D';
+    traceRoundRect(ctx, -1, 8, 11.8, 6.2, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Compact olive/brass toy mortar launcher
+    ctx.fillStyle = '#4A4E2F';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, r * 0.34, 5.5, r * 0.96, 10.2, 3.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#D97706';
+    ctx.fillRect(r * 0.96, 6.6, 3.8, 8);
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(r * 1.18, 7.2, 3, 6.8);
+    drawHeroMuzzleFlash(ctx, r * 1.44, 10.6, p.muzzleFlashTimer, '#F97316', '#FEF08A', 1.12);
+
+    ctx.fillStyle = '#F3C7A1';
+    ctx.beginPath();
+    ctx.arc(r * 0.56, 10.8, 3.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Olive-drab officer torso
+    ctx.fillStyle = '#6B7046';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.66, r * 0.92, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Shoulder star straps
+    ctx.fillStyle = '#4E5233';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.6;
+    traceRoundRect(ctx, -3.5, -14.8, 7, 4.4, 1.5);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -3.5, 10.4, 7, 4.4, 1.5);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FACC15';
-    ctx.fillRect(r * 0.96, -5.5, 4, 11);
-    if (p.muzzleFlashTimer > 0) {
-      ctx.fillStyle = '#FEF08A';
-      ctx.strokeStyle = '#F97316';
-      ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, -12.6, 1.5, 0, Math.PI * 2);
+    ctx.arc(0, 12.6, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Medal row gleaming on forward chest (+X)
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.arc(8.2, -5.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.arc(9.4, -1.6, 2.5, 0, Math.PI * 2);
+    ctx.arc(9.4, 2.8, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#CBD5E1';
+    ctx.beginPath();
+    ctx.arc(8.2, 6.4, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Face rim & grey sideburns
+    ctx.fillStyle = '#F3C7A1';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(1.4, 0, r * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Iconic fluffy white handlebar mustache projecting forward
+    ctx.fillStyle = '#F1F5F9';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(7.5, 0);
+    ctx.quadraticCurveTo(9.5, -9, 4.2, -10.4);
+    ctx.quadraticCurveTo(12.2, -6.4, 11.2, 0);
+    ctx.quadraticCurveTo(12.2, 6.4, 4.2, 10.4);
+    ctx.quadraticCurveTo(9.5, 9, 7.5, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Oversized olive peaked officer cap
+    ctx.fillStyle = '#6B7046';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(-1.4, 0, r * 0.72, r * 0.84, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Dark cap band & glossy curved visor (+X)
+    ctx.fillStyle = '#2B2B20';
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.ellipse(5.5, 0, 5.8, r * 0.66, 0, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold cap emblem badge
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(5.4, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  } else if (p.characterId === 'nuclear_scientist') {
+    // Prof. Sparkplug (Hero 3): Wild spiky white hair, glowing green goggles,
+    // white lab coat with sky-blue lapels, sparkling lime plasma gloves
+    const lowerAngle = Math.round((p.moveAngle ?? 0) / (Math.PI / 4)) * (Math.PI / 4);
+    const coatSway = moving ? Math.sin(p.walkPhase * 1.15) * 3.2 : 0;
+    const sparkPulse = 0.5 + 0.5 * Math.sin(p.orbitAngle * 9 + p.walkPhase * 2);
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 3.4 : 0;
+
+    // Layer 1: Flowing lab coat tails + 8-direction legs
+    ctx.save();
+    ctx.rotate(lowerAngle);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-3, -10.5);
+    ctx.lineTo(-r * 1.1, -12.5 + coatSway * 0.55);
+    ctx.quadraticCurveTo(-r * 0.9, coatSway * 0.5, -r * 1.1, 12.5 + coatSway * 0.55);
+    ctx.lineTo(-3, 10.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    drawSplitLowerBody(ctx, r, lowerAngle, moving, p.walkPhase, '#334155', '#27272A', '#1E293B', '#94A3B8');
+
+    // Layer 2: Upper body & crackling energy hands aimed independently
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.translate(-recoil * 0.2, 0);
+
+    // Extended white-coated arms projecting crackling lime sparks
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, -1, -14.8, 12.5, 6.2, 3);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -1, 8.6, 12.5, 6.2, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing lime energy crackles around both gloved hands
+    for (const side of [-1, 1]) {
+      const hy = side * 11.7;
+      ctx.fillStyle = p.muzzleFlashTimer > 0 ? '#D9F99D' : '#84CC16';
+      ctx.globalAlpha = 0.72 + sparkPulse * 0.24;
       ctx.beginPath();
-      ctx.arc(r * 1.38, 0, 8.5, 0, Math.PI * 2);
+      ctx.arc(13.2, hy, (p.muzzleFlashTimer > 0 ? 5.8 : 4.2) + sparkPulse * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      ctx.fillStyle = '#E2E8F0';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.arc(12.2, hy, 3.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
-    ctx.restore();
 
-    ctx.fillStyle = '#65A30D';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.arc(0, 1, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    drawHeroMuzzleFlash(ctx, 16.5, 0, p.muzzleFlashTimer, '#4ADE80', '#ECFCCB', 0.95);
 
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.fillStyle = '#FACC15';
-    ctx.beginPath();
-    ctx.arc(-6, 8, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#38BDF8';
-    ctx.beginPath();
-    ctx.arc(0, 9.5, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#F97316';
-    ctx.beginPath();
-    ctx.arc(6, 8, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#F1F5F9';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(-4.5, 2, 5.5, 3, -0.2, 0, Math.PI * 2);
-    ctx.ellipse(4.5, 2, 5.5, 3, 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#4D7C0F';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(0, -6, r * 0.92, r * 0.56, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#FACC15';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, -8, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#1E293B';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.ellipse(0, -1.5, r * 0.78, 4.5, 0, 0, Math.PI);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  } else if (p.characterId === 'nuclear_scientist') {
-    ctx.fillStyle = '#F8FAFC';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-12, -3);
-    ctx.lineTo(-16 - flutter * 0.4, r * 0.88 + flutter * 0.6);
-    ctx.lineTo(16 + flutter * 0.4, r * 0.88 - flutter * 0.6);
-    ctx.lineTo(12, -3);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    drawBoots(ctx, r, stride);
-
+    // Lab coat torso with sky-blue lapels
     ctx.fillStyle = '#FFFFFF';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.7;
     ctx.beginPath();
-    ctx.arc(0, 1, r * 0.92, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r * 0.62, r * 0.88, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#F1F5F9';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.6;
+    ctx.fillStyle = '#7DD3FC';
     ctx.beginPath();
-    for (let i = 0; i < 9; i++) {
-      const a = Math.PI + (i * Math.PI) / 8;
-      const rad = i % 2 === 0 ? r * 1.15 : r * 0.72;
-      const hx = Math.cos(a) * rad;
-      const hy = -4 + Math.sin(a) * rad;
+    ctx.moveTo(4, -7.5);
+    ctx.lineTo(9.8, -1.8);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(9.8, 1.8);
+    ctx.lineTo(4, 7.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(5.2, -1.2, 4.4, 2.4);
+
+    // Head base
+    ctx.fillStyle = '#F3C7A1';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(1.2, 0, r * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wild spiky white hair fanning out around back & sides (-X)
+    ctx.fillStyle = '#E2E8F0';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.3;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * 0.38 + (i * (Math.PI * 1.24)) / 10;
+      const rad = i % 2 === 0 ? r * 1.05 : r * 0.62;
+      const hx = -1.2 + Math.cos(a) * rad;
+      const hy = Math.sin(a) * rad;
       if (i === 0) ctx.moveTo(hx, hy);
       else ctx.lineTo(hx, hy);
     }
@@ -2273,464 +3667,806 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#FDE68A';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(0, -2, r * 0.62, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    const gx = Math.cos(p.aimAngle) * 2.2;
-    const gy = Math.sin(p.aimAngle) * 1.8;
+    // Oversized olive-rimmed glowing lime-green goggles (+X)
     ctx.fillStyle = '#4ADE80';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(gx - 5.5, gy - 2.5, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(gx + 5.5, gy - 2.5, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#ECFDF5';
-    ctx.beginPath();
-    ctx.arc(gx - 7, gy - 4, 1.8, 0, Math.PI * 2);
-    ctx.arc(gx + 4, gy - 4, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (p.characterId === 'admiral') {
-    // Commodore Tubboat: Oversized captain's hat, rubber ducky sidekick, and giant binoculars
-    drawBoots(ctx, r, stride);
-
-    // Giant binoculars held forward toward aimAngle
-    ctx.save();
-    ctx.rotate(p.aimAngle);
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.6;
-    traceRoundRect(ctx, r * 0.45, -9, r * 0.72, 7.5, 2.5);
-    ctx.fill();
-    ctx.stroke();
-    traceRoundRect(ctx, r * 0.45, 1.5, r * 0.72, 7.5, 2.5);
-    ctx.fill();
-    ctx.stroke();
-    // Cyan binocular lenses
-    ctx.fillStyle = '#38BDF8';
-    ctx.fillRect(r * 1.05, -7.5, 3, 4.5);
-    ctx.fillRect(r * 1.05, 3, 3, 4.5);
-    ctx.restore();
-
-    // Navy commodore coat & gold epaulettes
-    ctx.fillStyle = '#1E3A8A';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 2, r * 0.96, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#FACC15';
-    ctx.lineWidth = 2.2;
-    traceRoundRect(ctx, -r * 0.96, -3, 7, 6, 2);
-    ctx.fill();
-    ctx.stroke();
-    traceRoundRect(ctx, r * 0.96 - 7, -3, 7, 6, 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Face
-    ctx.fillStyle = '#FED7AA';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(0, -1, r * 0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Oversized crisp white & navy captain's hat
-    ctx.fillStyle = '#F8FAFC';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(0, -6, r * 0.98, r * 0.56, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Gold cap button & visor brim
-    ctx.fillStyle = '#FACC15';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, -8, 3.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#0F172A';
+    ctx.strokeStyle = '#3F6212';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.ellipse(0, -1, r * 0.78, 4, 0, 0, Math.PI);
-    ctx.closePath();
+    ctx.arc(7.8, -5.2, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(7.8, 5.2, 4.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Rubber ducky sidekick perched on left shoulder
-    const duckBob = Math.sin(p.walkPhase * 1.3) * 1.8;
+    // Goggle highlights
+    ctx.fillStyle = '#ECFCCB';
+    ctx.beginPath();
+    ctx.arc(8.8, -6.4, 1.5, 0, Math.PI * 2);
+    ctx.arc(8.8, 4.0, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  } else if (p.characterId === 'admiral') {
+    // Commodore Tubboat (Hero 4): Navy coat, fringed gold epaulettes, yellow rubber ducky
+    // on left shoulder, giant slate binoculars, crisp white/navy captain's cap
+    const lowerAngle = Math.round((p.moveAngle ?? 0) / (Math.PI / 4)) * (Math.PI / 4);
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 3.8 : 0;
+    const duckBob = Math.sin(p.walkPhase * 1.3) * 1.4;
+
+    // Layer 1: Lower body aligned to 8 movement directions
+    drawSplitLowerBody(ctx, r, lowerAngle, moving, p.walkPhase, '#1E3A5F', '#18181B', '#0F172A', '#FACC15');
+
+    // Layer 2: Upper body & giant binoculars aligned to aimAngle
     ctx.save();
-    ctx.translate(-r * 0.92, -6 + duckBob);
+    ctx.rotate(p.aimAngle);
+    ctx.translate(-recoil * 0.2, 0);
+
+    // Arms & giant binoculars held forward along aimAngle
+    ctx.save();
+    ctx.translate(-recoil, 0);
+
+    ctx.fillStyle = '#1E3A5F';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, -1, -13.6, 12.2, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -1, 7.6, 12.2, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Double gold navy cuff rings
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(7.4, -13.2, 2.2, 5.2);
+    ctx.fillRect(7.4, 8, 2.2, 5.2);
+
+    // Giant dual binoculars
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, r * 0.42, -8.8, r * 0.78, 7.2, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, r * 0.42, 1.6, r * 0.78, 7.2, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(r * 1.04, -7.2, 3.2, 4);
+    ctx.fillRect(r * 1.04, 3.2, 3.2, 4);
+    drawHeroMuzzleFlash(ctx, r * 1.34, 0, p.muzzleFlashTimer, '#38BDF8', '#E0F2FE', 1.05);
+
+    // Hands gripping binoculars
+    ctx.fillStyle = '#F3C7A1';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(r * 0.62, -9.2, 3.3, 0, Math.PI * 2);
+    ctx.arc(r * 0.62, 9.2, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Navy commodore double-breasted coat
+    ctx.fillStyle = '#1E3A5F';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.62, r * 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // White collar & dark tie
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.moveTo(4.2, -3.5);
+    ctx.lineTo(9.2, 0);
+    ctx.lineTo(4.2, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.arc(8.2, -4, 1.2, 0, Math.PI * 2);
+    ctx.arc(8.2, 4, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fringed gold epaulettes on both shoulders
+    for (const side of [-1, 1]) {
+      const ey = side * 12.6;
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.1;
+      traceRoundRect(ctx, -4.8, ey - 3.6, 9.2, 7.2, 2.8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-2, ey + side * 0.9);
+      ctx.lineTo(-2, ey + side * 3);
+      ctx.moveTo(0.8, ey + side * 0.9);
+      ctx.lineTo(0.8, ey + side * 3);
+      ctx.stroke();
+    }
+
+    // Rubber ducky perched on left shoulder (-Y)
+    ctx.save();
+    ctx.translate(-1.5 + duckBob * 0.4, -12.8);
     ctx.fillStyle = '#FACC15';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 2, 6, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 5.2, 4.1, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(1, -3, 4.2, 0, Math.PI * 2);
+    ctx.arc(2.5, 0, 3.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#F97316';
     ctx.beginPath();
-    ctx.moveTo(4.5, -3.5);
-    ctx.lineTo(8.5, -2.5);
-    ctx.lineTo(4.5, -1.5);
+    ctx.moveTo(5.6, -1.6);
+    ctx.lineTo(8.8, 0);
+    ctx.lineTo(5.6, 1.6);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
+
+    // Head base + brown hair peeking behind
+    ctx.fillStyle = '#5C4033';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-1, 0, r * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp white & navy captain's peaked cap
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(-1.4, 0, r * 0.72, r * 0.84, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Navy cap band & glossy black brim
+    ctx.fillStyle = '#0F172A';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(5.8, 0, 5.4, r * 0.62, 0, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold chin band & crest badge
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(2.6, 0, 7.6, -Math.PI * 0.36, Math.PI * 0.36);
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(5.4, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.restore();
   } else if (p.characterId === 'artillery_ace') {
-    // Capt. Triggerfinger: Orange flak vest, dome helmet, brass goggles & mortar rangefinder
-    drawBoots(ctx, r, stride);
+    // Capt. Triggerfinger (Hero 6): Bright orange flak vest, ammo bandolier,
+    // orange earmuffs, slate dome helmet, brass goggles, mortar launcher
+    const lowerAngle = Math.round((p.moveAngle ?? 0) / (Math.PI / 4)) * (Math.PI / 4);
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 4.5 : 0;
 
+    // Layer 1: Lower body aligned to 8 movement directions
+    drawSplitLowerBody(ctx, r, lowerAngle, moving, p.walkPhase, '#475569', '#27272A', '#334155', '#CBD5E1');
+
+    // Layer 2: Upper body & orange mortar blaster aligned to aimAngle
     ctx.save();
     ctx.rotate(p.aimAngle);
+    ctx.translate(-recoil * 0.25, 0);
+
+    // Arms & orange flak mortar tube
+    ctx.save();
+    ctx.translate(-recoil, 0);
+
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, -1, -14.2, 10.2, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F3C7A1';
+    ctx.beginPath();
+    ctx.arc(9.8, -11.2, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#475569';
+    traceRoundRect(ctx, -1, 7.6, 11.4, 6.2, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Stubby orange/slate mortar blaster
     ctx.fillStyle = '#EA580C';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    traceRoundRect(ctx, r * 0.18, -6.5, r * 0.95, 13, 3.5);
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, r * 0.3, 5.2, r * 0.96, 10.2, 3);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FACC15';
-    ctx.fillRect(r * 0.92, -4.5, 4, 9);
-    if (p.muzzleFlashTimer > 0) {
-      ctx.fillStyle = '#FEF08A';
-      ctx.strokeStyle = '#FB923C';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(r * 1.32, 0, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
+    ctx.fillRect(r * 0.98, 6.3, 3.6, 8);
+    drawHeroMuzzleFlash(ctx, r * 1.4, 10.3, p.muzzleFlashTimer, '#F97316', '#FEF08A', 1.15);
 
-    // Flak body
-    ctx.fillStyle = '#FB923C';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
+    ctx.fillStyle = '#F3C7A1';
     ctx.beginPath();
-    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+    ctx.arc(r * 0.52, 10.5, 3.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
 
-    // Earmuffs
+    // Bright orange tactical flak vest
     ctx.fillStyle = '#F97316';
-    ctx.lineWidth = 2.2;
-    traceRoundRect(ctx, -r * 0.92, -6, 6, 10, 2.5);
-    ctx.fill();
-    ctx.stroke();
-    traceRoundRect(ctx, r * 0.92 - 6, -6, 6, 10, 2.5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Helmet & brass goggles
-    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = OUTLINE_COLOR;
     ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.arc(0, -2, r * 0.68, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r * 0.64, r * 0.9, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    const gx = Math.cos(p.aimAngle) * 2.2;
-    const gy = Math.sin(p.aimAngle) * 1.8;
+    // Diagonal brass ammo bandolier across shoulders
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-6, -10.5);
+    ctx.lineTo(8, 10.5);
+    ctx.stroke();
     ctx.fillStyle = '#FACC15';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(gx - 5, gy - 2, 4.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(gx + 5, gy - 2, 4.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#38BDF8';
-    ctx.beginPath();
-    ctx.arc(gx - 5, gy - 2, 2.2, 0, Math.PI * 2);
-    ctx.arc(gx + 5, gy - 2, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (p.characterId === 'cyber_commando') {
-    // Lt. Glitchbyte: Indigo armor, violet pauldrons, cyan visor & shoulder antenna
-    drawBoots(ctx, r, stride);
-
-    // Subtle energy pulse emitter forward
-    ctx.save();
-    ctx.rotate(p.aimAngle);
-    ctx.fillStyle = '#312E81';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.8;
-    traceRoundRect(ctx, r * 0.25, -5, r * 0.85, 10, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#22D3EE';
-    ctx.fillRect(r * 0.88, -3, 4, 6);
-    ctx.restore();
-
-    // Indigo armor torso
-    ctx.fillStyle = '#312E81';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Violet shoulder pads
-    ctx.fillStyle = '#A855F7';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(-11, 1, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(11, 1, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Helmet + crest + neon cyan visor
-    ctx.fillStyle = '#1E1B4B';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.arc(0, -2, r * 0.68, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#C084FC';
-    ctx.lineWidth = 1.8;
-    traceRoundRect(ctx, -2.5, -12, 5, 7, 1.5);
-    ctx.fill();
-    ctx.stroke();
-
-    const gx = Math.cos(p.aimAngle) * 2.5;
-    const gy = Math.sin(p.aimAngle) * 2;
-    ctx.fillStyle = '#22D3EE';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2;
-    traceRoundRect(ctx, gx - 9, gy - 4.5, 18, 6, 2.5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Shoulder antenna tip
-    ctx.fillStyle = '#22D3EE';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(12, -10, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (p.characterId === 'ballistics_engineer') {
-    // Eng. Ricochet: Cyan tech jacket, railgun carbine & dual cyan visor helmet
-    drawBoots(ctx, r, stride);
-
-    // Sleek coil rail-carbine held toward aimAngle
-    ctx.save();
-    ctx.rotate(p.aimAngle);
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.8;
-    traceRoundRect(ctx, r * 0.25, -4.5, r * 1.1, 9, 2.5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#22D3EE';
-    ctx.fillRect(r * 0.65, -3, 3.5, 6);
-    ctx.fillRect(r * 0.95, -3, 3.5, 6);
-    if (p.muzzleFlashTimer > 0) {
-      ctx.fillStyle = '#ECFEFF';
-      ctx.strokeStyle = '#22D3EE';
-      ctx.lineWidth = 2.2;
+    for (let i = -2; i <= 2; i++) {
       ctx.beginPath();
-      ctx.arc(r * 1.48, 0, 7.5, 0, Math.PI * 2);
+      ctx.arc(1 + i * 2.8, i * 4.1, 1.8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
     }
-    ctx.restore();
 
-    // Cyan tech torso & dark slate chest plate
-    ctx.fillStyle = '#0E7490';
+    // Heavy orange earmuffs on both sides (±Y)
+    ctx.fillStyle = '#EA580C';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, -3.5, -15, 7.6, 5.4, 2.5);
     ctx.fill();
     ctx.stroke();
+    traceRoundRect(ctx, -3.5, 9.6, 7.6, 5.4, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Matte slate-grey rounded dome helmet
+    ctx.fillStyle = '#526067';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.7;
+    ctx.beginPath();
+    ctx.arc(0.4, 0, r * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Helmet rivets
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(-4.5, -6, 1.3, 0, Math.PI * 2);
+    ctx.arc(-4.5, 6, 1.3, 0, Math.PI * 2);
+    ctx.arc(0.5, -8, 1.3, 0, Math.PI * 2);
+    ctx.arc(0.5, 8, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Chunky brass pilot goggles with sky-blue lenses (+X)
+    ctx.fillStyle = '#38BDF8';
+    ctx.strokeStyle = '#CA8A04';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(8.2, -4.6, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(8.2, 4.6, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#E0F2FE';
+    ctx.beginPath();
+    ctx.arc(9.2, -5.6, 1.2, 0, Math.PI * 2);
+    ctx.arc(9.2, 3.6, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  } else if (p.characterId === 'cyber_commando') {
+    // Lt. Glitchbyte (Hero 7): Dark slate & violet cyber armor, glowing cyan core,
+    // full-face helmet with purple crest, glowing cyan visor & left antenna
+    const lowerAngle = Math.round((p.moveAngle ?? 0) / (Math.PI / 4)) * (Math.PI / 4);
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 3.8 : 0;
+
+    // Layer 1: Lower body with purple knee pads aligned to 8 movement directions
+    drawSplitLowerBody(ctx, r, lowerAngle, moving, p.walkPhase, '#1E293B', '#111827', '#334155', '#94A3B8', undefined, '#8B5CF6');
+
+    // Layer 2: Upper body & cyan EMP pulse emitter aimed independently
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.translate(-recoil * 0.2, 0);
+
+    // Arms & dark-purple/cyan energy pulse emitter
+    ctx.save();
+    ctx.translate(-recoil, 0);
 
     ctx.fillStyle = '#1E293B';
-    ctx.lineWidth = 2;
-    traceRoundRect(ctx, -9, -2, 18, 13, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Engineer dome helmet & dual cyan optic visor
-    ctx.fillStyle = '#334155';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.arc(0, -2, r * 0.68, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#FACC15';
-    ctx.lineWidth = 1.8;
-    traceRoundRect(ctx, -2.5, -11, 5, 6, 1.5);
-    ctx.fill();
-    ctx.stroke();
-
-    const gx = Math.cos(p.aimAngle) * 2.4;
-    const gy = Math.sin(p.aimAngle) * 1.8;
-    ctx.fillStyle = '#0F172A';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 1.8;
-    traceRoundRect(ctx, gx - 8.5, gy - 4.5, 17, 6.5, 2.5);
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, -1, -14.2, 10.8, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -1, 7.6, 11.4, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Violet forearm bracers
+    ctx.fillStyle = '#8B5CF6';
+    ctx.fillRect(4, -13.6, 4.6, 4.8);
+    ctx.fillRect(4.4, 8.2, 4.6, 4.8);
+
+    // Compact cyber pulse emitter forward (+X)
+    ctx.fillStyle = '#312E81';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, r * 0.36, -5.2, r * 0.88, 10.4, 3);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#22D3EE';
-    ctx.beginPath();
-    ctx.arc(gx - 4, gy - 1.2, 2.2, 0, Math.PI * 2);
-    ctx.arc(gx + 4, gy - 1.2, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (p.characterId === 'fortification_officer') {
-    // Corp. Sandbag: Emerald armored vest, metallic pads, amber hard-hat & turret beacon
-    drawBoots(ctx, r, stride);
+    ctx.fillRect(r * 0.96, -3.2, 3.8, 6.4);
+    drawHeroMuzzleFlash(ctx, r * 1.38, 0, p.muzzleFlashTimer, '#22D3EE', '#ECFEFF', 1.1);
 
-    // Compact turret-deployer transceiver pod held toward aimAngle
-    ctx.save();
-    ctx.rotate(p.aimAngle);
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.6;
-    traceRoundRect(ctx, r * 0.35, -6, r * 0.72, 12, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#34D399';
-    ctx.beginPath();
-    ctx.arc(r * 0.78, 0, 3.5, 0, Math.PI * 2);
-    ctx.fill();
     ctx.restore();
 
-    // Emerald pioneer vest
-    ctx.fillStyle = '#047857';
+    // Cyber armored torso
+    ctx.fillStyle = '#312E81';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 2, r * 0.96, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Metallic shoulder pads
-    ctx.fillStyle = '#94A3B8';
-    ctx.lineWidth = 2.2;
-    traceRoundRect(ctx, -r * 0.94, -3, 7, 7, 2);
-    ctx.fill();
-    ctx.stroke();
-    traceRoundRect(ctx, r * 0.94 - 7, -3, 7, 7, 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Bright amber hard-hat with brim
-    ctx.fillStyle = '#F59E0B';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.arc(0, -2, r * 0.72, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r * 0.64, r * 0.9, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#FEF08A';
-    ctx.lineWidth = 1.8;
-    traceRoundRect(ctx, -2.5, -10.5, 5, 6, 1.5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Shoulder beacon antenna
-    ctx.fillStyle = '#34D399';
-    ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 1.8;
+    // Glowing cyan chest core peek
+    ctx.fillStyle = '#22D3EE';
     ctx.beginPath();
-    ctx.arc(-11, -9, 3.2, 0, Math.PI * 2);
+    ctx.arc(8.6, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Violet armored pauldrons
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#9333EA';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.2;
+      traceRoundRect(ctx, -5, side * 12.2 - 4, 10, 8, 3.2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // High-tech dark slate helmet
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.7;
+    ctx.beginPath();
+    ctx.arc(0.8, 0, r * 0.68, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  } else {
-    // Quartermaster Crate: Clipboards, steaming coffee mug, and cargo vest
-    drawBoots(ctx, r, stride);
 
-    // Held clipboard toward aimAngle
+    // Purple central mohawk crest
+    ctx.fillStyle = '#A855F7';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, -9.8, -3.1, 14.5, 6.2, 2.2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wide glowing cyan tactical visor (+X)
+    ctx.fillStyle = '#22D3EE';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, 5.2, -8.2, 5.8, 16.4, 2.8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#CFFAFE';
+    ctx.fillRect(6.8, -5.6, 2.2, 4.5);
+    ctx.fillRect(6.8, 1.4, 2.2, 4.5);
+
+    // Left-side glowing cyan antenna (-Y)
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(-1, -10.5);
+    ctx.lineTo(-9.5, -13.5);
+    ctx.stroke();
+    ctx.fillStyle = '#22D3EE';
+    ctx.beginPath();
+    ctx.arc(-9.8, -13.6, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  } else if (p.characterId === 'ballistics_engineer') {
+    // Eng. Ricochet (Hero 8): Teal tactical fatigues, grey armor vest with cyan strip,
+    // long cyan coil rail-carbine, grey helmet with gold top rail & glowing dual cyan visor
+    const lowerAngle = Math.round((p.moveAngle ?? 0) / (Math.PI / 4)) * (Math.PI / 4);
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 4.6 : 0;
+
+    // Layer 1: Lower body with slate knee pads aligned to 8 movement directions
+    drawSplitLowerBody(ctx, r, lowerAngle, moving, p.walkPhase, '#1F7A82', '#2B2B2F', '#334155', '#94A3B8', undefined, '#64748B');
+
+    // Layer 2: Upper body & long coil rail-carbine aimed independently
     ctx.save();
     ctx.rotate(p.aimAngle);
-    ctx.fillStyle = '#B45309';
+    ctx.translate(-recoil * 0.25, 0);
+
+    // Arms & sleek coil railgun carbine
+    ctx.save();
+    ctx.translate(-recoil, 0);
+
+    // Left support sleeve
+    ctx.fillStyle = '#1F7A82';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 2.5;
-    traceRoundRect(ctx, r * 0.42, -7.5, r * 0.72, 15, 2.5);
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, -1, -13.6, 14.5, 5.8, 2.8);
+    ctx.fill();
+    ctx.stroke();
+    // Right trigger sleeve
+    traceRoundRect(ctx, -1, 7.6, 11.4, 5.8, 2.8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Long slate & glowing-cyan coil rail-carbine angled cleanly along +X
+    const railY = 3.5;
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.4;
+    traceRoundRect(ctx, r * 0.16, railY - 3.8, r * 1.48, 7.6, 2.4);
+    ctx.fill();
+    ctx.stroke();
+    // Glowing cyan electromagnetic coils
+    ctx.fillStyle = '#22D3EE';
+    ctx.fillRect(r * 0.72, railY - 2.3, 3.2, 4.6);
+    ctx.fillRect(r * 1.02, railY - 2.3, 3.2, 4.6);
+    ctx.fillRect(r * 1.32, railY - 2.3, 2.8, 4.6);
+    drawHeroMuzzleFlash(ctx, r * 1.72, railY, p.muzzleFlashTimer, '#22D3EE', '#ECFEFF', 1.15);
+
+    // Brown tactical gloves gripping carbine
+    ctx.fillStyle = '#785A40';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(r * 0.92, railY - 3.8, 3.2, 0, Math.PI * 2);
+    ctx.arc(r * 0.42, railY + 4.8, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Teal jacket + dark slate tactical armor vest
+    ctx.fillStyle = '#1F7A82';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.62, r * 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#475569';
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, -6, -8.5, 13, 17, 3.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing cyan chest conduit strip
+    ctx.strokeStyle = '#22D3EE';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(5.8, -5.5);
+    ctx.lineTo(8.5, -1.5);
+    ctx.stroke();
+
+    // Grey shoulder armor pads
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#64748B';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.1;
+      traceRoundRect(ctx, -4.5, side * 12.2 - 3.6, 8.8, 7.2, 2.8);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Slate tactical dome helmet
+    ctx.fillStyle = '#52636D';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.7;
+    ctx.beginPath();
+    ctx.arc(0.6, 0, r * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold center rail & front NVG mount
+    ctx.fillStyle = '#CA8A04';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.8;
+    traceRoundRect(ctx, -8.6, -2.8, 16.2, 5.6, 1.8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Dual glowing cyan visor optics (+X)
+    ctx.fillStyle = '#0F172A';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    traceRoundRect(ctx, 5.2, -8, 5.6, 16, 2.4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22D3EE';
+    traceRoundRect(ctx, 6.8, -6.2, 2.8, 4.8, 1);
+    ctx.fill();
+    traceRoundRect(ctx, 6.8, 1.4, 2.8, 4.8, 1);
+    ctx.fill();
+
+    ctx.restore();
+  } else if (p.characterId === 'fortification_officer') {
+    // Corp. Sandbag (Hero 9): Forest-green vest, metallic shoulder pads,
+    // amber-yellow hard-hat with front badge, olive headset & boom mic, green-tipped walkie-talkie
+    const lowerAngle = Math.round((p.moveAngle ?? 0) / (Math.PI / 4)) * (Math.PI / 4);
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 3.2 : 0;
+
+    // Layer 1: Lower body with olive-brown knee pads aligned to 8 movement directions
+    drawSplitLowerBody(ctx, r, lowerAngle, moving, p.walkPhase, '#2F5E41', '#3B342D', '#4A4338', '#94A3B8', undefined, '#6B624C');
+
+    // Layer 2: Upper body & turret-deployer radio transceiver aimed independently
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.translate(-recoil * 0.18, 0);
+
+    // Arms & handheld walkie-talkie / turret beacon (-Y left hand)
+    ctx.save();
+    ctx.translate(-recoil, 0);
+
+    ctx.fillStyle = '#536E48';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, -1, -14.2, 11.8, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -1, 8.2, 10.2, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Right hand
+    ctx.fillStyle = '#F3C7A1';
+    ctx.beginPath();
+    ctx.arc(9.8, 11.2, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Slate walkie-talkie / deployer transceiver with glowing green antenna tip
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, r * 0.42, -14.5, 8.8, 10.5, 2.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#A7F3D0';
+    ctx.fillRect(r * 0.56, -12.6, 5.6, 3.4);
+    // Glowing green radio antenna extending forward
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.94, -10.8);
+    ctx.lineTo(r * 1.32, -10.8);
+    ctx.stroke();
+    ctx.fillStyle = '#4ADE80';
+    ctx.beginPath();
+    ctx.arc(r * 1.36, -10.8, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    drawHeroMuzzleFlash(ctx, r * 1.48, -10.8, p.muzzleFlashTimer, '#34D399', '#D1FAE5', 0.85);
+
+    // Left hand gripping radio
+    ctx.fillStyle = '#F3C7A1';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(r * 0.54, -9.8, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Olive-green utility vest torso
+    ctx.fillStyle = '#5B754E';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.62, r * 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Metallic grey shoulder pads
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#8B949E';
+      ctx.strokeStyle = OUTLINE_COLOR;
+      ctx.lineWidth = 2.2;
+      traceRoundRect(ctx, -4.8, side * 12.2 - 3.8, 9.2, 7.6, 2.8);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Dark olive headset earcups & boom mic
+    ctx.fillStyle = '#5B5941';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.1;
+    traceRoundRect(ctx, -2.5, -13.8, 6.2, 4.4, 2);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -2.5, 9.4, 6.2, 4.4, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(3.2, -11.6);
+    ctx.quadraticCurveTo(9.8, -10.2, 10.6, -2.5);
+    ctx.stroke();
+
+    // Iconic glossy amber-yellow hard-hat with front ridge & chevron badge
+    ctx.fillStyle = '#F59E0B';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0.4, 0, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Front brim extending along +X
+    ctx.fillStyle = '#FBBF24';
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.ellipse(6.5, 0, 5.2, r * 0.56, 0, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Central ridge crest + glossy specular highlight
+    ctx.fillStyle = '#FDE047';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.8;
+    traceRoundRect(ctx, -9.2, -3.2, 18.6, 6.4, 2.2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  } else {
+    // Quartermaster Crate (Hero 5): Khaki-tan cargo vest with orange pockets,
+    // steel-blue baseball cap with gold shield badge, steaming coffee mug & wooden clipboard
+    const lowerAngle = Math.round((p.moveAngle ?? 0) / (Math.PI / 4)) * (Math.PI / 4);
+    const recoil = p.muzzleFlashTimer > 0 ? Math.min(1, p.muzzleFlashTimer / 0.085) * 3.4 : 0;
+
+    // Layer 1: Khaki-tan cargo trousers with orange pocket flaps aligned to 8 movement directions
+    drawSplitLowerBody(ctx, r, lowerAngle, moving, p.walkPhase, '#B5A17E', '#3A3531', '#52525B', '#CBD5E1', '#D97706');
+
+    // Layer 2: Upper body, clipboard & steaming coffee mug aimed independently
+    ctx.save();
+    ctx.rotate(p.aimAngle);
+    ctx.translate(-recoil * 0.2, 0);
+
+    // Arms & dual props
+    ctx.save();
+    ctx.translate(-recoil, 0);
+
+    // Slate-grey sleeves
+    ctx.fillStyle = '#64748B';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.3;
+    traceRoundRect(ctx, -1, -14.2, 11.2, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    traceRoundRect(ctx, -1, 8.2, 11.2, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wooden clipboard held forward-left (-Y)
+    ctx.fillStyle = '#925F3A';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.2;
+    traceRoundRect(ctx, r * 0.36, -13.6, r * 0.68, 12.2, 2.2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(r * 0.52, -5.5, r * 0.5, 11);
+    ctx.fillRect(r * 0.48, -11.8, r * 0.46, 8.6);
     ctx.fillStyle = '#94A3B8';
-    ctx.fillRect(r * 0.44, -2.5, 3, 5);
+    ctx.fillRect(r * 0.38, -9.2, 2.6, 3.6);
+
+    // Steaming white coffee mug on right side (+Y)
+    ctx.fillStyle = '#F8FAFC';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.arc(r * 0.72, 10.6, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#5C3A21';
+    ctx.beginPath();
+    ctx.arc(r * 0.72, 10.6, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Subtle steam wisp
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.7)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.72, 10.6);
+    ctx.quadraticCurveTo(r * 0.72 + Math.sin(p.orbitAngle * 5) * 2.5, 7, r * 0.72, 4.2);
+    ctx.stroke();
+
+    drawHeroMuzzleFlash(ctx, r * 1.18, -2, p.muzzleFlashTimer, '#F59E0B', '#FEF08A', 0.92);
     ctx.restore();
 
-    // Tan cargo vest over slate sleeves
-    ctx.fillStyle = '#475569';
+    // Slate shirt under khaki-tan utility vest
+    ctx.fillStyle = '#64748B';
     ctx.strokeStyle = OUTLINE_COLOR;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.7;
     ctx.beginPath();
-    ctx.arc(0, 2, r * 0.95, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, r * 0.62, r * 0.88, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#D97706';
-    ctx.lineWidth = 2.4;
-    traceRoundRect(ctx, -r * 0.75, -4, r * 1.5, r * 1.1, 4);
+    ctx.fillStyle = '#C2AE8A';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.1;
+    traceRoundRect(ctx, -6, -9.2, 12.6, 18.4, 3.5);
     ctx.fill();
     ctx.stroke();
 
-    // Cargo vest pockets
-    ctx.fillStyle = '#F59E0B';
-    ctx.lineWidth = 1.6;
-    ctx.fillRect(-10, 4, 6, 5.5);
-    ctx.strokeRect(-10, 4, 6, 5.5);
-    ctx.fillRect(4, 4, 6, 5.5);
-    ctx.strokeRect(4, 4, 6, 5.5);
+    // Orange-tan vest cargo pockets
+    ctx.fillStyle = '#D98E38';
+    ctx.fillRect(2, -7.8, 4, 4.5);
+    ctx.fillRect(2, 3.3, 4, 4.5);
 
-    // Head & practical visor cap
-    ctx.fillStyle = '#FDE68A';
+    // Friendly head base with brown hair
+    ctx.fillStyle = '#F3C7A1';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(1.2, 0, r * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#6B4F3A';
+    ctx.beginPath();
+    ctx.arc(-1.8, 0, r * 0.56, Math.PI * 0.45, Math.PI * 1.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Steel-blue baseball cap with forward visor & gold shield badge
+    ctx.fillStyle = '#5B89B0';
     ctx.strokeStyle = OUTLINE_COLOR;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(0, -3, r * 0.62, 0, Math.PI * 2);
+    ctx.arc(-0.4, 0, r * 0.62, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#0EA5E9';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.ellipse(0, -7, r * 0.66, r * 0.36, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // White coffee mug on left side
-    ctx.fillStyle = '#F8FAFC';
-    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.fillStyle = '#4A7396';
     ctx.lineWidth = 2.2;
-    traceRoundRect(ctx, -r * 1.05, -2, 8.5, 9, 2);
+    ctx.beginPath();
+    ctx.ellipse(6.8, 0, 6.2, r * 0.48, 0, -Math.PI * 0.48, Math.PI * 0.48);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#78350F';
-    ctx.fillRect(-r * 1.05 + 1.5, -0.5, 5.5, 3);
+
+    // Gold shield badge on front crown
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = OUTLINE_COLOR;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(5.2, 0, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   ctx.restore();
@@ -2748,20 +4484,6 @@ function drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerState): void {
   ctx.fillRect(hpX, hpY, hpW, hpH);
   ctx.fillStyle = hpRatio > 0.5 ? '#10B981' : hpRatio > 0.25 ? '#F59E0B' : '#EF4444';
   ctx.fillRect(hpX, hpY, hpW * hpRatio, hpH);
-}
-
-function drawBoots(ctx: CanvasRenderingContext2D, r: number, stride: number): void {
-  ctx.fillStyle = '#1E293B';
-  ctx.strokeStyle = OUTLINE_COLOR;
-  ctx.lineWidth = 2.8;
-  ctx.beginPath();
-  ctx.arc(-6, r * 0.66 + stride, 5.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(6, r * 0.66 - stride, 5.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
 }
 
 function drawOrbitingIsotopes(ctx: CanvasRenderingContext2D, p: PlayerState): void {

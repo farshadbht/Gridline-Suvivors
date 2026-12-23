@@ -72,6 +72,19 @@ import {
   ZoneHazardState,
 } from './types';
 import {
+  clampDesertCamera,
+  ensureDesertLayoutMaskLoaded,
+  findNearestWalkableDesertPoint,
+  getDesertEnemySpawnPoint,
+  getDesertFlowDirection,
+  hasDesertLineOfSight,
+  isDesertPointWalkable,
+  raycastDesertWall,
+  resolveDesertCliffCollision,
+  resolveDesertEnemyCliffCollision,
+  updateDesertFlowField,
+} from './desertArena';
+import {
   isPointInArcticIce,
   isPointInDesertSand,
   resolveUrbanBlockCollision,
@@ -166,6 +179,9 @@ export class SurvivalEngine {
   private readonly mapEvent: ActiveMapEvent;
   private readonly zoneHazard: ZoneHazardState;
   private readonly relayPosScratch = { x: 0, y: 0 };
+  private readonly flowDirScratch = { x: 0, y: 0 };
+  private readonly camClampScratch = { x: 0, y: 0 };
+  private readonly wallHitScratch = { x: 0, y: 0 };
 
   private readonly enemyUids: Int32Array;
   private readonly missileHits: Int32Array;
@@ -221,6 +237,11 @@ export class SurvivalEngine {
   private lastHudOverclockSec = 0;
   private lastHudBonusMedals = 0;
   private lastHudFallbackAutoPick: FallbackChoiceId | null = null;
+  private debugDesertColliders = false;
+  private currentDpr = 1;
+  private lastRollingFps = 0;
+  private runFinished = false;
+  private lastHudEmitAtMs = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -296,6 +317,7 @@ export class SurvivalEngine {
       vy: 0,
       radius: 17,
       aimAngle: 0,
+      moveAngle: Math.PI / 2,
       hp: maxHp,
       maxHp,
       xp: 0,
@@ -372,6 +394,9 @@ export class SurvivalEngine {
 
   public setTheme(themeId: ThemeId): void {
     this.theme = THEMES[themeId];
+    if (themeId === 'desert') {
+      ensureDesertLayoutMaskLoaded();
+    }
     this.resetZoneHazard();
     if (this.gameState === 'PLAYING' || this.gameState === 'PAUSED' || this.gameState === 'LEVEL_UP') {
       soundEngine.startMusic(themeId);
@@ -404,6 +429,7 @@ export class SurvivalEngine {
   public setCameraZoom(zoom: CameraZoomLevel): void {
     this.cameraZoom = zoom;
     saveCameraZoom(zoom);
+    this.clampCameraToArena();
     this.emitHud(true);
   }
 
@@ -494,6 +520,25 @@ export class SurvivalEngine {
     this.language = lang;
   }
 
+  public setDebugDesertColliders(enabled: boolean): void {
+    this.debugDesertColliders = enabled;
+  }
+
+  public getDebugDesertColliders(): boolean {
+    return this.debugDesertColliders;
+  }
+
+  public getRollingFps(): number {
+    if (this.frameDtCount > 0 && this.frameDtSum > 0.001) {
+      return this.frameDtCount / this.frameDtSum;
+    }
+    return this.lastRollingFps;
+  }
+
+  public getDpr(): number {
+    return this.currentDpr;
+  }
+
   public startLoop(): void {
     if (this.running) return;
     this.running = true;
@@ -524,8 +569,20 @@ export class SurvivalEngine {
     const fresh = this.createPlayerForCharacter(this.selectedCharacterId);
     Object.assign(this.player, fresh);
 
-    this.camX = 0;
-    this.camY = 0;
+    if (this.theme.id === 'desert') {
+      ensureDesertLayoutMaskLoaded();
+      const safeSpawn = findNearestWalkableDesertPoint(
+        this.player.x,
+        this.player.y,
+        this.player.radius
+      );
+      this.player.x = safeSpawn.x;
+      this.player.y = safeSpawn.y;
+    }
+
+    this.camX = this.player.x;
+    this.camY = this.player.y;
+    this.clampCameraToArena();
     this.shakeTimer = 0;
     this.shakeIntensity = 0;
     this.nukeFlashTimer = 0;
@@ -551,6 +608,7 @@ export class SurvivalEngine {
     this.reportedRunBossKills = 0;
     this.reportedRunWholeSec = 0;
     this.lastRunMedals = null;
+    this.runFinished = false;
     this.upgradeChoices = [];
     this.fallbackAutoPick = null;
     this.banishedUpgrades.clear();
@@ -759,6 +817,7 @@ export class SurvivalEngine {
     this.reportedRunBossKills = 0;
     this.reportedRunWholeSec = 0;
     this.lastRunMedals = null;
+    this.runFinished = false;
     this.upgradeChoices = [];
     this.fallbackAutoPick = null;
     this.banishedUpgrades.clear();
@@ -956,6 +1015,8 @@ export class SurvivalEngine {
         t.y = p.y + Math.sin(angle) * dropRadius;
         if (this.theme.zoneMechanic === 'urban_blocks') {
           resolveUrbanBlockCollision(t, 16);
+        } else if (this.theme.id === 'desert') {
+          resolveDesertCliffCollision(t, 16);
         }
         t.aimAngle = angle;
         t.maxLife = 8.5 * p.turretDurationMultiplier;
@@ -986,20 +1047,42 @@ export class SurvivalEngine {
   }
 
   public resize = (): void => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const rect = this.canvas.getBoundingClientRect();
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const rawW = rect.width >= 1 ? rect.width : vv && vv.width >= 1 ? vv.width : window.innerWidth;
+    const rawH = rect.height >= 1 ? rect.height : vv && vv.height >= 1 ? vv.height : window.innerHeight;
+    const w = Math.max(1, Math.round(rawW));
+    const h = Math.max(1, Math.round(rawH));
     const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
 
+    this.currentDpr = dpr;
     this.viewWidth = w;
     this.viewHeight = h;
 
-    this.canvas.width = Math.max(1, Math.floor(w * dpr));
-    this.canvas.height = Math.max(1, Math.floor(h * dpr));
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
-
+    const targetW = Math.max(1, Math.floor(w * dpr));
+    const targetH = Math.max(1, Math.floor(h * dpr));
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+    }
+    // Let CSS (w-full h-full / 100dvh) own display sizing so fullscreen transitions never lag or clip
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.clampCameraToArena();
   };
+
+  private clampCameraToArena(): void {
+    if (this.theme.id !== 'desert') return;
+    clampDesertCamera(
+      this.camX,
+      this.camY,
+      this.viewWidth,
+      this.viewHeight,
+      this.cameraZoom,
+      this.camClampScratch
+    );
+    this.camX = this.camClampScratch.x;
+    this.camY = this.camClampScratch.y;
+  }
 
   private clearJoystick(): void {
     this.joystick.active = false;
@@ -1012,13 +1095,17 @@ export class SurvivalEngine {
     if (this.gameState !== 'PLAYING') return;
     if (this.joystick.active) return;
 
+    const rect = this.canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+
     soundEngine.unlock();
     this.joystick.active = true;
     this.joystick.pointerId = e.pointerId;
-    this.joystick.originX = e.clientX;
-    this.joystick.originY = e.clientY;
-    this.joystick.currentX = e.clientX;
-    this.joystick.currentY = e.clientY;
+    this.joystick.originX = px;
+    this.joystick.originY = py;
+    this.joystick.currentX = px;
+    this.joystick.currentY = py;
     this.joystick.dx = 0;
     this.joystick.dy = 0;
 
@@ -1032,8 +1119,11 @@ export class SurvivalEngine {
   private handlePointerMove = (e: PointerEvent): void => {
     if (!this.joystick.active || e.pointerId !== this.joystick.pointerId) return;
 
-    const rawDx = e.clientX - this.joystick.originX;
-    const rawDy = e.clientY - this.joystick.originY;
+    const rect = this.canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const rawDx = px - this.joystick.originX;
+    const rawDy = py - this.joystick.originY;
     const dist = Math.hypot(rawDx, rawDy);
     const maxR = this.joystick.maxRadius;
 
@@ -1042,8 +1132,8 @@ export class SurvivalEngine {
       this.joystick.currentX = this.joystick.originX + rawDx * scale;
       this.joystick.currentY = this.joystick.originY + rawDy * scale;
     } else {
-      this.joystick.currentX = e.clientX;
-      this.joystick.currentY = e.clientY;
+      this.joystick.currentX = px;
+      this.joystick.currentY = py;
     }
 
     if (dist < 4) {
@@ -1234,6 +1324,7 @@ export class SurvivalEngine {
       zoneHazard: this.zoneHazard,
       joystick: this.joystick,
       language: this.language,
+      debugDesertColliders: this.debugDesertColliders,
     });
 
     this.rafId = requestAnimationFrame(this.loop);
@@ -1329,9 +1420,12 @@ export class SurvivalEngine {
 
     if (mechanic === 'urban_blocks') {
       resolveUrbanBlockCollision(p, p.radius);
+    } else if (this.theme.id === 'desert') {
+      resolveDesertCliffCollision(p, p.radius);
     }
 
     if (mag > 0.05) {
+      p.moveAngle = Math.atan2(moveY, moveX);
       p.walkPhase += dt * (overclockActive ? 16 : 13);
       if (overclockActive && !this.lowFpsMode && Math.random() < 0.3) {
         this.spawnHitSparks(p.x - moveX * p.radius * 0.7, p.y - moveY * p.radius * 0.7, '#22D3EE', 1);
@@ -1340,6 +1434,7 @@ export class SurvivalEngine {
 
     this.camX = p.x;
     this.camY = p.y;
+    this.clampCameraToArena();
 
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (p.muzzleFlashTimer > 0) p.muzzleFlashTimer = Math.max(0, p.muzzleFlashTimer - dt);
@@ -1367,16 +1462,19 @@ export class SurvivalEngine {
       this.updateMapEvent(dt);
     }
 
-    // Character facing angle (targets nearest enemy, convoy truck, or supply crate)
+    // Character facing angle (targets nearest visible enemy, convoy truck, or supply crate)
     const targetRange = 520 * p.rangeMultiplier;
-    const nearestIdx = this.findNearestEnemyIndex(p.x, p.y, targetRange);
+    const desertLosActive = this.theme.id === 'desert';
+    const nearestIdx = this.findNearestEnemyIndex(p.x, p.y, targetRange, desertLosActive);
     const convoyTargetActive =
       this.mapEvent.active &&
       this.mapEvent.type === 'supply_convoy' &&
-      Math.hypot(this.mapEvent.convoyX - p.x, this.mapEvent.convoyY - p.y) <= targetRange;
+      Math.hypot(this.mapEvent.convoyX - p.x, this.mapEvent.convoyY - p.y) <= targetRange &&
+      (!desertLosActive ||
+        hasDesertLineOfSight(p.x, p.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
     const nearestCrateIdx =
       nearestIdx === -1 && !convoyTargetActive
-        ? this.findNearestCrateIndex(p.x, p.y, 420 * p.rangeMultiplier)
+        ? this.findNearestCrateIndex(p.x, p.y, 420 * p.rangeMultiplier, desertLosActive)
         : -1;
     if (nearestIdx !== -1) {
       const target = this.enemies.items[nearestIdx];
@@ -1441,6 +1539,7 @@ export class SurvivalEngine {
         const dmg = Math.round(stats.damage * p.damageMultiplier);
         const radius = Math.round(stats.radius * p.areaMultiplier);
         this.triggerEmpPulse(radius, dmg, stats.stunDuration);
+        p.muzzleFlashTimer = Math.max(p.muzzleFlashTimer, 0.085);
         p.empCooldown = stats.interval * p.cooldownMultiplier;
       }
       if (evolved) {
@@ -1452,6 +1551,7 @@ export class SurvivalEngine {
             arcDmg,
             stats.chainRange * p.rangeMultiplier
           );
+          p.muzzleFlashTimer = Math.max(p.muzzleFlashTimer, 0.075);
           p.ionArcCooldown = stats.chainInterval * p.cooldownMultiplier;
         }
       }
@@ -1803,6 +1903,25 @@ export class SurvivalEngine {
     const scaling = this.getEnemyScaling();
     const baseAngle = Math.random() * Math.PI * 2;
     const anchor = this.getPerimeterPos(baseAngle);
+    const zoom = Math.max(0.4, this.cameraZoom);
+    const halfViewW = (this.viewWidth * 0.5) / zoom + 24;
+    const halfViewH = (this.viewHeight * 0.5) / zoom + 24;
+    if (this.theme.id === 'desert') {
+      getDesertEnemySpawnPoint(
+        anchor.x,
+        anchor.y,
+        this.player.x,
+        this.player.y,
+        18,
+        this.relayPosScratch,
+        this.camX,
+        this.camY,
+        halfViewW,
+        halfViewH
+      );
+      anchor.x = this.relayPosScratch.x;
+      anchor.y = this.relayPosScratch.y;
+    }
     const anchorX = anchor.x;
     const anchorY = anchor.y;
 
@@ -1816,10 +1935,15 @@ export class SurvivalEngine {
       const clusterR = i === 0 ? 0 : 28 + Math.random() * 18;
       e.x = anchorX + Math.cos(offsetAngle) * clusterR;
       e.y = anchorY + Math.sin(offsetAngle) * clusterR;
+      e.radius = 15;
+      if (this.theme.id === 'desert' && !isDesertPointWalkable(e.x, e.y, e.radius)) {
+        e.x = anchorX;
+        e.y = anchorY;
+        resolveDesertCliffCollision(e, e.radius);
+      }
       e.vx = 0;
       e.vy = 0;
       e.kind = EnemyKind.TROOPER;
-      e.radius = 15;
       e.maxHp = Math.round(22 * scaling.trooperHp);
       e.hp = e.maxHp;
       e.speed = scaling.trooperSpeed;
@@ -1834,7 +1958,8 @@ export class SurvivalEngine {
       e.bossState = 0;
       e.eliteTimer = 0;
       e.elitePhase = 0;
-      e.strafeSign = 1;
+      const variantRoll = Math.random();
+      e.strafeSign = variantRoll < 0.65 ? 1 : variantRoll < 0.87 ? 2 : 3;
       e.shieldFlash = 0;
 
       this.enemyUids[idx] = this.nextEnemyUid++;
@@ -1902,10 +2027,25 @@ export class SurvivalEngine {
 
     e.x = pos.x;
     e.y = pos.y;
+    e.radius = 23;
+    if (this.theme.id === 'desert') {
+      const zoom = Math.max(0.4, this.cameraZoom);
+      getDesertEnemySpawnPoint(
+        pos.x,
+        pos.y,
+        this.player.x,
+        this.player.y,
+        e.radius,
+        e,
+        this.camX,
+        this.camY,
+        (this.viewWidth * 0.5) / zoom + 24,
+        (this.viewHeight * 0.5) / zoom + 24
+      );
+    }
     e.vx = 0;
     e.vy = 0;
     e.kind = EnemyKind.JUGGERNAUT;
-    e.radius = 23;
     e.maxHp = Math.round(85 * scaling.juggHp);
     e.hp = e.maxHp;
     e.speed = scaling.juggSpeed;
@@ -1920,7 +2060,7 @@ export class SurvivalEngine {
     e.bossState = 0;
     e.eliteTimer = 0;
     e.elitePhase = 0;
-    e.strafeSign = 1;
+    e.strafeSign = Math.random() < 0.65 ? 1 : 2;
     e.shieldFlash = 0;
 
     this.enemyUids[idx] = this.nextEnemyUid++;
@@ -1937,10 +2077,25 @@ export class SurvivalEngine {
 
     e.x = pos.x;
     e.y = pos.y;
+    e.radius = 19;
+    if (this.theme.id === 'desert') {
+      const zoom = Math.max(0.4, this.cameraZoom);
+      getDesertEnemySpawnPoint(
+        pos.x,
+        pos.y,
+        this.player.x,
+        this.player.y,
+        e.radius,
+        e,
+        this.camX,
+        this.camY,
+        (this.viewWidth * 0.5) / zoom + 24,
+        (this.viewHeight * 0.5) / zoom + 24
+      );
+    }
     e.vx = 0;
     e.vy = 0;
     e.kind = EnemyKind.SHIELD_BEARER;
-    e.radius = 19;
     e.maxHp = Math.round(72 * scaling.shieldHp);
     e.hp = e.maxHp;
     e.speed = scaling.shieldSpeed;
@@ -1972,10 +2127,25 @@ export class SurvivalEngine {
 
     e.x = pos.x;
     e.y = pos.y;
+    e.radius = 14;
+    if (this.theme.id === 'desert') {
+      const zoom = Math.max(0.4, this.cameraZoom);
+      getDesertEnemySpawnPoint(
+        pos.x,
+        pos.y,
+        this.player.x,
+        this.player.y,
+        e.radius,
+        e,
+        this.camX,
+        this.camY,
+        (this.viewWidth * 0.5) / zoom + 24,
+        (this.viewHeight * 0.5) / zoom + 24
+      );
+    }
     e.vx = 0;
     e.vy = 0;
     e.kind = EnemyKind.FLANKER_RAIDER;
-    e.radius = 14;
     e.maxHp = Math.round(34 * scaling.flankerHp);
     e.hp = e.maxHp;
     e.speed = scaling.flankerSpeed;
@@ -2058,11 +2228,22 @@ export class SurvivalEngine {
     this.enemies.release(index);
   }
 
-  private findNearestEnemyIndex(x: number, y: number, maxRange: number): number {
+  private isAerialProjectile(kind: MissileKind): boolean {
+    // High-arc aerial shells (and future hovering ally drone projectiles) bypass ground cliffs
+    return kind === MissileKind.MORTAR;
+  }
+
+  private findNearestEnemyIndex(
+    x: number,
+    y: number,
+    maxRange: number,
+    requireLos = false
+  ): number {
     let bestIdx = -1;
     let bestDistSq = maxRange * maxRange;
     const count = this.enemies.activeCount;
     const items = this.enemies.items;
+    const checkDesertLos = requireLos && this.theme.id === 'desert';
 
     for (let i = 0; i < count; i++) {
       const e = items[i];
@@ -2070,6 +2251,9 @@ export class SurvivalEngine {
       const dy = e.y - y;
       const dSq = dx * dx + dy * dy;
       if (dSq < bestDistSq) {
+        if (checkDesertLos && !hasDesertLineOfSight(x, y, e.x, e.y)) {
+          continue;
+        }
         bestDistSq = dSq;
         bestIdx = i;
       }
@@ -2077,11 +2261,17 @@ export class SurvivalEngine {
     return bestIdx;
   }
 
-  private findNearestCrateIndex(x: number, y: number, maxRange: number): number {
+  private findNearestCrateIndex(
+    x: number,
+    y: number,
+    maxRange: number,
+    requireLos = false
+  ): number {
     let bestIdx = -1;
     let bestDistSq = maxRange * maxRange;
     const count = this.crates.activeCount;
     const items = this.crates.items;
+    const checkDesertLos = requireLos && this.theme.id === 'desert';
 
     for (let i = 0; i < count; i++) {
       const c = items[i];
@@ -2089,6 +2279,9 @@ export class SurvivalEngine {
       const dy = c.y - y;
       const dSq = dx * dx + dy * dy;
       if (dSq < bestDistSq) {
+        if (checkDesertLos && !hasDesertLineOfSight(x, y, c.x, c.y)) {
+          continue;
+        }
         bestDistSq = dSq;
         bestIdx = i;
       }
@@ -2109,6 +2302,20 @@ export class SurvivalEngine {
     c.orbHitTimer = 0;
     if (this.theme.zoneMechanic === 'urban_blocks') {
       resolveUrbanBlockCollision(c, c.radius + 4);
+    } else if (this.theme.id === 'desert') {
+      const zoom = Math.max(0.4, this.cameraZoom);
+      getDesertEnemySpawnPoint(
+        pos.x,
+        pos.y,
+        this.player.x,
+        this.player.y,
+        c.radius + 4,
+        c,
+        this.camX,
+        this.camY,
+        (this.viewWidth * 0.5) / zoom,
+        (this.viewHeight * 0.5) / zoom
+      );
     }
   }
 
@@ -2151,6 +2358,8 @@ export class SurvivalEngine {
 
     if (this.theme.zoneMechanic === 'urban_blocks') {
       resolveUrbanBlockCollision(pk, pk.radius + 3);
+    } else if (this.theme.id === 'desert') {
+      resolveDesertCliffCollision(pk, pk.radius + 3);
     }
   }
 
@@ -2254,6 +2463,12 @@ export class SurvivalEngine {
       this.relayPosScratch.x = ev.targetX;
       this.relayPosScratch.y = ev.targetY;
       resolveUrbanBlockCollision(this.relayPosScratch, 24);
+      ev.targetX = this.relayPosScratch.x;
+      ev.targetY = this.relayPosScratch.y;
+    } else if (this.theme.id === 'desert') {
+      this.relayPosScratch.x = ev.targetX;
+      this.relayPosScratch.y = ev.targetY;
+      resolveDesertCliffCollision(this.relayPosScratch, 24);
       ev.targetX = this.relayPosScratch.x;
       ev.targetY = this.relayPosScratch.y;
     }
@@ -2551,7 +2766,8 @@ export class SurvivalEngine {
       e.bossState = 0;
       e.eliteTimer = 0;
       e.elitePhase = 0;
-      e.strafeSign = 1;
+      const variantRoll = Math.random();
+      e.strafeSign = variantRoll < 0.65 ? 1 : variantRoll < 0.87 ? 2 : 3;
       e.shieldFlash = 0;
 
       this.enemyUids[idx] = this.nextEnemyUid++;
@@ -2690,7 +2906,7 @@ export class SurvivalEngine {
       this.clearMissileHits(mIdx);
     }
 
-    p.muzzleFlashTimer = 0.065;
+    p.muzzleFlashTimer = Math.max(p.muzzleFlashTimer, 0.085);
     soundEngine.playShoot();
   }
 
@@ -2743,7 +2959,7 @@ export class SurvivalEngine {
       this.clearMissileHits(mIdx);
     }
 
-    p.muzzleFlashTimer = 0.08;
+    p.muzzleFlashTimer = Math.max(p.muzzleFlashTimer, 0.085);
     soundEngine.playShoot();
   }
 
@@ -2792,7 +3008,7 @@ export class SurvivalEngine {
       this.clearMissileHits(mIdx);
     }
 
-    p.muzzleFlashTimer = 0.07;
+    p.muzzleFlashTimer = Math.max(p.muzzleFlashTimer, 0.085);
     soundEngine.playGaussFire(evolved);
   }
 
@@ -2967,6 +3183,8 @@ export class SurvivalEngine {
     t.y = p.y + Math.sin(dropAngle) * dropDist;
     if (this.theme.zoneMechanic === 'urban_blocks') {
       resolveUrbanBlockCollision(t, 16);
+    } else if (this.theme.id === 'desert') {
+      resolveDesertCliffCollision(t, 16);
     }
     t.aimAngle = p.aimAngle;
     t.maxLife = stats.duration * p.turretDurationMultiplier;
@@ -2984,6 +3202,7 @@ export class SurvivalEngine {
     t.isUltimate = false;
     t.deployAnim = 0;
 
+    p.muzzleFlashTimer = Math.max(p.muzzleFlashTimer, 0.085);
     this.spawnRing(t.x, t.y, evolved ? '#FACC15' : '#34D399', evolved ? 38 : 28);
     soundEngine.playTurretDeploy(evolved);
   }
@@ -3012,16 +3231,19 @@ export class SurvivalEngine {
       t.range = stats.range * p.rangeMultiplier;
       t.damage = Math.round(stats.damage * p.damageMultiplier);
 
-      // Find nearest target within range
-      const enemyIdx = this.findNearestEnemyIndex(t.x, t.y, t.range);
+      // Find nearest visible target from the turret's own vantage point
+      const desertLos = this.theme.id === 'desert';
+      const enemyIdx = this.findNearestEnemyIndex(t.x, t.y, t.range, desertLos);
       const convoyInRange =
         enemyIdx === -1 &&
         this.mapEvent.active &&
         this.mapEvent.type === 'supply_convoy' &&
-        Math.hypot(this.mapEvent.convoyX - t.x, this.mapEvent.convoyY - t.y) <= t.range;
+        Math.hypot(this.mapEvent.convoyX - t.x, this.mapEvent.convoyY - t.y) <= t.range &&
+        (!desertLos ||
+          hasDesertLineOfSight(t.x, t.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
       const crateIdx =
         enemyIdx === -1 && !convoyInRange
-          ? this.findNearestCrateIndex(t.x, t.y, t.range)
+          ? this.findNearestCrateIndex(t.x, t.y, t.range, desertLos)
           : -1;
 
       const hasTarget = enemyIdx !== -1 || convoyInRange || crateIdx !== -1;
@@ -3489,6 +3711,8 @@ export class SurvivalEngine {
         pk.bobPhase = 0;
         if (this.theme.zoneMechanic === 'urban_blocks') {
           resolveUrbanBlockCollision(pk, pk.radius + 2);
+        } else if (this.theme.id === 'desert') {
+          resolveDesertCliffCollision(pk, pk.radius + 2);
         }
       }
 
@@ -3560,14 +3784,19 @@ export class SurvivalEngine {
       }
 
       if (m.kind === MissileKind.HOMING || m.kind === MissileKind.TURRET_ROCKET) {
+        const desertLos = this.theme.id === 'desert';
         const homeRange = (m.kind === MissileKind.TURRET_ROCKET ? 340 : 280) * this.player.rangeMultiplier;
-        const targetIdx = this.findNearestEnemyIndex(m.x, m.y, homeRange);
+        const targetIdx = this.findNearestEnemyIndex(m.x, m.y, homeRange, desertLos);
         const convoyTarget =
           this.mapEvent.active &&
           this.mapEvent.type === 'supply_convoy' &&
-          Math.hypot(this.mapEvent.convoyX - m.x, this.mapEvent.convoyY - m.y) <= homeRange;
+          Math.hypot(this.mapEvent.convoyX - m.x, this.mapEvent.convoyY - m.y) <= homeRange &&
+          (!desertLos ||
+            hasDesertLineOfSight(m.x, m.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
         const targetCrateIdx =
-          targetIdx === -1 && !convoyTarget ? this.findNearestCrateIndex(m.x, m.y, homeRange) : -1;
+          targetIdx === -1 && !convoyTarget
+            ? this.findNearestCrateIndex(m.x, m.y, homeRange, desertLos)
+            : -1;
         let tx = 0;
         let ty = 0;
         let hasTarget = false;
@@ -3643,6 +3872,25 @@ export class SurvivalEngine {
             '#22D3EE'
           );
         }
+      }
+
+      if (
+        this.theme.id === 'desert' &&
+        !this.isAerialProjectile(m.kind) &&
+        raycastDesertWall(m.prevX, m.prevY, m.x, m.y, this.wallHitScratch)
+      ) {
+        if (!this.lowFpsMode) {
+          this.spawnHitSparks(
+            this.wallHitScratch.x,
+            this.wallHitScratch.y,
+            m.kind === MissileKind.GAUSS_SLUG || m.kind === MissileKind.RAILGUN_LANCE
+              ? '#38BDF8'
+              : '#E2C08D',
+            2
+          );
+        }
+        this.releaseMissileAt(i);
+        continue;
       }
 
       if (m.life <= 0) {
@@ -4082,6 +4330,8 @@ export class SurvivalEngine {
         pk.bobPhase = 0;
         if (this.theme.zoneMechanic === 'urban_blocks') {
           resolveUrbanBlockCollision(pk, pk.radius + 2);
+        } else if (this.theme.id === 'desert') {
+          resolveDesertCliffCollision(pk, pk.radius + 2);
         }
       }
     } else {
@@ -4142,6 +4392,8 @@ export class SurvivalEngine {
             pk.bobPhase = Math.random() * Math.PI * 2;
             if (this.theme.zoneMechanic === 'urban_blocks') {
               resolveUrbanBlockCollision(pk, pk.radius + 2);
+            } else if (this.theme.id === 'desert') {
+              resolveDesertCliffCollision(pk, pk.radius + 2);
             }
           }
         }
@@ -4181,6 +4433,7 @@ export class SurvivalEngine {
     const playerStationary = p.vx * p.vx + p.vy * p.vy < 625;
     const mechanic = this.theme.zoneMechanic;
     const sandActive = mechanic === 'desert_gust';
+    const desertMaskActive = this.theme.id === 'desert';
     const urbanBlocksActive = mechanic === 'urban_blocks';
     let zoneDriftVx = 0;
     let zoneDriftVy = 0;
@@ -4191,6 +4444,10 @@ export class SurvivalEngine {
       const pushSpeed = mechanic === 'desert_gust' ? 46 : 44;
       zoneDriftVx = this.zoneHazard.dirX * pushSpeed * this.zoneHazard.strength;
       zoneDriftVy = this.zoneHazard.dirY * pushSpeed * this.zoneHazard.strength;
+    }
+
+    if (desertMaskActive) {
+      updateDesertFlowField(p.x, p.y, performance.now());
     }
 
     for (let i = this.enemies.activeCount - 1; i >= 0; i--) {
@@ -4237,6 +4494,9 @@ export class SurvivalEngine {
           e.kind === EnemyKind.JUGGERNAUT || e.kind === EnemyKind.SHIELD_BEARER;
         const groundSpeedMult = inSand ? (isHeavyGround ? 0.72 : 0.92) : 1;
 
+        let steerTargetX = p.x;
+        let steerTargetY = p.y;
+
         if (e.kind === EnemyKind.FLANKER_RAIDER) {
           // Flanker Raider: lateral weave + telegraphed flank dash burst, speeds up vs stationary player
           e.wobblePhase += dt * 12;
@@ -4247,8 +4507,15 @@ export class SurvivalEngine {
 
           if (distSq > 1) {
             const dist = Math.sqrt(distSq);
-            const nx = dx / dist;
-            const ny = dy / dist;
+            let nx = dx / dist;
+            let ny = dy / dist;
+            if (desertMaskActive) {
+              getDesertFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
+              nx = this.flowDirScratch.x;
+              ny = this.flowDirScratch.y;
+              steerTargetX = e.x + nx * 120;
+              steerTargetY = e.y + ny * 120;
+            }
             const perpX = -ny;
             const perpY = nx;
 
@@ -4305,9 +4572,19 @@ export class SurvivalEngine {
           const distSq = dx * dx + dy * dy;
 
           if (distSq > 1) {
-            const dist = Math.sqrt(distSq);
-            const nx = dx / dist;
-            const ny = dy / dist;
+            let nx = 0;
+            let ny = 0;
+            if (desertMaskActive) {
+              getDesertFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
+              nx = this.flowDirScratch.x;
+              ny = this.flowDirScratch.y;
+              steerTargetX = e.x + nx * 120;
+              steerTargetY = e.y + ny * 120;
+            } else {
+              const dist = Math.sqrt(distSq);
+              nx = dx / dist;
+              ny = dy / dist;
+            }
             e.vx = nx * e.speed * groundSpeedMult;
             e.vy = ny * e.speed * groundSpeedMult;
             const targetAngle = Math.atan2(ny, nx);
@@ -4323,16 +4600,26 @@ export class SurvivalEngine {
           e.x += (e.vx + zoneDriftVx) * dt;
           e.y += (e.vy + zoneDriftVy) * dt;
         } else {
-          // Troopers & Juggernauts chase player steadily
+          // Troopers & Juggernauts chase player via flow-field routing on Desert
           e.wobblePhase += dt * (e.kind === EnemyKind.JUGGERNAUT ? 6 : 9);
           const dx = p.x - e.x;
           const dy = p.y - e.y;
           const distSq = dx * dx + dy * dy;
 
           if (distSq > 1) {
-            const dist = Math.sqrt(distSq);
-            const nx = dx / dist;
-            const ny = dy / dist;
+            let nx = 0;
+            let ny = 0;
+            if (desertMaskActive) {
+              getDesertFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
+              nx = this.flowDirScratch.x;
+              ny = this.flowDirScratch.y;
+              steerTargetX = e.x + nx * 120;
+              steerTargetY = e.y + ny * 120;
+            } else {
+              const dist = Math.sqrt(distSq);
+              nx = dx / dist;
+              ny = dy / dist;
+            }
             e.vx = nx * e.speed * groundSpeedMult;
             e.vy = ny * e.speed * groundSpeedMult;
             e.facingAngle = Math.atan2(ny, nx);
@@ -4346,6 +4633,15 @@ export class SurvivalEngine {
 
         if (urbanBlocksActive) {
           resolveUrbanBlockEnemyCollision(e, e.radius, p.x, p.y, e.speed * 0.75 * dt);
+        } else if (desertMaskActive) {
+          resolveDesertEnemyCliffCollision(
+            e,
+            e.radius,
+            steerTargetX,
+            steerTargetY,
+            e.speed * 0.85 * dt,
+            e.strafeSign
+          );
         }
       }
 
@@ -4385,6 +4681,8 @@ export class SurvivalEngine {
       }
       if (urbanBlocksActive) {
         resolveUrbanBlockEnemyCollision(a, a.radius, p.x, p.y, a.speed * 0.75 * dt);
+      } else if (desertMaskActive) {
+        resolveDesertCliffCollision(a, a.radius);
       }
     }
   }
@@ -4481,6 +4779,7 @@ export class SurvivalEngine {
   }
 
   private applyPlayerDamage(rawDamage: number): void {
+    if (this.runFinished || this.gameState !== 'PLAYING') return;
     const p = this.player;
     const mitigated = Math.max(1, Math.round(rawDamage * p.armorMultiplier));
     p.hp = Math.max(0, p.hp - mitigated);
@@ -4494,9 +4793,13 @@ export class SurvivalEngine {
   }
 
   private finishRun(victory: boolean): void {
+    if (this.runFinished || this.gameState !== 'PLAYING') return;
+    this.runFinished = true;
+
     const modeCfg = GAME_MODES[this.modeId];
+    const resolvedVictory = this.modeId === 'endless' ? false : victory;
     const survivedSec =
-      victory && modeCfg.durationSec !== null
+      resolvedVictory && modeCfg.durationSec !== null
         ? modeCfg.durationSec
         : Math.max(0, Math.floor(this.elapsedSec));
     const threatBonusPct = getThreatMedalBonusPct(this.threatModifiers);
@@ -4505,17 +4808,19 @@ export class SurvivalEngine {
       this.player.kills,
       this.bossKills,
       survivedSec,
-      victory,
+      resolvedVictory,
       this.armoryRanks.medalGain,
-      modeCfg.victoryMedalMultiplier,
+      this.modeId === 'endless' ? 1.0 : modeCfg.victoryMedalMultiplier,
       threatBonusPct,
       doc.medalBonusPct,
-      this.player.bonusMedals
+      this.player.bonusMedals,
+      this.modeId === 'endless' ? 0 : modeCfg.completionBonusMedals,
+      this.modeId
     );
     const highestWeapon = getHighestWeaponSummary(this.player.ranks, this.player.evolutions);
     this.lastRunMedals = reward;
-    this.gameState = victory ? 'VICTORY' : 'GAME_OVER';
-    if (victory) {
+    this.gameState = resolvedVictory ? 'VICTORY' : 'GAME_OVER';
+    if (resolvedVictory) {
       soundEngine.playVictory();
     } else {
       soundEngine.playDefeat();
@@ -4537,7 +4842,7 @@ export class SurvivalEngine {
         bossKillsDelta: bossKillsDelta > 0 ? bossKillsDelta : undefined,
         survivalSec: survivedSec,
         runComplete: {
-          victory,
+          victory: resolvedVictory,
           modeId: this.modeId,
           activeThreatCount,
         },
@@ -4554,7 +4859,7 @@ export class SurvivalEngine {
         threatModifiers: { ...this.threatModifiers },
         timeSurvivedSec: survivedSec,
         kills: this.player.kills,
-        victory,
+        victory: resolvedVictory,
         highestWeaponName: highestWeapon.name,
         highestWeaponLevel: highestWeapon.level,
         highestWeaponEvolved: highestWeapon.evolved,
@@ -4573,6 +4878,21 @@ export class SurvivalEngine {
   }
 
   private recordFrameTiming(rawDt: number): void {
+    const sampleDt = rawDt > 0.25 ? 0.25 : rawDt < 0.001 ? 0.001 : rawDt;
+    if (this.frameDtCount < 30) {
+      this.frameDtBuffer[this.frameDtIndex] = sampleDt;
+      this.frameDtSum += sampleDt;
+      this.frameDtIndex = (this.frameDtIndex + 1) % 30;
+      this.frameDtCount++;
+      this.lastRollingFps = this.frameDtCount / Math.max(0.001, this.frameDtSum);
+    } else {
+      const oldest = this.frameDtBuffer[this.frameDtIndex];
+      this.frameDtSum = this.frameDtSum - oldest + sampleDt;
+      this.frameDtBuffer[this.frameDtIndex] = sampleDt;
+      this.frameDtIndex = (this.frameDtIndex + 1) % 30;
+      this.lastRollingFps = 30 / Math.max(0.001, this.frameDtSum);
+    }
+
     if (this.performanceMode === 'saver') {
       this.lowFpsMode = true;
       return;
@@ -4582,19 +4902,8 @@ export class SurvivalEngine {
       return;
     }
 
-    const sampleDt = rawDt > 0.25 ? 0.25 : rawDt < 0.001 ? 0.001 : rawDt;
-    if (this.frameDtCount < 30) {
-      this.frameDtBuffer[this.frameDtIndex] = sampleDt;
-      this.frameDtSum += sampleDt;
-      this.frameDtIndex = (this.frameDtIndex + 1) % 30;
-      this.frameDtCount++;
-    } else {
-      const oldest = this.frameDtBuffer[this.frameDtIndex];
-      this.frameDtSum = this.frameDtSum - oldest + sampleDt;
-      this.frameDtBuffer[this.frameDtIndex] = sampleDt;
-      this.frameDtIndex = (this.frameDtIndex + 1) % 30;
-
-      const rollingFps = 30 / Math.max(0.001, this.frameDtSum);
+    if (this.frameDtCount >= 30) {
+      const rollingFps = this.lastRollingFps;
       if (!this.lowFpsMode && rollingFps < 45) {
         this.lowFpsMode = true;
         this.gemMergeTimer = 0;
@@ -5078,6 +5387,12 @@ export class SurvivalEngine {
   }
 
   private emitHud(force: boolean): void {
+    const nowMs = performance.now();
+    const minIntervalMs = this.lowFpsMode ? 160 : 100;
+    if (!force && nowMs - this.lastHudEmitAtMs < minIntervalMs) {
+      return;
+    }
+
     const modeCfg = GAME_MODES[this.modeId];
     const timeRemainingSec = modeCfg.durationSec !== null ? Math.ceil(this.timeRemaining) : 0;
     const timeSurvivedSec = Math.floor(this.elapsedSec);
@@ -5118,6 +5433,7 @@ export class SurvivalEngine {
       return;
     }
 
+    this.lastHudEmitAtMs = nowMs;
     this.lastHudState = this.gameState;
     this.lastHudMode = this.modeId;
     this.lastHudGameSpeed = this.gameSpeed;

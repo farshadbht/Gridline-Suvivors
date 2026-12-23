@@ -1,9 +1,14 @@
-import { ArrowUpCircle, Award, Heart, Plane, X } from 'lucide-react';
+import { Activity, ArrowUpCircle, Award, Heart, Plane, SquareDashed, X } from 'lucide-react';
+import { getDesertMaskSource, getDesertSpawnAnchorCount } from '../game/desertArena';
 import { DEFAULT_LANGUAGE, getTranslations, LanguageCode } from '../i18n/translations';
 
 interface DevTestPanelProps {
   inRun: boolean;
   language?: LanguageCode;
+  debugDesertColliders?: boolean;
+  onToggleDesertColliders?: () => void;
+  devTelemetryEnabled?: boolean;
+  onToggleDevTelemetry?: () => void;
   onLevelUp: () => void;
   onSpawnBoss: () => void;
   onHealFull: () => void;
@@ -14,6 +19,10 @@ interface DevTestPanelProps {
 export function DevTestPanel({
   inRun,
   language = DEFAULT_LANGUAGE,
+  debugDesertColliders = false,
+  onToggleDesertColliders,
+  devTelemetryEnabled = false,
+  onToggleDevTelemetry,
   onLevelUp,
   onSpawnBoss,
   onHealFull,
@@ -97,6 +106,53 @@ export function DevTestPanel({
           <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>{dTr.addMedals}</span>
         </button>
+
+        {onToggleDesertColliders && (
+          <>
+            <button
+              type="button"
+              onClick={onToggleDesertColliders}
+              className={`col-span-2 min-h-[34px] flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border active:scale-95 transition-all duration-150 whitespace-nowrap ${
+                debugDesertColliders
+                  ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400'
+                  : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-slate-500'
+              }`}
+            >
+              <SquareDashed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {language === 'fa'
+                  ? `ماسک برخورد صحرا: ${debugDesertColliders ? 'روشن' : 'خاموش'}`
+                  : `Desert Mask Overlay: ${debugDesertColliders ? 'ON' : 'OFF'}`}
+              </span>
+            </button>
+            {debugDesertColliders && (
+              <p className="col-span-2 text-[9px] font-mono text-cyan-200/85 text-center leading-tight">
+                {getDesertMaskSource() === 'png'
+                  ? `Mask: PNG · Anchors: ${getDesertSpawnAnchorCount()}`
+                  : 'Mask: Fallback (loading layout PNG)'}
+              </p>
+            )}
+          </>
+        )}
+
+        {onToggleDevTelemetry && (
+          <button
+            type="button"
+            onClick={onToggleDevTelemetry}
+            className={`col-span-2 min-h-[34px] flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border active:scale-95 transition-all duration-150 whitespace-nowrap ${
+              devTelemetryEnabled
+                ? 'bg-lime-500/25 text-lime-200 border-lime-400'
+                : 'bg-slate-950/75 text-slate-300 border-slate-700 hover:border-slate-500'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {language === 'fa'
+                ? `اطلاعات صفحه و FPS: ${devTelemetryEnabled ? 'روشن' : 'خاموش'}`
+                : `Viewport Telemetry: ${devTelemetryEnabled ? 'ON' : 'OFF'}`}
+            </span>
+          </button>
+        )}
       </div>
 
       {!inRun && (

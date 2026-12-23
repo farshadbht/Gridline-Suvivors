@@ -61,7 +61,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,woff,woff2,ttf}'],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,

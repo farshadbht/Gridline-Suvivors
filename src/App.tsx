@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Award,
   Ban,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -375,6 +376,15 @@ export default function App() {
   const banishNoticeTimerRef = useRef<number | null>(null);
   const [shareFeedback, setShareFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
   const [devPanelOpen, setDevPanelOpen] = useState(false);
+  const [debugDesertColliders, setDebugDesertColliders] = useState(false);
+  const [devTelemetryEnabled, setDevTelemetryEnabled] = useState(false);
+  const [devTelemetry, setDevTelemetry] = useState({
+    w: 0,
+    h: 0,
+    vvScale: 1,
+    dpr: 1,
+    fps: 0,
+  });
   const devTapCountRef = useRef(0);
   const devLastTapRef = useRef(0);
   const firstTapFullscreenRef = useRef(false);
@@ -583,64 +593,112 @@ export default function App() {
     };
   }, []);
 
-  // Enforce Landscape orientation check & sync fullscreen state
+  // Enforce Landscape orientation check, debounced visualViewport sync & fullscreen state
   useEffect(() => {
-    const checkOrientation = () => {
-      const portrait = window.innerHeight > window.innerWidth;
+    let rafId: number | null = null;
+    let settleTimer: number | null = null;
+
+    const applyViewportSync = () => {
+      const vv = window.visualViewport;
+      const vw = vv && vv.width > 0 ? vv.width : window.innerWidth;
+      const vh = vv && vv.height > 0 ? vv.height : window.innerHeight;
+      const portrait = vh > vw;
       setIsPortrait(portrait);
+      setIsFullscreen(isDocumentFullscreen());
       engineRef.current?.setPortraitLocked(portrait);
       engineRef.current?.resize();
     };
 
-    const syncFullscreen = () => {
-      setIsFullscreen(isDocumentFullscreen());
-      engineRef.current?.resize();
+    const scheduleViewportSync = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        applyViewportSync();
+      });
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+      }
+      settleTimer = window.setTimeout(() => {
+        settleTimer = null;
+        applyViewportSync();
+      }, 140);
     };
 
     const onFirstTap = () => {
       if (firstTapFullscreenRef.current) return;
       firstTapFullscreenRef.current = true;
       enterFullscreenAndLockLandscape();
+      scheduleViewportSync();
     };
 
     const handleResume = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       syncNativeImmersiveBars();
-      checkOrientation();
+      scheduleViewportSync();
     };
 
     syncNativeImmersiveBars();
-    checkOrientation();
-    syncFullscreen();
-    window.addEventListener('resize', checkOrientation);
-    window.addEventListener('orientationchange', checkOrientation);
+    applyViewportSync();
+    window.addEventListener('resize', scheduleViewportSync);
+    window.addEventListener('orientationchange', scheduleViewportSync);
     window.addEventListener('focus', handleResume);
     window.addEventListener('pageshow', handleResume);
     document.addEventListener('visibilitychange', handleResume);
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', scheduleViewportSync);
+      vv.addEventListener('scroll', scheduleViewportSync);
+    }
     const screenOrientation =
       typeof screen !== 'undefined' ? screen.orientation : undefined;
     if (screenOrientation && typeof screenOrientation.addEventListener === 'function') {
-      screenOrientation.addEventListener('change', checkOrientation);
+      screenOrientation.addEventListener('change', scheduleViewportSync);
     }
-    document.addEventListener('fullscreenchange', syncFullscreen);
-    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    document.addEventListener('fullscreenchange', scheduleViewportSync);
+    document.addEventListener('webkitfullscreenchange', scheduleViewportSync);
     document.addEventListener('click', onFirstTap, { once: true, capture: true });
     document.addEventListener('touchend', onFirstTap, { once: true, capture: true });
     return () => {
-      window.removeEventListener('resize', checkOrientation);
-      window.removeEventListener('orientationchange', checkOrientation);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      window.removeEventListener('resize', scheduleViewportSync);
+      window.removeEventListener('orientationchange', scheduleViewportSync);
       window.removeEventListener('focus', handleResume);
       window.removeEventListener('pageshow', handleResume);
       document.removeEventListener('visibilitychange', handleResume);
-      if (screenOrientation && typeof screenOrientation.removeEventListener === 'function') {
-        screenOrientation.removeEventListener('change', checkOrientation);
+      if (vv) {
+        vv.removeEventListener('resize', scheduleViewportSync);
+        vv.removeEventListener('scroll', scheduleViewportSync);
       }
-      document.removeEventListener('fullscreenchange', syncFullscreen);
-      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+      if (screenOrientation && typeof screenOrientation.removeEventListener === 'function') {
+        screenOrientation.removeEventListener('change', scheduleViewportSync);
+      }
+      document.removeEventListener('fullscreenchange', scheduleViewportSync);
+      document.removeEventListener('webkitfullscreenchange', scheduleViewportSync);
       document.removeEventListener('click', onFirstTap, { capture: true });
       document.removeEventListener('touchend', onFirstTap, { capture: true });
     };
   }, []);
+
+  // Poll lightweight viewport/FPS telemetry only when explicitly toggled on inside DevTestPanel
+  useEffect(() => {
+    if (!devTelemetryEnabled) return;
+    const sample = () => {
+      const vv = window.visualViewport;
+      setDevTelemetry({
+        w: window.innerWidth,
+        h: window.innerHeight,
+        vvScale: vv ? Number(vv.scale.toFixed(2)) : 1,
+        dpr: Number((engineRef.current?.getDpr() ?? Math.min(window.devicePixelRatio || 1, 1.5)).toFixed(2)),
+        fps: Math.round(engineRef.current?.getRollingFps() ?? 0),
+      });
+    };
+    sample();
+    const timer = window.setInterval(sample, 400);
+    return () => window.clearInterval(timer);
+  }, [devTelemetryEnabled]);
 
   // Reset banish mode, confirmation notice, and build drawer when changing states
   useEffect(() => {
@@ -1239,6 +1297,14 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleDesertColliders = useCallback(() => {
+    setDebugDesertColliders((prev) => {
+      const next = !prev;
+      engineRef.current?.setDebugDesertColliders(next);
+      return next;
+    });
+  }, []);
+
   const canAffordAnyArmory = hasAffordableArmoryUpgrade(meta);
   const unclaimedUnlocksCount = getUnclaimedMilestoneCount(unlocks);
   const hasExtrasBadge = canAffordAnyArmory || unclaimedUnlocksCount > 0;
@@ -1279,7 +1345,7 @@ export default function App() {
   return (
     <main
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 w-full h-full overflow-hidden bg-black select-none"
+      className="fixed inset-0 w-full h-[100dvh] overflow-hidden bg-black select-none"
     >
       {/* Single full-screen procedural 2D Canvas */}
       <canvas
@@ -1652,48 +1718,33 @@ export default function App() {
         </header>
       )}
 
-      {/* Stage 1: Clean Title Screen (Title + Start + Corner Extras & Settings) */}
+      {/* Main Menu Full-Screen Background (unmounted outside Title Screen) */}
+      {hud.gameState === 'TITLE' && titleStage === 'title' && !isPortrait && (
+        <div
+          className="main-menu-bg pointer-events-none fixed inset-0 z-20 select-none bg-[#1c140e]"
+          aria-hidden="true"
+        >
+          <img
+            src="./assets/aistudio/Gemini_Generated_Image_56c76a33475d219f_5945d6b0.jpeg"
+            alt=""
+            decoding="async"
+            draggable={false}
+            className="block w-full h-full object-cover object-center"
+          />
+          <div className="main-menu-scrim absolute inset-0" />
+        </div>
+      )}
+
+      {/* Stage 1: Clean Title Screen (Logo in Art + Lower-Center Controls + Corner Safe Areas) */}
       {hud.gameState === 'TITLE' &&
         titleStage === 'title' &&
         !extrasOpen &&
         !settingsOpen &&
+        !modifiersOpen &&
         !isPortrait && (
-          <div className="safe-inset-overlay absolute inset-0 z-30 flex flex-col justify-between bg-gradient-to-b from-slate-950/60 via-slate-950/35 to-slate-950/75">
-            {/* Compact Corner Icon Buttons: Extras, Toy Shop, Energy & Settings */}
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenExtras(unclaimedUnlocksCount > 0 ? 'unlocks' : 'armory')}
-                  aria-label={tr.hub.extrasBtn}
-                  title={tr.hub.extrasBtn}
-                  className="relative flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-slate-100 border border-slate-700/90 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
-                >
-                  <LayoutGrid className="w-5 h-5 text-amber-400" aria-hidden="true" />
-                  {hasExtrasBadge && (
-                    <span
-                      className={`absolute top-1.5 end-1.5 w-2.5 h-2.5 rounded-full border border-slate-950 ${
-                        unclaimedUnlocksCount > 0 ? 'bg-emerald-400' : 'bg-amber-400'
-                      }`}
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleOpenShop}
-                  aria-label={tr.shop.title}
-                  title={tr.shop.title}
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-amber-200 border border-amber-400/55 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-amber-400"
-                >
-                  <ShoppingBag className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline text-xs font-bold whitespace-nowrap">
-                    {tr.shop.title}
-                  </span>
-                </button>
-              </div>
-
+          <div className="menu-safe-overlay absolute inset-0 z-30 flex flex-col justify-between overflow-hidden">
+            {/* Compact Corner Bar: Energy & Settings (keeps upper-center sky logo completely clear) */}
+            <div className="flex items-start justify-between gap-2 pt-0.5">
               <EnergyBadge
                 energy={energyState.energy}
                 maxEnergy={MAX_DAILY_ENERGY}
@@ -1701,6 +1752,7 @@ export default function App() {
                 language={lang}
                 unlimitedEnergy={shopState.unlimitedEnergy}
                 showCountdown
+                compactOnNarrow
                 onClick={handleOpenEnergyModal}
               />
 
@@ -1712,64 +1764,133 @@ export default function App() {
                 }}
                 aria-label={tr.hub.settings}
                 title={tr.hub.settings}
-                className="flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-slate-100 border border-slate-700/90 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
+                className="flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-slate-950/80 hover:bg-slate-900 text-slate-100 border border-slate-700/90 shadow-lg active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
-                <Settings className="w-5 h-5 text-slate-200" aria-hidden="true" />
+                <Settings className="w-5 h-5 text-slate-100" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Centered Title & Primary Start CTA */}
-            <div className="flex flex-col items-center text-center px-4">
-              <h1
-                dir="ltr"
-                className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-50 drop-shadow-[0_4px_20px_rgba(2,6,23,0.95)]"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                {tr.common.gameTitleFull}
-              </h1>
-
-              <button
-                type="button"
-                onClick={handleOpenSetup}
-                className="mt-6 sm:mt-7 inline-flex items-center justify-center gap-3 min-h-[56px] min-w-[200px] sm:min-w-[230px] px-10 py-3 rounded-2xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-lg sm:text-xl tracking-wide border-2 border-slate-950 shadow-[0_4px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                <Play className="w-5 h-5 fill-current shrink-0" aria-hidden="true" />
-                <span>{tr.hub.startBtn}</span>
-              </button>
-
-              {hasQuickStart && (
+            {/* Lower-Center Action Cluster (leaves title logo, left heroes, and right enemies clear) */}
+            <div className="mt-auto flex flex-col items-center gap-2 pb-1 sm:pb-1.5">
+              {/* Primary CTA Row */}
+              <div className="flex flex-wrap items-center justify-center gap-2 max-w-full">
                 <button
                   type="button"
-                  onClick={handleStart}
-                  className="mt-3.5 inline-flex items-center gap-2 min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/95 border border-slate-700/85 text-xs text-slate-200 shadow-lg active:scale-[0.98] transition-all duration-150 max-w-full focus-visible:outline-2 focus-visible:outline-sky-400"
+                  onClick={handleOpenSetup}
+                  className="inline-flex items-center justify-center gap-2.5 min-h-[46px] sm:min-h-[52px] min-w-[168px] sm:min-w-[204px] px-7 sm:px-9 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-base sm:text-lg tracking-wide border-2 border-slate-950 shadow-[0_4px_0_#090D16] active:translate-y-0.5 active:shadow-none transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+                  style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  <CharacterIcon id={selectedCharacter} className="w-5 h-5 shrink-0" />
-                  <span className="font-bold text-sky-300 whitespace-nowrap">
-                    {tr.hub.quickStartBtn}:
-                  </span>
-                  <span className="truncate font-semibold text-slate-100">
-                    {tr.characters[selectedCharacter].name}
-                  </span>
-                  <span className="text-slate-600" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="whitespace-nowrap text-slate-300">
-                    {tr.themes[selectedTheme].name}
-                  </span>
-                  <span className="text-slate-600" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="font-mono whitespace-nowrap text-slate-300">
-                    {tr.modes[selectedMode].shortLabel}
-                  </span>
+                  <Play className="w-5 h-5 fill-current shrink-0" aria-hidden="true" />
+                  <span>{tr.hub.startBtn}</span>
                 </button>
-              )}
+
+                {hasQuickStart && (
+                  <button
+                    type="button"
+                    onClick={handleStart}
+                    className="inline-flex items-center gap-1.5 min-h-[42px] sm:min-h-[46px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-slate-600/90 text-[11px] sm:text-xs text-slate-100 shadow-lg active:scale-[0.98] transition-all duration-150 max-w-[260px] sm:max-w-xs focus-visible:outline-2 focus-visible:outline-sky-400"
+                  >
+                    <CharacterIcon id={selectedCharacter} className="w-5 h-5 shrink-0" />
+                    <span className="font-bold text-sky-300 whitespace-nowrap">
+                      {tr.hub.quickStartBtn}:
+                    </span>
+                    <span className="truncate font-semibold text-slate-100">
+                      {tr.characters[selectedCharacter].name}
+                    </span>
+                    <span className="hidden sm:inline text-slate-500" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="hidden sm:inline whitespace-nowrap text-slate-300">
+                      {tr.themes[selectedTheme].name}
+                    </span>
+                    <span className="text-slate-500" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-mono whitespace-nowrap text-slate-300">
+                      {tr.modes[selectedMode].shortLabel}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {/* Compact Secondary Navigation Bar */}
+              <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 max-w-full">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    setExtrasOpen(false);
+                    setSettingsOpen(false);
+                    setModifiersOpen(true);
+                  }}
+                  aria-label={tr.setup.modifiersBtn}
+                  title={tr.setup.modifiersBtn}
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold border shadow-lg active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                    hasActiveModifiers
+                      ? 'bg-slate-950/90 hover:bg-slate-900 text-amber-300 border-amber-400/80'
+                      : 'bg-slate-950/85 hover:bg-slate-900 text-slate-100 border-slate-700/90'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300 shrink-0" aria-hidden="true" />
+                  <span>{tr.setup.modifiersBtn}</span>
+                  {activeThreatBonusPct > 0 && (
+                    <span dir="ltr" className="font-mono text-[10px] font-bold text-amber-300">
+                      +{formatNumber(activeThreatBonusPct, lang)}%
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenShop}
+                  aria-label={tr.shop.title}
+                  title={tr.shop.title}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-slate-950/85 hover:bg-slate-900 text-amber-200 border border-amber-400/60 text-[11px] sm:text-xs font-bold shadow-lg active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                  <span>{tr.shop.title}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenExtras('codex')}
+                  aria-label={tr.hub.codex}
+                  title={tr.hub.codex}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-slate-950/85 hover:bg-slate-900 text-slate-100 border border-slate-700/90 text-[11px] sm:text-xs font-bold shadow-lg active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+                  <span>{tr.hub.codex}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenExtras(unclaimedUnlocksCount > 0 ? 'unlocks' : 'armory')}
+                  aria-label={tr.hub.extrasBtn}
+                  title={tr.hub.extrasBtn}
+                  className="relative inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-slate-950/85 hover:bg-slate-900 text-slate-100 border border-slate-700/90 text-[11px] sm:text-xs font-bold shadow-lg active:scale-95 transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <span>{tr.hub.extrasBtn}</span>
+                  {hasExtrasBadge && (
+                    <span
+                      className={`absolute -top-1 -end-1 w-2.5 h-2.5 rounded-full border border-slate-950 ${
+                        unclaimedUnlocksCount > 0 ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              </div>
             </div>
 
-            {/* Subtle Non-Intrusive Creator Credit */}
-            <footer className="pb-0.5 text-center text-[10px] sm:text-[11px] font-medium text-slate-300/65 tracking-wide">
-              {tr.common.createdByLine}
+            {/* Subtle Creator Credit in Bottom-Right Corner (opposite version tag at safe-bottom-left) */}
+            <footer dir="ltr" className="flex justify-end pointer-events-none">
+              <span
+                dir={isRtl ? 'rtl' : 'ltr'}
+                className="text-[10px] sm:text-[11px] font-medium text-slate-100/80 drop-shadow-[0_1px_4px_rgba(2,6,23,0.95)] tracking-wide whitespace-nowrap"
+              >
+                {tr.common.createdByLine}
+              </span>
             </footer>
           </div>
         )}
@@ -2116,7 +2237,7 @@ export default function App() {
         )}
 
       {/* Collapsible Modifiers Dialog (Doctrines & Threat Modifiers preserved without cluttering Setup) */}
-      {hud.gameState === 'TITLE' && titleStage === 'setup' && modifiersOpen && !isPortrait && (
+      {hud.gameState === 'TITLE' && modifiersOpen && !isPortrait && (
         <div
           className="setup-modal-safe absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75"
           role="dialog"
@@ -2993,52 +3114,103 @@ export default function App() {
               </div>
             </div>
 
-            {hud.lastRunMedals && (
-              <div className="mt-2.5 rounded-lg bg-slate-950/80 border border-amber-500/40 px-3 py-2 text-center">
-                <div className="flex items-center justify-center gap-1.5 font-mono text-sm sm:text-base font-bold tabular-nums text-amber-400">
-                  <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    +{formatNumber(hud.lastRunMedals.totalEarned, lang)} {tr.common.medals}
-                  </span>
+            {hud.lastRunMedals && (() => {
+              const r = hud.lastRunMedals;
+              const pickupBonus = r.bonusMedals ?? 0;
+              const baseAcquired =
+                r.baseAcquiredMedals ?? r.combatMedals + r.survivalMedals + pickupBonus;
+              const modeClearBonus = r.modeCompletionBonus ?? r.victoryBonus;
+              const hasMultipliers =
+                r.modeMultiplier > 1 ||
+                r.medalGainMultiplier > 1 ||
+                r.threatBonusPct > 0 ||
+                (r.doctrineBonusPct ?? 0) > 0;
+
+              return (
+                <div className="mt-2.5 rounded-lg bg-slate-950/80 border border-amber-500/40 px-3 py-2">
+                  <div className="space-y-1 text-[10px] sm:text-[11px] font-mono tabular-nums">
+                    <div className="flex items-center justify-between gap-3 text-slate-300">
+                      <span>
+                        {tr.endScreen.baseAcquired}
+                        {pickupBonus > 0 ? (
+                          <span className="ms-1 text-slate-400">
+                            ({tr.endScreen.pickupsIncluded} +{formatNumber(pickupBonus, lang)})
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-slate-100 font-semibold">
+                        +{formatNumber(baseAcquired, lang)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 text-slate-300">
+                      <span>
+                        {hud.modeId === 'endless'
+                          ? tr.endScreen.noClearBonusEndless
+                          : tr.endScreen.modeClearBonus}
+                      </span>
+                      <span
+                        className={
+                          modeClearBonus > 0
+                            ? 'text-emerald-300 font-semibold'
+                            : 'text-slate-500'
+                        }
+                      >
+                        {modeClearBonus > 0
+                          ? `+${formatNumber(modeClearBonus, lang)}`
+                          : formatNumber(0, lang)}
+                      </span>
+                    </div>
+
+                    {hasMultipliers && (
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-slate-400 pt-0.5">
+                        <span>{tr.endScreen.multipliersLabel}</span>
+                        <span className="text-sky-300">
+                          {[
+                            r.modeMultiplier > 1
+                              ? `×${formatNumber(r.modeMultiplier.toFixed(1), lang)}`
+                              : null,
+                            r.medalGainMultiplier > 1
+                              ? `${tr.endScreen.armoryBonus} ×${formatNumber(r.medalGainMultiplier.toFixed(1), lang)}`
+                              : null,
+                            r.threatBonusPct > 0
+                              ? `${tr.endScreen.threatBonus} +${formatNumber(r.threatBonusPct, lang)}${pctSign}`
+                              : null,
+                            (r.doctrineBonusPct ?? 0) > 0
+                              ? `${tr.setup.selectDoctrine} +${formatNumber(r.doctrineBonusPct ?? 0, lang)}${pctSign}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="mt-1 pt-1.5 border-t border-amber-500/25 flex items-center justify-between gap-3 text-sm sm:text-base font-bold text-amber-400">
+                      <span className="flex items-center gap-1.5">
+                        <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{tr.endScreen.totalBanked}</span>
+                      </span>
+                      <span>
+                        +{formatNumber(r.totalEarned, lang)} {tr.common.medals}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-1 text-center text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-300">
+                    {tr.armory.availableMedals}:{' '}
+                    <strong className="text-amber-300">
+                      {formatNumber(meta.medals, lang)} {tr.common.medalsShort}
+                    </strong>
+                    {hud.modeId === 'endless' && endlessBestSec > 0 ? (
+                      <span className="ms-2 text-sky-300">
+                        · {tr.records.endlessBest}: {formatClock(endlessBestSec, lang)}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="mt-0.5 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-400">
-                  {tr.endScreen.baseMedals}: +
-                  {formatNumber(
-                    hud.lastRunMedals.combatMedals + hud.lastRunMedals.survivalMedals,
-                    lang
-                  )}
-                  {hud.lastRunMedals.victoryBonus > 0
-                    ? ` · ${tr.endScreen.victoryMultiplier} +${formatNumber(hud.lastRunMedals.victoryBonus, lang)}`
-                    : ''}
-                  {hud.lastRunMedals.modeMultiplier > 1
-                    ? ` · ×${formatNumber(hud.lastRunMedals.modeMultiplier.toFixed(1), lang)}`
-                    : ''}
-                  {hud.lastRunMedals.medalGainMultiplier > 1
-                    ? ` · ${tr.endScreen.armoryBonus} ×${formatNumber(hud.lastRunMedals.medalGainMultiplier.toFixed(1), lang)}`
-                    : ''}
-                  {hud.lastRunMedals.threatBonusPct > 0
-                    ? ` · ${tr.endScreen.threatBonus} +${formatNumber(hud.lastRunMedals.threatBonusPct, lang)}${pctSign}`
-                    : ''}
-                  {(hud.lastRunMedals.doctrineBonusPct ?? 0) > 0
-                    ? ` · ${tr.setup.selectDoctrine} +${formatNumber(hud.lastRunMedals.doctrineBonusPct ?? 0, lang)}${pctSign}`
-                    : ''}
-                  {(hud.lastRunMedals.bonusMedals ?? 0) > 0
-                    ? ` · ${tr.endScreen.crateBonus} +${formatNumber(hud.lastRunMedals.bonusMedals ?? 0, lang)}`
-                    : ''}
-                </div>
-                <div className="mt-1 text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-300">
-                  {tr.armory.availableMedals}:{' '}
-                  <strong className="text-amber-300">
-                    {formatNumber(meta.medals, lang)} {tr.common.medalsShort}
-                  </strong>
-                  {hud.modeId === 'endless' && endlessBestSec > 0 ? (
-                    <span className="ms-2 text-sky-300">
-                      · {tr.records.endlessBest}: {formatClock(endlessBestSec, lang)}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               <button
@@ -3202,12 +3374,26 @@ export default function App() {
         <DevTestPanel
           inRun={isPlayingHudVisible}
           language={lang}
+          debugDesertColliders={debugDesertColliders}
+          onToggleDesertColliders={handleToggleDesertColliders}
+          devTelemetryEnabled={devTelemetryEnabled}
+          onToggleDevTelemetry={() => setDevTelemetryEnabled((prev) => !prev)}
           onLevelUp={handleDevLevelUp}
           onSpawnBoss={handleDevSpawnBoss}
           onHealFull={handleDevHealFull}
           onAddMedals={handleDevAddMedals}
           onClose={() => setDevPanelOpen(false)}
         />
+      )}
+
+      {/* Optional Dev-Only Viewport & FPS Telemetry Readout (off by default) */}
+      {devTelemetryEnabled && !isPortrait && (
+        <div
+          dir="ltr"
+          className="pointer-events-none fixed bottom-2 right-3 z-50 rounded-md bg-slate-950/85 border border-lime-400/60 px-2 py-1 font-mono text-[10px] leading-tight text-lime-200 tabular-nums shadow-lg"
+        >
+          {devTelemetry.w}×{devTelemetry.h} · vv:{devTelemetry.vvScale} · dpr:{devTelemetry.dpr} · fps:{devTelemetry.fps}
+        </div>
       )}
     </main>
   );

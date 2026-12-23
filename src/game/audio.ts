@@ -181,6 +181,7 @@ class SoundEngine {
   private lastTurretShotAt = 0;
   private lastZoneCueAt = 0;
   private lastImpactVibrateAt = 0;
+  private lastPlayerDamageVibrateAt = 0;
 
   private gemCombo = 0;
   private lastGemComboAt = 0;
@@ -713,6 +714,10 @@ class SoundEngine {
   }
 
   public vibratePlayerDamage(): void {
+    if (!this.hapticsEnabled) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastPlayerDamageVibrateAt < 280) return;
+    this.lastPlayerDamageVibrateAt = nowMs;
     this.vibrate(30);
   }
 

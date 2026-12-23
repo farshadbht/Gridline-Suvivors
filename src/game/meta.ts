@@ -364,7 +364,9 @@ export function calculateRunMedals(
   modeVictoryMultiplier = 1.0,
   threatBonusPct = 0,
   doctrineBonusPct = 0,
-  bonusMedals = 0
+  bonusMedals = 0,
+  modeCompletionBonus = 0,
+  modeId: GameModeId = 'operation'
 ): RunMedalReward {
   const safeKills = Math.max(0, kills);
   const cappedPrimaryKills = Math.min(safeKills, 1000);
@@ -372,17 +374,25 @@ export function calculateRunMedals(
   const combatMedals =
     Math.floor(cappedPrimaryKills * 0.04 + overflowKills * 0.015) + Math.max(0, bossKills) * 8;
   const survivalMedals = Math.floor(Math.max(0, timeSurvivedSec) / 30) * 2;
-  const victoryBonus = victory ? 25 : 0;
   const pickupMedals = Math.max(0, Math.round(bonusMedals));
-  const baseTotal = combatMedals + survivalMedals + victoryBonus;
+  const baseAcquiredMedals = combatMedals + survivalMedals + pickupMedals;
+
+  const isTimedVictory = victory && modeId !== 'endless';
+  const resolvedCompletionBonus = isTimedVictory
+    ? Math.max(0, Math.round(modeCompletionBonus))
+    : 0;
+  const victoryBonus = resolvedCompletionBonus;
+
   const medalGainMultiplier = 1 + medalGainRank * 0.1;
-  const modeMultiplier = victory ? modeVictoryMultiplier : 1.0;
+  const modeMultiplier = isTimedVictory ? modeVictoryMultiplier : 1.0;
   const threatMultiplier = 1 + Math.max(0, threatBonusPct) / 100;
   const doctrineMultiplier = 1 + Math.max(0, doctrineBonusPct) / 100;
 
+  // Apply multipliers to combat/survival/clear bonus, then add pickup/fallback medals once (no double-count).
+  const scalableBase = combatMedals + survivalMedals + resolvedCompletionBonus;
   let totalEarned =
     Math.round(
-      baseTotal * medalGainMultiplier * modeMultiplier * threatMultiplier * doctrineMultiplier
+      scalableBase * medalGainMultiplier * modeMultiplier * threatMultiplier * doctrineMultiplier
     ) + pickupMedals;
   if (totalEarned === 0 && (safeKills > 0 || timeSurvivedSec >= 10)) {
     totalEarned = 5;
@@ -392,6 +402,8 @@ export function calculateRunMedals(
     combatMedals,
     survivalMedals,
     victoryBonus,
+    baseAcquiredMedals,
+    modeCompletionBonus: resolvedCompletionBonus,
     medalGainMultiplier,
     modeMultiplier,
     threatBonusPct: Math.max(0, threatBonusPct),

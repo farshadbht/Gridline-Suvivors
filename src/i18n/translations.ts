@@ -329,6 +329,12 @@ export const TRANSLATIONS: Record<
       threatBonus: string;
       crateBonus: string;
       victoryMultiplier: string;
+      baseAcquired: string;
+      modeClearBonus: string;
+      noClearBonusEndless: string;
+      totalBanked: string;
+      pickupsIncluded: string;
+      multipliersLabel: string;
       playAgain: string;
       returnHub: string;
       shareResult: string;
@@ -703,6 +709,12 @@ export const TRANSLATIONS: Record<
       threatBonus: 'پاداش تهدیدها',
       crateBonus: 'جعبه‌های تدارکات',
       victoryMultiplier: 'ضریب پیروزی',
+      baseAcquired: 'مدال‌های کسب‌شده',
+      modeClearBonus: 'پاداش اتمام حالت',
+      noClearBonusEndless: 'بدون پاداش اتمام (بی‌پایان)',
+      totalBanked: 'مجموع ذخیره‌شده',
+      pickupsIncluded: 'شامل تدارکات/پاداش',
+      multipliersLabel: 'ضریب‌ها',
       playAgain: 'اعزام مجدد',
       returnHub: 'بازگشت به مرکز فرماندهی',
       shareResult: 'کپی نتیجه نبرد',
@@ -1485,6 +1497,12 @@ export const TRANSLATIONS: Record<
       threatBonus: 'Threat Bonus',
       crateBonus: 'Supply Crates',
       victoryMultiplier: 'Victory Multiplier',
+      baseAcquired: 'Base Acquired',
+      modeClearBonus: 'Mode Clear Bonus',
+      noClearBonusEndless: 'No clear bonus (Endless)',
+      totalBanked: 'Total Banked',
+      pickupsIncluded: 'incl. crates/bonus',
+      multipliersLabel: 'Multipliers',
       playAgain: 'Deploy Again',
       returnHub: 'Command Hub',
       shareResult: 'Copy Result',

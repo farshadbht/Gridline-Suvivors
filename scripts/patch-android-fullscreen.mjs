@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MARKER = 'GRIDLINE_IMMERSIVE_FULLSCREEN_PATCH';
+const MARKER = 'GRIDLINE_IMMERSIVE_FULLSCREEN_PATCH_V2';
 const REQUIRED_IMPORTS = [
   'android.os.Build',
   'android.os.Bundle',
@@ -21,6 +21,7 @@ const REQUIRED_CONFIG_CHANGES = [
   'smallestScreenSize',
   'screenLayout',
   'uiMode',
+  'density',
 ];
 
 const REQUIRED_STYLE_ITEMS = [
@@ -47,6 +48,14 @@ const REQUIRED_STYLE_ITEMS = [
   {
     name: 'android:enforceNavigationBarContrast',
     xml: '<item name="android:enforceNavigationBarContrast" tools:targetApi="q">false</item>',
+  },
+  {
+    name: 'android:windowContentOverlay',
+    xml: '<item name="android:windowContentOverlay">@null</item>',
+  },
+  {
+    name: 'android:windowDrawsSystemBarBackgrounds',
+    xml: '<item name="android:windowDrawsSystemBarBackgrounds">true</item>',
   },
   {
     name: 'android:windowBackground',
@@ -110,14 +119,32 @@ function injectBeforeClosingBrace(source, snippet) {
 }
 
 function patchMainActivityJava(source) {
-  if (source.includes(MARKER)) return { content: source, changed: false };
+  if (
+    source.includes(MARKER) &&
+    source.includes('onResume') &&
+    source.includes('onWindowFocusChanged') &&
+    source.includes('getDecorView().post')
+  ) {
+    return { content: source, changed: false };
+  }
 
   let out = ensureImports(source, false);
 
   const onCreateRegex =
     /(public|protected)\s+void\s+onCreate\s*\(\s*Bundle\s+\w+\s*\)\s*\{/;
   if (onCreateRegex.test(out)) {
-    out = out.replace(onCreateRegex, (match) => `${match}\n        enableImmersiveFullscreen();`);
+    if (!/onCreate\s*\([^)]*\)\s*\{[\s\S]*?enableImmersiveFullscreen\s*\(/.test(out)) {
+      out = out.replace(
+        onCreateRegex,
+        (match) =>
+          `${match}\n        enableImmersiveFullscreen();\n        getWindow().getDecorView().post(this::enableImmersiveFullscreen);`
+      );
+    } else if (!out.includes('getDecorView().post(this::enableImmersiveFullscreen)')) {
+      out = out.replace(
+        /enableImmersiveFullscreen\s*\(\s*\)\s*;/,
+        'enableImmersiveFullscreen();\n        getWindow().getDecorView().post(this::enableImmersiveFullscreen);'
+      );
+    }
   } else {
     out = injectBeforeClosingBrace(
       out,
@@ -125,6 +152,28 @@ function patchMainActivityJava(source) {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         enableImmersiveFullscreen();
+        getWindow().getDecorView().post(this::enableImmersiveFullscreen);
+    }`
+    );
+  }
+
+  const onResumeRegex = /public\s+void\s+onResume\s*\(\s*\)\s*\{/;
+  if (onResumeRegex.test(out)) {
+    if (!/onResume\s*\(\s*\)\s*\{[\s\S]*?enableImmersiveFullscreen\s*\(/.test(out)) {
+      out = out.replace(
+        onResumeRegex,
+        (match) =>
+          `${match}\n        enableImmersiveFullscreen();\n        getWindow().getDecorView().post(this::enableImmersiveFullscreen);`
+      );
+    }
+  } else {
+    out = injectBeforeClosingBrace(
+      out,
+      `    @Override
+    public void onResume() {
+        super.onResume();
+        enableImmersiveFullscreen();
+        getWindow().getDecorView().post(this::enableImmersiveFullscreen);
     }`
     );
   }
@@ -132,10 +181,12 @@ function patchMainActivityJava(source) {
   const onFocusRegex =
     /public\s+void\s+onWindowFocusChanged\s*\(\s*boolean\s+(\w+)\s*\)\s*\{/;
   if (onFocusRegex.test(out)) {
-    out = out.replace(
-      onFocusRegex,
-      (match, paramName) => `${match}\n        if (${paramName}) enableImmersiveFullscreen();`
-    );
+    if (!/onWindowFocusChanged\s*\([^)]*\)\s*\{[\s\S]*?enableImmersiveFullscreen\s*\(/.test(out)) {
+      out = out.replace(
+        onFocusRegex,
+        (match, paramName) => `${match}\n        if (${paramName}) enableImmersiveFullscreen();`
+      );
+    }
   } else {
     out = injectBeforeClosingBrace(
       out,
@@ -149,9 +200,10 @@ function patchMainActivityJava(source) {
     );
   }
 
-  out = injectBeforeClosingBrace(
-    out,
-    `    // ${MARKER}
+  if (!out.includes('private void enableImmersiveFullscreen()')) {
+    out = injectBeforeClosingBrace(
+      out,
+      `    // ${MARKER}
     private void enableImmersiveFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -169,36 +221,80 @@ function patchMainActivityJava(source) {
             controller.hide(WindowInsetsCompat.Type.systemBars());
         }
     }`
-  );
+    );
+  } else {
+    out = out.replace(/GRIDLINE_IMMERSIVE_FULLSCREEN_PATCH(?:_V\d+)?/, MARKER);
+  }
 
   return { content: out, changed: out !== source };
 }
 
 function patchMainActivityKotlin(source) {
-  if (source.includes(MARKER)) return { content: source, changed: false };
+  if (
+    source.includes(MARKER) &&
+    source.includes('onResume') &&
+    source.includes('onWindowFocusChanged') &&
+    source.includes('decorView.post')
+  ) {
+    return { content: source, changed: false };
+  }
 
   let out = ensureImports(source, true);
 
   const onCreateRegex =
     /override\s+fun\s+onCreate\s*\(\s*savedInstanceState\s*:\s*Bundle\?\s*\)\s*\{/;
   if (onCreateRegex.test(out)) {
-    out = out.replace(onCreateRegex, (match) => `${match}\n        enableImmersiveFullscreen()`);
+    if (!/onCreate\s*\([^)]*\)\s*\{[\s\S]*?enableImmersiveFullscreen\s*\(/.test(out)) {
+      out = out.replace(
+        onCreateRegex,
+        (match) =>
+          `${match}\n        enableImmersiveFullscreen()\n        window.decorView.post { enableImmersiveFullscreen() }`
+      );
+    } else if (!out.includes('decorView.post { enableImmersiveFullscreen() }')) {
+      out = out.replace(
+        /enableImmersiveFullscreen\s*\(\s*\)/,
+        'enableImmersiveFullscreen()\n        window.decorView.post { enableImmersiveFullscreen() }'
+      );
+    }
   } else {
     out = injectBeforeClosingBrace(
       out,
       `    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableImmersiveFullscreen()
+        window.decorView.post { enableImmersiveFullscreen() }
+    }`
+    );
+  }
+
+  const onResumeRegex = /override\s+fun\s+onResume\s*\(\s*\)\s*\{/;
+  if (onResumeRegex.test(out)) {
+    if (!/onResume\s*\(\s*\)\s*\{[\s\S]*?enableImmersiveFullscreen\s*\(/.test(out)) {
+      out = out.replace(
+        onResumeRegex,
+        (match) =>
+          `${match}\n        enableImmersiveFullscreen()\n        window.decorView.post { enableImmersiveFullscreen() }`
+      );
+    }
+  } else {
+    out = injectBeforeClosingBrace(
+      out,
+      `    override fun onResume() {
+        super.onResume()
+        enableImmersiveFullscreen()
+        window.decorView.post { enableImmersiveFullscreen() }
     }`
     );
   }
 
   const onFocusRegex = /override\s+fun\s+onWindowFocusChanged\s*\(\s*(\w+)\s*:\s*Boolean\s*\)\s*\{/;
   if (onFocusRegex.test(out)) {
-    out = out.replace(
-      onFocusRegex,
-      (match, paramName) => `${match}\n        if (${paramName}) enableImmersiveFullscreen()`
-    );
+    if (!/onWindowFocusChanged\s*\([^)]*\)\s*\{[\s\S]*?enableImmersiveFullscreen\s*\(/.test(out)) {
+      out = out.replace(
+        onFocusRegex,
+        (match, paramName) => `${match}\n        if (${paramName}) enableImmersiveFullscreen()`
+      );
+    }
   } else {
     out = injectBeforeClosingBrace(
       out,
@@ -211,9 +307,10 @@ function patchMainActivityKotlin(source) {
     );
   }
 
-  out = injectBeforeClosingBrace(
-    out,
-    `    // ${MARKER}
+  if (!out.includes('private fun enableImmersiveFullscreen()')) {
+    out = injectBeforeClosingBrace(
+      out,
+      `    // ${MARKER}
     private fun enableImmersiveFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -227,9 +324,19 @@ function patchMainActivityKotlin(source) {
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }`
-  );
+    );
+  } else {
+    out = out.replace(/GRIDLINE_IMMERSIVE_FULLSCREEN_PATCH(?:_V\d+)?/, MARKER);
+  }
 
   return { content: out, changed: out !== source };
+}
+
+function appendAttrToOpeningTag(tag, attrLine) {
+  if (/\s*\/>$/.test(tag)) {
+    return tag.replace(/\s*\/>$/, `\n            ${attrLine} />`);
+  }
+  return tag.replace(/>$/, `\n            ${attrLine}>`);
 }
 
 function patchAndroidManifest(source) {
@@ -245,7 +352,7 @@ function patchAndroidManifest(source) {
       'android:screenOrientation="sensorLandscape"'
     );
   } else {
-    tag = tag.replace(/>$/, '\n            android:screenOrientation="sensorLandscape">');
+    tag = appendAttrToOpeningTag(tag, 'android:screenOrientation="sensorLandscape"');
   }
 
   const configMatch = tag.match(/android:configChanges="([^"]*)"/);
@@ -264,9 +371,9 @@ function patchAndroidManifest(source) {
       `android:configChanges="${existing.join('|')}"`
     );
   } else {
-    tag = tag.replace(
-      />$/,
-      `\n            android:configChanges="${REQUIRED_CONFIG_CHANGES.join('|')}">`
+    tag = appendAttrToOpeningTag(
+      tag,
+      `android:configChanges="${REQUIRED_CONFIG_CHANGES.join('|')}"`
     );
   }
 
