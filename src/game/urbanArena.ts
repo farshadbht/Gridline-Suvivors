@@ -25,6 +25,10 @@ const INNER_MAX_U = 0.93;
 const INNER_MIN_V = 0.07;
 const INNER_MAX_V = 0.93;
 
+/** Validated SW-corner fallback in case preferred/anchor spawns are obstructed. */
+const SW_FALLBACK_X = -URBAN_ARENA_HALF * 0.78;
+const SW_FALLBACK_Y = URBAN_ARENA_HALF * 0.78;
+
 export function urbanNormToWorldX(u: number): number {
   return (u - 0.5) * URBAN_ARENA_SIZE;
 }
@@ -765,8 +769,15 @@ export function getUrbanEnemySpawnPoint(
     return;
   }
 
-  out.x = preferredX;
-  out.y = preferredY;
+  const nearest = findNearestWalkableUrbanPoint(preferredX, preferredY, radius);
+  if (isWorldPointWalkableWithRadius(nearest.x, nearest.y, radius)) {
+    out.x = nearest.x;
+    out.y = nearest.y;
+    return;
+  }
+  const swFallback = findNearestWalkableUrbanPoint(SW_FALLBACK_X, SW_FALLBACK_Y, radius);
+  out.x = swFallback.x;
+  out.y = swFallback.y;
   resolveCircleVsMask(out, radius, 4);
 }
 
