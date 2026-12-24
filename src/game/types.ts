@@ -594,9 +594,17 @@ export interface ActiveBossHudSummary {
   phase: number;
   maxPhases: number;
   isAerial: boolean;
+  isMajor: boolean;
   accentColor: string;
   statusTag: 'none' | 'overheat' | 'stunned' | 'charging' | 'mortar';
   extraActiveCount: number;
+}
+
+export interface BossAlertSummary {
+  name: string;
+  nameFa: string;
+  isMajor: boolean;
+  accentColor: string;
 }
 
 export interface HudSnapshot {
@@ -628,6 +636,7 @@ export interface HudSnapshot {
   lastRunMedals: RunMedalReward | null;
   activeEvent: HudEventSummary | null;
   activeBoss: ActiveBossHudSummary | null;
+  bossAlert: BossAlertSummary | null;
   ultimateName: string | null;
   ultimateChargePct: number;
   overclockSec: number;

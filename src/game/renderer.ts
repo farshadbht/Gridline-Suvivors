@@ -27,6 +27,17 @@ import {
 } from './types';
 import { getOrbStats, getReconDroneStats } from './upgrades';
 import {
+  ARCTIC_ARENA_HALF,
+  ARCTIC_ARENA_SIZE,
+  ARCTIC_MAP_SRC,
+  ARCTIC_OUTSIDE_COLOR,
+  clampArcticCamera,
+  ensureArcticLayoutMaskLoaded,
+  getArcticMaskOverlayCanvas,
+  getArcticSpawnAnchors,
+  hasArcticLineOfSight,
+} from './arcticArena';
+import {
   clampDesertCamera,
   DESERT_ARENA_HALF,
   DESERT_ARENA_SIZE,
@@ -38,6 +49,50 @@ import {
   getDesertSpawnAnchors,
   hasDesertLineOfSight,
 } from './desertArena';
+import {
+  clampJungleCamera,
+  ensureJungleLayoutMaskLoaded,
+  getJungleMaskOverlayCanvas,
+  getJungleSpawnAnchors,
+  hasJungleLineOfSight,
+  JUNGLE_ARENA_HALF,
+  JUNGLE_ARENA_SIZE,
+  JUNGLE_MAP_SRC,
+  JUNGLE_OUTSIDE_COLOR,
+} from './jungleArena';
+import {
+  clampNavalCamera,
+  ensureNavalLayoutMaskLoaded,
+  getNavalMaskOverlayCanvas,
+  getNavalSpawnAnchors,
+  hasNavalLineOfSight,
+  NAVAL_ARENA_HALF,
+  NAVAL_ARENA_SIZE,
+  NAVAL_MAP_SRC,
+  NAVAL_OUTSIDE_COLOR,
+} from './navalArena';
+import {
+  clampUrbanCamera,
+  ensureUrbanLayoutMaskLoaded,
+  getUrbanMaskOverlayCanvas,
+  getUrbanSpawnAnchors,
+  hasUrbanLineOfSight,
+  URBAN_ARENA_HALF,
+  URBAN_ARENA_SIZE,
+  URBAN_MAP_SRC,
+  URBAN_OUTSIDE_COLOR,
+} from './urbanArena';
+import {
+  clampVolcanicCamera,
+  ensureVolcanicLayoutMaskLoaded,
+  getVolcanicMaskOverlayCanvas,
+  getVolcanicSpawnAnchors,
+  hasVolcanicLineOfSight,
+  VOLCANIC_ARENA_HALF,
+  VOLCANIC_ARENA_SIZE,
+  VOLCANIC_MAP_SRC,
+  VOLCANIC_OUTSIDE_COLOR,
+} from './volcanicArena';
 import {
   BossMortarZone,
   getBossDefinitionByType,
@@ -124,6 +179,36 @@ let desertVignetteW = 0;
 let desertVignetteH = 0;
 
 let desertMapTriedFallback = false;
+let arcticMapImg: HTMLImageElement | null = null;
+let arcticMapLoaded = false;
+let arcticMapLoadStarted = false;
+let arcticVignetteGrad: CanvasGradient | null = null;
+let arcticVignetteW = 0;
+let arcticVignetteH = 0;
+let jungleMapImg: HTMLImageElement | null = null;
+let jungleMapLoaded = false;
+let jungleMapLoadStarted = false;
+let jungleVignetteGrad: CanvasGradient | null = null;
+let jungleVignetteW = 0;
+let jungleVignetteH = 0;
+let navalMapImg: HTMLImageElement | null = null;
+let navalMapLoaded = false;
+let navalMapLoadStarted = false;
+let navalVignetteGrad: CanvasGradient | null = null;
+let navalVignetteW = 0;
+let navalVignetteH = 0;
+let urbanMapImg: HTMLImageElement | null = null;
+let urbanMapLoaded = false;
+let urbanMapLoadStarted = false;
+let urbanVignetteGrad: CanvasGradient | null = null;
+let urbanVignetteW = 0;
+let urbanVignetteH = 0;
+let volcanicMapImg: HTMLImageElement | null = null;
+let volcanicMapLoaded = false;
+let volcanicMapLoadStarted = false;
+let volcanicVignetteGrad: CanvasGradient | null = null;
+let volcanicVignetteW = 0;
+let volcanicVignetteH = 0;
 const RENDER_CAM_CLAMP_SCRATCH = { x: 0, y: 0 };
 
 function ensureDesertMapLoaded(): HTMLImageElement | null {
@@ -147,6 +232,196 @@ function ensureDesertMapLoaded(): HTMLImageElement | null {
     desertMapImg = img;
   }
   return desertMapLoaded && desertMapImg ? desertMapImg : null;
+}
+
+function ensureArcticMapLoaded(): HTMLImageElement | null {
+  if (!arcticMapLoadStarted && typeof Image !== 'undefined') {
+    arcticMapLoadStarted = true;
+    ensureArcticLayoutMaskLoaded();
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      arcticMapLoaded = true;
+    };
+    img.onerror = () => {
+      arcticMapLoaded = false;
+    };
+    img.src = ARCTIC_MAP_SRC;
+    arcticMapImg = img;
+  }
+  return arcticMapLoaded && arcticMapImg ? arcticMapImg : null;
+}
+
+function drawArcticVignette(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): void {
+  if (!arcticVignetteGrad || arcticVignetteW !== width || arcticVignetteH !== height) {
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const outerR = Math.hypot(cx, cy);
+    const grad = ctx.createRadialGradient(cx, cy, outerR * 0.45, cx, cy, outerR * 1.05);
+    grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+    grad.addColorStop(1, 'rgba(15, 23, 42, 0.16)');
+    arcticVignetteGrad = grad;
+    arcticVignetteW = width;
+    arcticVignetteH = height;
+  }
+  ctx.fillStyle = arcticVignetteGrad;
+  ctx.fillRect(0, 0, width, height);
+}
+
+function ensureJungleMapLoaded(): HTMLImageElement | null {
+  if (!jungleMapLoadStarted && typeof Image !== 'undefined') {
+    jungleMapLoadStarted = true;
+    ensureJungleLayoutMaskLoaded();
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      jungleMapLoaded = true;
+    };
+    img.onerror = () => {
+      jungleMapLoaded = false;
+    };
+    img.src = JUNGLE_MAP_SRC;
+    jungleMapImg = img;
+  }
+  return jungleMapLoaded && jungleMapImg ? jungleMapImg : null;
+}
+
+function drawJungleVignette(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): void {
+  if (!jungleVignetteGrad || jungleVignetteW !== width || jungleVignetteH !== height) {
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const outerR = Math.hypot(cx, cy);
+    const grad = ctx.createRadialGradient(cx, cy, outerR * 0.42, cx, cy, outerR * 1.05);
+    grad.addColorStop(0, 'rgba(12, 20, 8, 0)');
+    grad.addColorStop(1, 'rgba(12, 20, 8, 0.28)');
+    jungleVignetteGrad = grad;
+    jungleVignetteW = width;
+    jungleVignetteH = height;
+  }
+  ctx.fillStyle = jungleVignetteGrad;
+  ctx.fillRect(0, 0, width, height);
+}
+
+function ensureNavalMapLoaded(): HTMLImageElement | null {
+  if (!navalMapLoadStarted && typeof Image !== 'undefined') {
+    navalMapLoadStarted = true;
+    ensureNavalLayoutMaskLoaded();
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      navalMapLoaded = true;
+    };
+    img.onerror = () => {
+      navalMapLoaded = false;
+    };
+    img.src = NAVAL_MAP_SRC;
+    navalMapImg = img;
+  }
+  return navalMapLoaded && navalMapImg ? navalMapImg : null;
+}
+
+function drawNavalVignette(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): void {
+  if (!navalVignetteGrad || navalVignetteW !== width || navalVignetteH !== height) {
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const outerR = Math.hypot(cx, cy);
+    const grad = ctx.createRadialGradient(cx, cy, outerR * 0.44, cx, cy, outerR * 1.05);
+    grad.addColorStop(0, 'rgba(8, 15, 24, 0)');
+    grad.addColorStop(1, 'rgba(8, 15, 24, 0.24)');
+    navalVignetteGrad = grad;
+    navalVignetteW = width;
+    navalVignetteH = height;
+  }
+  ctx.fillStyle = navalVignetteGrad;
+  ctx.fillRect(0, 0, width, height);
+}
+
+function ensureUrbanMapLoaded(): HTMLImageElement | null {
+  if (!urbanMapLoadStarted && typeof Image !== 'undefined') {
+    urbanMapLoadStarted = true;
+    ensureUrbanLayoutMaskLoaded();
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      urbanMapLoaded = true;
+    };
+    img.onerror = () => {
+      urbanMapLoaded = false;
+    };
+    img.src = URBAN_MAP_SRC;
+    urbanMapImg = img;
+  }
+  return urbanMapLoaded && urbanMapImg ? urbanMapImg : null;
+}
+
+function drawUrbanVignette(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): void {
+  if (!urbanVignetteGrad || urbanVignetteW !== width || urbanVignetteH !== height) {
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const outerR = Math.hypot(cx, cy);
+    const grad = ctx.createRadialGradient(cx, cy, outerR * 0.44, cx, cy, outerR * 1.05);
+    grad.addColorStop(0, 'rgba(15, 18, 22, 0)');
+    grad.addColorStop(1, 'rgba(15, 18, 22, 0.24)');
+    urbanVignetteGrad = grad;
+    urbanVignetteW = width;
+    urbanVignetteH = height;
+  }
+  ctx.fillStyle = urbanVignetteGrad;
+  ctx.fillRect(0, 0, width, height);
+}
+
+function ensureVolcanicMapLoaded(): HTMLImageElement | null {
+  if (!volcanicMapLoadStarted && typeof Image !== 'undefined') {
+    volcanicMapLoadStarted = true;
+    ensureVolcanicLayoutMaskLoaded();
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      volcanicMapLoaded = true;
+    };
+    img.onerror = () => {
+      volcanicMapLoaded = false;
+    };
+    img.src = VOLCANIC_MAP_SRC;
+    volcanicMapImg = img;
+  }
+  return volcanicMapLoaded && volcanicMapImg ? volcanicMapImg : null;
+}
+
+function drawVolcanicVignette(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): void {
+  if (!volcanicVignetteGrad || volcanicVignetteW !== width || volcanicVignetteH !== height) {
+    const cx = width * 0.5;
+    const cy = height * 0.5;
+    const outerR = Math.hypot(cx, cy);
+    const grad = ctx.createRadialGradient(cx, cy, outerR * 0.42, cx, cy, outerR * 1.05);
+    grad.addColorStop(0, 'rgba(20, 10, 6, 0)');
+    grad.addColorStop(1, 'rgba(20, 10, 6, 0.28)');
+    volcanicVignetteGrad = grad;
+    volcanicVignetteW = width;
+    volcanicVignetteH = height;
+  }
+  ctx.fillStyle = volcanicVignetteGrad;
+  ctx.fillRect(0, 0, width, height);
 }
 
 function drawDesertVignette(
@@ -253,6 +528,396 @@ function drawDesertColliderDebug(
   ctx.restore();
 }
 
+function drawArcticColliderDebug(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  enemies: ObjectPool<Enemy>
+): void {
+  ctx.save();
+
+  const overlay = getArcticMaskOverlayCanvas();
+  if (overlay) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      overlay,
+      -ARCTIC_ARENA_HALF,
+      -ARCTIC_ARENA_HALF,
+      ARCTIC_ARENA_SIZE,
+      ARCTIC_ARENA_SIZE
+    );
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([18, 10]);
+  ctx.strokeRect(-ARCTIC_ARENA_HALF, -ARCTIC_ARENA_HALF, ARCTIC_ARENA_SIZE, ARCTIC_ARENA_SIZE);
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i < enemies.activeCount; i++) {
+    const e = enemies.items[i];
+    if (e.kind === EnemyKind.DRONE) continue;
+    if (e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType)) continue;
+    ctx.moveTo(e.x + e.radius, e.y);
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  const anchors = getArcticSpawnAnchors();
+  if (anchors.length > 0) {
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      ctx.moveTo(a.x + 28, a.y);
+      ctx.arc(a.x, a.y, 28, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
+  const rayLimit = Math.min(enemies.activeCount, 16);
+  const maxRayDistSq = 620 * 620;
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < rayLimit; i++) {
+    const e = enemies.items[i];
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    if (dx * dx + dy * dy > maxRayDistSq) continue;
+    const clear = hasArcticLineOfSight(player.x, player.y, e.x, e.y);
+    ctx.strokeStyle = clear
+      ? 'rgba(74, 222, 128, 0.5)'
+      : 'rgba(248, 113, 113, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(e.x, e.y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawJungleColliderDebug(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  enemies: ObjectPool<Enemy>
+): void {
+  ctx.save();
+
+  const overlay = getJungleMaskOverlayCanvas();
+  if (overlay) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      overlay,
+      -JUNGLE_ARENA_HALF,
+      -JUNGLE_ARENA_HALF,
+      JUNGLE_ARENA_SIZE,
+      JUNGLE_ARENA_SIZE
+    );
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([18, 10]);
+  ctx.strokeRect(-JUNGLE_ARENA_HALF, -JUNGLE_ARENA_HALF, JUNGLE_ARENA_SIZE, JUNGLE_ARENA_SIZE);
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i < enemies.activeCount; i++) {
+    const e = enemies.items[i];
+    if (e.kind === EnemyKind.DRONE) continue;
+    if (e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType)) continue;
+    ctx.moveTo(e.x + e.radius, e.y);
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  const anchors = getJungleSpawnAnchors();
+  if (anchors.length > 0) {
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      ctx.moveTo(a.x + 28, a.y);
+      ctx.arc(a.x, a.y, 28, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
+  const rayLimit = Math.min(enemies.activeCount, 16);
+  const maxRayDistSq = 620 * 620;
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < rayLimit; i++) {
+    const e = enemies.items[i];
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    if (dx * dx + dy * dy > maxRayDistSq) continue;
+    const clear = hasJungleLineOfSight(player.x, player.y, e.x, e.y);
+    ctx.strokeStyle = clear
+      ? 'rgba(74, 222, 128, 0.5)'
+      : 'rgba(248, 113, 113, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(e.x, e.y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#A3E635';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawNavalColliderDebug(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  enemies: ObjectPool<Enemy>
+): void {
+  ctx.save();
+
+  const overlay = getNavalMaskOverlayCanvas();
+  if (overlay) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      overlay,
+      -NAVAL_ARENA_HALF,
+      -NAVAL_ARENA_HALF,
+      NAVAL_ARENA_SIZE,
+      NAVAL_ARENA_SIZE
+    );
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([18, 10]);
+  ctx.strokeRect(-NAVAL_ARENA_HALF, -NAVAL_ARENA_HALF, NAVAL_ARENA_SIZE, NAVAL_ARENA_SIZE);
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i < enemies.activeCount; i++) {
+    const e = enemies.items[i];
+    if (e.kind === EnemyKind.DRONE) continue;
+    if (e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType)) continue;
+    ctx.moveTo(e.x + e.radius, e.y);
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  const anchors = getNavalSpawnAnchors();
+  if (anchors.length > 0) {
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      ctx.moveTo(a.x + 28, a.y);
+      ctx.arc(a.x, a.y, 28, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
+  const rayLimit = Math.min(enemies.activeCount, 16);
+  const maxRayDistSq = 620 * 620;
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < rayLimit; i++) {
+    const e = enemies.items[i];
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    if (dx * dx + dy * dy > maxRayDistSq) continue;
+    const clear = hasNavalLineOfSight(player.x, player.y, e.x, e.y);
+    ctx.strokeStyle = clear
+      ? 'rgba(74, 222, 128, 0.5)'
+      : 'rgba(248, 113, 113, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(e.x, e.y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawUrbanColliderDebug(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  enemies: ObjectPool<Enemy>
+): void {
+  ctx.save();
+
+  const overlay = getUrbanMaskOverlayCanvas();
+  if (overlay) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      overlay,
+      -URBAN_ARENA_HALF,
+      -URBAN_ARENA_HALF,
+      URBAN_ARENA_SIZE,
+      URBAN_ARENA_SIZE
+    );
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([18, 10]);
+  ctx.strokeRect(-URBAN_ARENA_HALF, -URBAN_ARENA_HALF, URBAN_ARENA_SIZE, URBAN_ARENA_SIZE);
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i < enemies.activeCount; i++) {
+    const e = enemies.items[i];
+    if (e.kind === EnemyKind.DRONE) continue;
+    if (e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType)) continue;
+    ctx.moveTo(e.x + e.radius, e.y);
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  const anchors = getUrbanSpawnAnchors();
+  if (anchors.length > 0) {
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      ctx.moveTo(a.x + 28, a.y);
+      ctx.arc(a.x, a.y, 28, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
+  const rayLimit = Math.min(enemies.activeCount, 16);
+  const maxRayDistSq = 620 * 620;
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < rayLimit; i++) {
+    const e = enemies.items[i];
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    if (dx * dx + dy * dy > maxRayDistSq) continue;
+    const clear = hasUrbanLineOfSight(player.x, player.y, e.x, e.y);
+    ctx.strokeStyle = clear
+      ? 'rgba(74, 222, 128, 0.5)'
+      : 'rgba(248, 113, 113, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(e.x, e.y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#FBBF24';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawVolcanicColliderDebug(
+  ctx: CanvasRenderingContext2D,
+  player: PlayerState,
+  enemies: ObjectPool<Enemy>
+): void {
+  ctx.save();
+
+  const overlay = getVolcanicMaskOverlayCanvas();
+  if (overlay) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      overlay,
+      -VOLCANIC_ARENA_HALF,
+      -VOLCANIC_ARENA_HALF,
+      VOLCANIC_ARENA_SIZE,
+      VOLCANIC_ARENA_SIZE
+    );
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([18, 10]);
+  ctx.strokeRect(-VOLCANIC_ARENA_HALF, -VOLCANIC_ARENA_HALF, VOLCANIC_ARENA_SIZE, VOLCANIC_ARENA_SIZE);
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i < enemies.activeCount; i++) {
+    const e = enemies.items[i];
+    if (e.kind === EnemyKind.DRONE) continue;
+    if (e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType)) continue;
+    ctx.moveTo(e.x + e.radius, e.y);
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  const anchors = getVolcanicSpawnAnchors();
+  if (anchors.length > 0) {
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      ctx.moveTo(a.x + 28, a.y);
+      ctx.arc(a.x, a.y, 28, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+
+  const rayLimit = Math.min(enemies.activeCount, 16);
+  const maxRayDistSq = 620 * 620;
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < rayLimit; i++) {
+    const e = enemies.items[i];
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    if (dx * dx + dy * dy > maxRayDistSq) continue;
+    const clear = hasVolcanicLineOfSight(player.x, player.y, e.x, e.y);
+    ctx.strokeStyle = clear
+      ? 'rgba(74, 222, 128, 0.5)'
+      : 'rgba(248, 113, 113, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(e.x, e.y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#FB923C';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 export interface RenderContext {
   ctx: CanvasRenderingContext2D;
   width: number;
@@ -281,6 +946,11 @@ export interface RenderContext {
   bossMortars?: BossMortarZone[];
   language?: LanguageCode;
   debugDesertColliders?: boolean;
+  debugArcticColliders?: boolean;
+  debugJungleColliders?: boolean;
+  debugNavalColliders?: boolean;
+  debugUrbanColliders?: boolean;
+  debugVolcanicColliders?: boolean;
 }
 
 export function renderFrame(rc: RenderContext): void {
@@ -318,6 +988,26 @@ export function renderFrame(rc: RenderContext): void {
   let viewCamY = camY - shakeY;
   if (theme.id === 'desert') {
     clampDesertCamera(viewCamX, viewCamY, width, height, zoom, RENDER_CAM_CLAMP_SCRATCH);
+    viewCamX = RENDER_CAM_CLAMP_SCRATCH.x;
+    viewCamY = RENDER_CAM_CLAMP_SCRATCH.y;
+  } else if (theme.id === 'arctic') {
+    clampArcticCamera(viewCamX, viewCamY, width, height, zoom, RENDER_CAM_CLAMP_SCRATCH);
+    viewCamX = RENDER_CAM_CLAMP_SCRATCH.x;
+    viewCamY = RENDER_CAM_CLAMP_SCRATCH.y;
+  } else if (theme.id === 'jungle') {
+    clampJungleCamera(viewCamX, viewCamY, width, height, zoom, RENDER_CAM_CLAMP_SCRATCH);
+    viewCamX = RENDER_CAM_CLAMP_SCRATCH.x;
+    viewCamY = RENDER_CAM_CLAMP_SCRATCH.y;
+  } else if (theme.id === 'naval') {
+    clampNavalCamera(viewCamX, viewCamY, width, height, zoom, RENDER_CAM_CLAMP_SCRATCH);
+    viewCamX = RENDER_CAM_CLAMP_SCRATCH.x;
+    viewCamY = RENDER_CAM_CLAMP_SCRATCH.y;
+  } else if (theme.id === 'urban') {
+    clampUrbanCamera(viewCamX, viewCamY, width, height, zoom, RENDER_CAM_CLAMP_SCRATCH);
+    viewCamX = RENDER_CAM_CLAMP_SCRATCH.x;
+    viewCamY = RENDER_CAM_CLAMP_SCRATCH.y;
+  } else if (theme.id === 'volcanic') {
+    clampVolcanicCamera(viewCamX, viewCamY, width, height, zoom, RENDER_CAM_CLAMP_SCRATCH);
     viewCamX = RENDER_CAM_CLAMP_SCRATCH.x;
     viewCamY = RENDER_CAM_CLAMP_SCRATCH.y;
   }
@@ -682,6 +1372,16 @@ export function renderFrame(rc: RenderContext): void {
 
   if (theme.id === 'desert' && rc.debugDesertColliders) {
     drawDesertColliderDebug(ctx, player, enemies);
+  } else if (theme.id === 'arctic' && rc.debugArcticColliders) {
+    drawArcticColliderDebug(ctx, player, enemies);
+  } else if (theme.id === 'jungle' && rc.debugJungleColliders) {
+    drawJungleColliderDebug(ctx, player, enemies);
+  } else if (theme.id === 'naval' && rc.debugNavalColliders) {
+    drawNavalColliderDebug(ctx, player, enemies);
+  } else if (theme.id === 'urban' && rc.debugUrbanColliders) {
+    drawUrbanColliderDebug(ctx, player, enemies);
+  } else if (theme.id === 'volcanic' && rc.debugVolcanicColliders) {
+    drawVolcanicColliderDebug(ctx, player, enemies);
   }
 
   ctx.restore();
@@ -743,6 +1443,16 @@ export function renderFrame(rc: RenderContext): void {
   // 13b. Subtle tabletop depth vignette on Desert illustrated arena backdrop
   if (theme.id === 'desert') {
     drawDesertVignette(ctx, width, height);
+  } else if (theme.id === 'arctic') {
+    drawArcticVignette(ctx, width, height);
+  } else if (theme.id === 'jungle') {
+    drawJungleVignette(ctx, width, height);
+  } else if (theme.id === 'naval') {
+    drawNavalVignette(ctx, width, height);
+  } else if (theme.id === 'urban') {
+    drawUrbanVignette(ctx, width, height);
+  } else if (theme.id === 'volcanic') {
+    drawVolcanicVignette(ctx, width, height);
   }
 
   // 13c. Screen-space Zone Telegraph & Active Gust/Roll Indicator
@@ -884,6 +1594,422 @@ function drawTacticalGrid(
           ctx.restore();
         }
       }
+    }
+    return;
+  }
+
+  // Single non-tiled Arctic arena image with viewport source-region culling
+  const arcticImg = theme.id === 'arctic' ? ensureArcticMapLoaded() : null;
+  if (arcticImg) {
+    ctx.fillStyle = ARCTIC_OUTSIDE_COLOR;
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    const arenaLeft = -ARCTIC_ARENA_HALF;
+    const arenaTop = -ARCTIC_ARENA_HALF;
+    const arenaRight = ARCTIC_ARENA_HALF;
+    const arenaBottom = ARCTIC_ARENA_HALF;
+
+    const visLeft = Math.max(arenaLeft, left);
+    const visTop = Math.max(arenaTop, top);
+    const visRight = Math.min(arenaRight, right);
+    const visBottom = Math.min(arenaBottom, bottom);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const natW = arcticImg.naturalWidth || 1024;
+      const natH = arcticImg.naturalHeight || 1024;
+      const sx = ((visLeft - arenaLeft) / ARCTIC_ARENA_SIZE) * natW;
+      const sy = ((visTop - arenaTop) / ARCTIC_ARENA_SIZE) * natH;
+      const sw = ((visRight - visLeft) / ARCTIC_ARENA_SIZE) * natW;
+      const sh = ((visBottom - visTop) / ARCTIC_ARENA_SIZE) * natH;
+      ctx.drawImage(arcticImg, sx, sy, sw, sh, visLeft, visTop, visRight - visLeft, visBottom - visTop);
+    }
+
+    // Subtle cool contrast glaze so projectiles, heroes, and gems pop cleanly over white snow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.06)';
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const startTileX = Math.floor(visLeft / GRID_TILE);
+      const endTileX = Math.ceil(visRight / GRID_TILE);
+      const startTileY = Math.floor(visTop / GRID_TILE);
+      const endTileY = Math.ceil(visBottom / GRID_TILE);
+      ctx.strokeStyle = 'rgba(56, 132, 199, 0.08)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let tx = startTileX; tx <= endTileX; tx++) {
+        const wx = tx * GRID_TILE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let ty = startTileY; ty <= endTileY; ty++) {
+        const wy = ty * GRID_TILE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+
+      const startSecX = Math.floor(visLeft / SECTOR_SIZE);
+      const endSecX = Math.ceil(visRight / SECTOR_SIZE);
+      const startSecY = Math.floor(visTop / SECTOR_SIZE);
+      const endSecY = Math.ceil(visBottom / SECTOR_SIZE);
+      ctx.strokeStyle = 'rgba(56, 132, 199, 0.14)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        const wx = sxIdx * SECTOR_SIZE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+        const wy = syIdx * SECTOR_SIZE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+
+      // Keep Arctic slippery ice patch zones legible on top of the painted snow arena
+      for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+        for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+          if (!getArcticIceInSector(sxIdx, syIdx, RENDER_PATCH_SCRATCH)) continue;
+          const { cx, cy, rx, ry, rot } = RENDER_PATCH_SCRATCH;
+          if (
+            cx + rx < arenaLeft ||
+            cx - rx > arenaRight ||
+            cy + ry < arenaTop ||
+            cy - ry > arenaBottom
+          ) {
+            continue;
+          }
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(rot);
+          ctx.fillStyle = 'rgba(125, 211, 252, 0.24)';
+          ctx.strokeStyle = 'rgba(14, 165, 233, 0.34)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.65)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-rx * 0.42, -ry * 0.12);
+          ctx.lineTo(-rx * 0.08, -ry * 0.42);
+          ctx.moveTo(-rx * 0.14, ry * 0.18);
+          ctx.lineTo(rx * 0.28, -ry * 0.22);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+    return;
+  }
+
+  // Single non-tiled Jungle arena image with viewport source-region culling
+  const jungleImg = theme.id === 'jungle' ? ensureJungleMapLoaded() : null;
+  if (jungleImg) {
+    ctx.fillStyle = JUNGLE_OUTSIDE_COLOR;
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    const arenaLeft = -JUNGLE_ARENA_HALF;
+    const arenaTop = -JUNGLE_ARENA_HALF;
+    const arenaRight = JUNGLE_ARENA_HALF;
+    const arenaBottom = JUNGLE_ARENA_HALF;
+
+    const visLeft = Math.max(arenaLeft, left);
+    const visTop = Math.max(arenaTop, top);
+    const visRight = Math.min(arenaRight, right);
+    const visBottom = Math.min(arenaBottom, bottom);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const natW = jungleImg.naturalWidth || 1024;
+      const natH = jungleImg.naturalHeight || 1024;
+      const sx = ((visLeft - arenaLeft) / JUNGLE_ARENA_SIZE) * natW;
+      const sy = ((visTop - arenaTop) / JUNGLE_ARENA_SIZE) * natH;
+      const sw = ((visRight - visLeft) / JUNGLE_ARENA_SIZE) * natW;
+      const sh = ((visBottom - visTop) / JUNGLE_ARENA_SIZE) * natH;
+      ctx.drawImage(jungleImg, sx, sy, sw, sh, visLeft, visTop, visRight - visLeft, visBottom - visTop);
+    }
+
+    // Subtle canopy contrast glaze so projectiles, heroes, and gems stay crisp
+    ctx.fillStyle = 'rgba(10, 18, 8, 0.14)';
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const startTileX = Math.floor(visLeft / GRID_TILE);
+      const endTileX = Math.ceil(visRight / GRID_TILE);
+      const startTileY = Math.floor(visTop / GRID_TILE);
+      const endTileY = Math.ceil(visBottom / GRID_TILE);
+      ctx.strokeStyle = 'rgba(190, 242, 100, 0.06)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let tx = startTileX; tx <= endTileX; tx++) {
+        const wx = tx * GRID_TILE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let ty = startTileY; ty <= endTileY; ty++) {
+        const wy = ty * GRID_TILE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+
+      const startSecX = Math.floor(visLeft / SECTOR_SIZE);
+      const endSecX = Math.ceil(visRight / SECTOR_SIZE);
+      const startSecY = Math.floor(visTop / SECTOR_SIZE);
+      const endSecY = Math.ceil(visBottom / SECTOR_SIZE);
+      ctx.strokeStyle = 'rgba(190, 242, 100, 0.11)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        const wx = sxIdx * SECTOR_SIZE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+        const wy = syIdx * SECTOR_SIZE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+    }
+    return;
+  }
+
+  // Single non-tiled Naval Carrier Deck arena image with viewport source-region culling
+  const navalImg = theme.id === 'naval' ? ensureNavalMapLoaded() : null;
+  if (navalImg) {
+    ctx.fillStyle = NAVAL_OUTSIDE_COLOR;
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    const arenaLeft = -NAVAL_ARENA_HALF;
+    const arenaTop = -NAVAL_ARENA_HALF;
+    const arenaRight = NAVAL_ARENA_HALF;
+    const arenaBottom = NAVAL_ARENA_HALF;
+
+    const visLeft = Math.max(arenaLeft, left);
+    const visTop = Math.max(arenaTop, top);
+    const visRight = Math.min(arenaRight, right);
+    const visBottom = Math.min(arenaBottom, bottom);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const natW = navalImg.naturalWidth || 1024;
+      const natH = navalImg.naturalHeight || 1024;
+      const sx = ((visLeft - arenaLeft) / NAVAL_ARENA_SIZE) * natW;
+      const sy = ((visTop - arenaTop) / NAVAL_ARENA_SIZE) * natH;
+      const sw = ((visRight - visLeft) / NAVAL_ARENA_SIZE) * natW;
+      const sh = ((visBottom - visTop) / NAVAL_ARENA_SIZE) * natH;
+      ctx.drawImage(navalImg, sx, sy, sw, sh, visLeft, visTop, visRight - visLeft, visBottom - visTop);
+    }
+
+    // Subtle steel-deck contrast glaze so projectiles, heroes, and gems stay crisp
+    ctx.fillStyle = 'rgba(8, 15, 24, 0.12)';
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const startTileX = Math.floor(visLeft / GRID_TILE);
+      const endTileX = Math.ceil(visRight / GRID_TILE);
+      const startTileY = Math.floor(visTop / GRID_TILE);
+      const endTileY = Math.ceil(visBottom / GRID_TILE);
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.05)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let tx = startTileX; tx <= endTileX; tx++) {
+        const wx = tx * GRID_TILE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let ty = startTileY; ty <= endTileY; ty++) {
+        const wy = ty * GRID_TILE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+
+      const startSecX = Math.floor(visLeft / SECTOR_SIZE);
+      const endSecX = Math.ceil(visRight / SECTOR_SIZE);
+      const startSecY = Math.floor(visTop / SECTOR_SIZE);
+      const endSecY = Math.ceil(visBottom / SECTOR_SIZE);
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.10)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        const wx = sxIdx * SECTOR_SIZE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+        const wy = syIdx * SECTOR_SIZE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+    }
+    return;
+  }
+
+  // Single non-tiled Urban Proving Ground arena image with viewport source-region culling
+  const urbanImg = theme.id === 'urban' ? ensureUrbanMapLoaded() : null;
+  if (urbanImg) {
+    ctx.fillStyle = URBAN_OUTSIDE_COLOR;
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    const arenaLeft = -URBAN_ARENA_HALF;
+    const arenaTop = -URBAN_ARENA_HALF;
+    const arenaRight = URBAN_ARENA_HALF;
+    const arenaBottom = URBAN_ARENA_HALF;
+
+    const visLeft = Math.max(arenaLeft, left);
+    const visTop = Math.max(arenaTop, top);
+    const visRight = Math.min(arenaRight, right);
+    const visBottom = Math.min(arenaBottom, bottom);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const natW = urbanImg.naturalWidth || 1024;
+      const natH = urbanImg.naturalHeight || 1024;
+      const sx = ((visLeft - arenaLeft) / URBAN_ARENA_SIZE) * natW;
+      const sy = ((visTop - arenaTop) / URBAN_ARENA_SIZE) * natH;
+      const sw = ((visRight - visLeft) / URBAN_ARENA_SIZE) * natW;
+      const sh = ((visBottom - visTop) / URBAN_ARENA_SIZE) * natH;
+      ctx.drawImage(urbanImg, sx, sy, sw, sh, visLeft, visTop, visRight - visLeft, visBottom - visTop);
+    }
+
+    // Subtle asphalt contrast glaze so projectiles, heroes, and gems stay crisp
+    ctx.fillStyle = 'rgba(15, 18, 22, 0.12)';
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const startTileX = Math.floor(visLeft / GRID_TILE);
+      const endTileX = Math.ceil(visRight / GRID_TILE);
+      const startTileY = Math.floor(visTop / GRID_TILE);
+      const endTileY = Math.ceil(visBottom / GRID_TILE);
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.04)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let tx = startTileX; tx <= endTileX; tx++) {
+        const wx = tx * GRID_TILE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let ty = startTileY; ty <= endTileY; ty++) {
+        const wy = ty * GRID_TILE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+
+      const startSecX = Math.floor(visLeft / SECTOR_SIZE);
+      const endSecX = Math.ceil(visRight / SECTOR_SIZE);
+      const startSecY = Math.floor(visTop / SECTOR_SIZE);
+      const endSecY = Math.ceil(visBottom / SECTOR_SIZE);
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.08)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        const wx = sxIdx * SECTOR_SIZE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+        const wy = syIdx * SECTOR_SIZE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+    }
+    return;
+  }
+
+  // Single non-tiled Volcanic Test Crater arena image with viewport source-region culling
+  const volcanicImg = theme.id === 'volcanic' ? ensureVolcanicMapLoaded() : null;
+  if (volcanicImg) {
+    ctx.fillStyle = VOLCANIC_OUTSIDE_COLOR;
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    const arenaLeft = -VOLCANIC_ARENA_HALF;
+    const arenaTop = -VOLCANIC_ARENA_HALF;
+    const arenaRight = VOLCANIC_ARENA_HALF;
+    const arenaBottom = VOLCANIC_ARENA_HALF;
+
+    const visLeft = Math.max(arenaLeft, left);
+    const visTop = Math.max(arenaTop, top);
+    const visRight = Math.min(arenaRight, right);
+    const visBottom = Math.min(arenaBottom, bottom);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const natW = volcanicImg.naturalWidth || 1024;
+      const natH = volcanicImg.naturalHeight || 1024;
+      const sx = ((visLeft - arenaLeft) / VOLCANIC_ARENA_SIZE) * natW;
+      const sy = ((visTop - arenaTop) / VOLCANIC_ARENA_SIZE) * natH;
+      const sw = ((visRight - visLeft) / VOLCANIC_ARENA_SIZE) * natW;
+      const sh = ((visBottom - visTop) / VOLCANIC_ARENA_SIZE) * natH;
+      ctx.drawImage(volcanicImg, sx, sy, sw, sh, visLeft, visTop, visRight - visLeft, visBottom - visTop);
+    }
+
+    // Subtle ember-char contrast glaze so projectiles, heroes, and gems stay crisp
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.14)';
+    ctx.fillRect(left - 2, top - 2, worldW + 4, worldH + 4);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const startTileX = Math.floor(visLeft / GRID_TILE);
+      const endTileX = Math.ceil(visRight / GRID_TILE);
+      const startTileY = Math.floor(visTop / GRID_TILE);
+      const endTileY = Math.ceil(visBottom / GRID_TILE);
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.05)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let tx = startTileX; tx <= endTileX; tx++) {
+        const wx = tx * GRID_TILE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let ty = startTileY; ty <= endTileY; ty++) {
+        const wy = ty * GRID_TILE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
+
+      const startSecX = Math.floor(visLeft / SECTOR_SIZE);
+      const endSecX = Math.ceil(visRight / SECTOR_SIZE);
+      const startSecY = Math.floor(visTop / SECTOR_SIZE);
+      const endSecY = Math.ceil(visBottom / SECTOR_SIZE);
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.10)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let sxIdx = startSecX; sxIdx <= endSecX; sxIdx++) {
+        const wx = sxIdx * SECTOR_SIZE;
+        if (wx < visLeft || wx > visRight) continue;
+        ctx.moveTo(wx, visTop);
+        ctx.lineTo(wx, visBottom);
+      }
+      for (let syIdx = startSecY; syIdx <= endSecY; syIdx++) {
+        const wy = syIdx * SECTOR_SIZE;
+        if (wy < visTop || wy > visBottom) continue;
+        ctx.moveTo(visLeft, wy);
+        ctx.lineTo(visRight, wy);
+      }
+      ctx.stroke();
     }
     return;
   }

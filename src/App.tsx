@@ -223,6 +223,7 @@ const INITIAL_HUD: HudSnapshot = {
   lastRunMedals: null,
   activeEvent: null,
   activeBoss: null,
+  bossAlert: null,
   ultimateName: null,
   ultimateChargePct: 0,
   overclockSec: 0,
@@ -409,6 +410,11 @@ export default function App() {
   const [shareFeedback, setShareFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
   const [devPanelOpen, setDevPanelOpen] = useState(false);
   const [debugDesertColliders, setDebugDesertColliders] = useState(false);
+  const [debugArcticColliders, setDebugArcticColliders] = useState(false);
+  const [debugJungleColliders, setDebugJungleColliders] = useState(false);
+  const [debugNavalColliders, setDebugNavalColliders] = useState(false);
+  const [debugUrbanColliders, setDebugUrbanColliders] = useState(false);
+  const [debugVolcanicColliders, setDebugVolcanicColliders] = useState(false);
   const [devTelemetryEnabled, setDevTelemetryEnabled] = useState(false);
   const [devTelemetry, setDevTelemetry] = useState({
     w: 0,
@@ -1357,6 +1363,46 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleArcticColliders = useCallback(() => {
+    setDebugArcticColliders((prev) => {
+      const next = !prev;
+      engineRef.current?.setDebugArcticColliders(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleJungleColliders = useCallback(() => {
+    setDebugJungleColliders((prev) => {
+      const next = !prev;
+      engineRef.current?.setDebugJungleColliders(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleNavalColliders = useCallback(() => {
+    setDebugNavalColliders((prev) => {
+      const next = !prev;
+      engineRef.current?.setDebugNavalColliders(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleUrbanColliders = useCallback(() => {
+    setDebugUrbanColliders((prev) => {
+      const next = !prev;
+      engineRef.current?.setDebugUrbanColliders(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleVolcanicColliders = useCallback(() => {
+    setDebugVolcanicColliders((prev) => {
+      const next = !prev;
+      engineRef.current?.setDebugVolcanicColliders(next);
+      return next;
+    });
+  }, []);
+
   const canAffordAnyArmory = hasAffordableArmoryUpgrade(meta);
   const unclaimedUnlocksCount = getUnclaimedMilestoneCount(unlocks);
   const hasExtrasBadge = canAffordAnyArmory || unclaimedUnlocksCount > 0;
@@ -1792,6 +1838,11 @@ export default function App() {
                       <span className="font-bold text-slate-50 truncate">
                         {lang === 'fa' ? hud.activeBoss.nameFa : hud.activeBoss.name}
                       </span>
+                      {hud.activeBoss.isMajor && (
+                        <span className="text-[9px] font-black uppercase px-1 rounded bg-rose-600/35 text-rose-200 border border-rose-400/50 shrink-0">
+                          {lang === 'fa' ? 'باس بزرگ' : 'MAJOR'}
+                        </span>
+                      )}
                       {hud.activeBoss.extraActiveCount > 0 && (
                         <span
                           dir="ltr"
@@ -1863,6 +1914,32 @@ export default function App() {
                               : hud.activeBoss.accentColor,
                       }}
                     />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {hud.bossAlert && hud.gameState === 'PLAYING' && (
+              <div className="flex justify-center pe-6 sm:pe-8 pointer-events-none">
+                <div
+                  className={`px-3 py-1 rounded-md border shadow-lg text-center max-w-[340px] ${
+                    hud.bossAlert.isMajor
+                      ? 'bg-rose-950/90 border-rose-400/80 text-rose-100'
+                      : 'bg-slate-950/90 border-amber-400/70 text-amber-100'
+                  }`}
+                  role="alert"
+                >
+                  <div className="text-[10px] font-black tracking-wide uppercase">
+                    {hud.bossAlert.isMajor
+                      ? lang === 'fa'
+                        ? 'هشدار! باس بزرگ وارد شد'
+                        : 'WARNING! MAJOR BOSS INCOMING'
+                      : lang === 'fa'
+                        ? 'هشدار! باس وارد میدان شد'
+                        : 'BOSS INCOMING'}
+                  </div>
+                  <div className="text-[11px] font-bold text-white truncate">
+                    {lang === 'fa' ? hud.bossAlert.nameFa : hud.bossAlert.name}
                   </div>
                 </div>
               </div>
@@ -3533,6 +3610,16 @@ export default function App() {
           language={lang}
           debugDesertColliders={debugDesertColliders}
           onToggleDesertColliders={handleToggleDesertColliders}
+          debugArcticColliders={debugArcticColliders}
+          onToggleArcticColliders={handleToggleArcticColliders}
+          debugJungleColliders={debugJungleColliders}
+          onToggleJungleColliders={handleToggleJungleColliders}
+          debugNavalColliders={debugNavalColliders}
+          onToggleNavalColliders={handleToggleNavalColliders}
+          debugUrbanColliders={debugUrbanColliders}
+          onToggleUrbanColliders={handleToggleUrbanColliders}
+          debugVolcanicColliders={debugVolcanicColliders}
+          onToggleVolcanicColliders={handleToggleVolcanicColliders}
           devTelemetryEnabled={devTelemetryEnabled}
           onToggleDevTelemetry={() => setDevTelemetryEnabled((prev) => !prev)}
           onLevelUp={handleDevLevelUp}

@@ -26,7 +26,6 @@ import {
   BossMortarZone,
   createBossMortarPool,
   getBossDefinitionByType,
-  getBossScheduleForCheckpoint,
   isBossTypeAerial,
   MAX_CONCURRENT_BOSSES,
 } from './bosses';
@@ -59,6 +58,7 @@ import {
   FallbackChoiceId,
   FireZone,
   ActiveBossHudSummary,
+  BossAlertSummary,
   GameState,
   HudEventSummary,
   HudSnapshot,
@@ -84,6 +84,19 @@ import {
   ZoneHazardState,
 } from './types';
 import {
+  clampArcticCamera,
+  ensureArcticLayoutMaskLoaded,
+  findNearestWalkableArcticPoint,
+  getArcticEnemySpawnPoint,
+  getArcticFlowDirection,
+  hasArcticLineOfSight,
+  isArcticPointWalkable,
+  raycastArcticWall,
+  resolveArcticCliffCollision,
+  resolveArcticEnemyCliffCollision,
+  updateArcticFlowField,
+} from './arcticArena';
+import {
   clampDesertCamera,
   ensureDesertLayoutMaskLoaded,
   findNearestWalkableDesertPoint,
@@ -96,6 +109,58 @@ import {
   resolveDesertEnemyCliffCollision,
   updateDesertFlowField,
 } from './desertArena';
+import {
+  clampJungleCamera,
+  ensureJungleLayoutMaskLoaded,
+  findNearestWalkableJunglePoint,
+  getJungleEnemySpawnPoint,
+  getJungleFlowDirection,
+  hasJungleLineOfSight,
+  isJunglePointWalkable,
+  raycastJungleWall,
+  resolveJungleCliffCollision,
+  resolveJungleEnemyCliffCollision,
+  updateJungleFlowField,
+} from './jungleArena';
+import {
+  clampNavalCamera,
+  ensureNavalLayoutMaskLoaded,
+  findNearestWalkableNavalPoint,
+  getNavalEnemySpawnPoint,
+  getNavalFlowDirection,
+  hasNavalLineOfSight,
+  isNavalPointWalkable,
+  raycastNavalWall,
+  resolveNavalCliffCollision,
+  resolveNavalEnemyCliffCollision,
+  updateNavalFlowField,
+} from './navalArena';
+import {
+  clampUrbanCamera,
+  ensureUrbanLayoutMaskLoaded,
+  findNearestWalkableUrbanPoint,
+  getUrbanEnemySpawnPoint,
+  getUrbanFlowDirection,
+  hasUrbanLineOfSight,
+  isUrbanPointWalkable,
+  raycastUrbanWall,
+  resolveUrbanCliffCollision,
+  resolveUrbanEnemyCliffCollision,
+  updateUrbanFlowField,
+} from './urbanArena';
+import {
+  clampVolcanicCamera,
+  ensureVolcanicLayoutMaskLoaded,
+  findNearestWalkableVolcanicPoint,
+  getVolcanicEnemySpawnPoint,
+  getVolcanicFlowDirection,
+  hasVolcanicLineOfSight,
+  isVolcanicPointWalkable,
+  raycastVolcanicWall,
+  resolveVolcanicCliffCollision,
+  resolveVolcanicEnemyCliffCollision,
+  updateVolcanicFlowField,
+} from './volcanicArena';
 import {
   isPointInArcticIce,
   isPointInDesertSand,
@@ -164,11 +229,11 @@ export class SurvivalEngine {
   private eventTimer = MAP_EVENT_INTERVAL_SEC;
   private eventDeck: MapEventType[] = ['signal_relay', 'supply_convoy', 'danger_airstrike'];
   private eventDeckIdx = 0;
-  private bossMilestone1Spawned = false;
-  private bossMilestone2Spawned = false;
-  private bossMilestone3Spawned = false;
-  private nextEndlessBossSec = 240;
-  private endlessBossWaveCount = 0;
+  private nextTimedBossSec = 60;
+  private timedBossWaveCount = 0;
+  private bossAlertTimer = 0;
+  private bossAlertInfo: BossAlertSummary | null = null;
+  private readonly majorBossUids = new Set<number>();
   private devBossCycleIdx = 0;
   private nextEnemyUid = 1;
 
@@ -206,6 +271,13 @@ export class SurvivalEngine {
   private readonly wallHitScratch = { x: 0, y: 0 };
 
   private readonly enemyUids: Int32Array;
+  private readonly enemyLosCache: Int8Array;
+  private readonly enemyLosStamp: Int32Array;
+  private losCacheFrameId = 1;
+  private readonly enemyLastX: Float32Array;
+  private readonly enemyLastY: Float32Array;
+  private readonly enemyStuckTimer: Float32Array;
+  private readonly enemyUnstuckDir: Int8Array;
   private readonly missileHits: Int32Array;
   private readonly chainHitUids = new Int32Array(8);
   private lastCritHit = false;
@@ -261,7 +333,13 @@ export class SurvivalEngine {
   private lastHudBonusMedals = 0;
   private lastHudFallbackAutoPick: FallbackChoiceId | null = null;
   private lastHudBossKey = '';
+  private lastHudBossAlertKey = '';
   private debugDesertColliders = false;
+  private debugArcticColliders = false;
+  private debugJungleColliders = false;
+  private debugNavalColliders = false;
+  private debugUrbanColliders = false;
+  private debugVolcanicColliders = false;
   private currentDpr = 1;
   private lastRollingFps = 0;
   private runFinished = false;
@@ -302,6 +380,12 @@ export class SurvivalEngine {
     this.fireZones = createFireZonePool(36);
 
     this.enemyUids = new Int32Array(360);
+    this.enemyLosCache = new Int8Array(360);
+    this.enemyLosStamp = new Int32Array(360);
+    this.enemyLastX = new Float32Array(360);
+    this.enemyLastY = new Float32Array(360);
+    this.enemyStuckTimer = new Float32Array(360);
+    this.enemyUnstuckDir = new Int8Array(360);
     this.missileHits = new Int32Array(420 * 6);
 
     this.player = this.createPlayerForCharacter(this.selectedCharacterId);
@@ -448,6 +532,16 @@ export class SurvivalEngine {
     this.theme = THEMES[themeId];
     if (themeId === 'desert') {
       ensureDesertLayoutMaskLoaded();
+    } else if (themeId === 'arctic') {
+      ensureArcticLayoutMaskLoaded();
+    } else if (themeId === 'jungle') {
+      ensureJungleLayoutMaskLoaded();
+    } else if (themeId === 'naval') {
+      ensureNavalLayoutMaskLoaded();
+    } else if (themeId === 'urban') {
+      ensureUrbanLayoutMaskLoaded();
+    } else if (themeId === 'volcanic') {
+      ensureVolcanicLayoutMaskLoaded();
     }
     this.resetZoneHazard();
     if (this.gameState === 'PLAYING' || this.gameState === 'PAUSED' || this.gameState === 'LEVEL_UP') {
@@ -580,6 +674,281 @@ export class SurvivalEngine {
     return this.debugDesertColliders;
   }
 
+  public setDebugArcticColliders(enabled: boolean): void {
+    this.debugArcticColliders = enabled;
+  }
+
+  public getDebugArcticColliders(): boolean {
+    return this.debugArcticColliders;
+  }
+
+  public setDebugJungleColliders(enabled: boolean): void {
+    this.debugJungleColliders = enabled;
+  }
+
+  public getDebugJungleColliders(): boolean {
+    return this.debugJungleColliders;
+  }
+
+  public setDebugNavalColliders(enabled: boolean): void {
+    this.debugNavalColliders = enabled;
+  }
+
+  public getDebugNavalColliders(): boolean {
+    return this.debugNavalColliders;
+  }
+
+  public setDebugUrbanColliders(enabled: boolean): void {
+    this.debugUrbanColliders = enabled;
+  }
+
+  public getDebugUrbanColliders(): boolean {
+    return this.debugUrbanColliders;
+  }
+
+  public setDebugVolcanicColliders(enabled: boolean): void {
+    this.debugVolcanicColliders = enabled;
+  }
+
+  public getDebugVolcanicColliders(): boolean {
+    return this.debugVolcanicColliders;
+  }
+
+  private isMaskArena(): boolean {
+    return (
+      this.theme.id === 'desert' ||
+      this.theme.id === 'arctic' ||
+      this.theme.id === 'jungle' ||
+      this.theme.id === 'naval' ||
+      this.theme.id === 'urban' ||
+      this.theme.id === 'volcanic'
+    );
+  }
+
+  private ensureArenaLayoutMaskLoaded(): void {
+    if (this.theme.id === 'desert') ensureDesertLayoutMaskLoaded();
+    else if (this.theme.id === 'arctic') ensureArcticLayoutMaskLoaded();
+    else if (this.theme.id === 'jungle') ensureJungleLayoutMaskLoaded();
+    else if (this.theme.id === 'naval') ensureNavalLayoutMaskLoaded();
+    else if (this.theme.id === 'urban') ensureUrbanLayoutMaskLoaded();
+    else if (this.theme.id === 'volcanic') ensureVolcanicLayoutMaskLoaded();
+  }
+
+  private hasArenaLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
+    if (this.theme.id === 'arctic') return hasArcticLineOfSight(x0, y0, x1, y1);
+    if (this.theme.id === 'jungle') return hasJungleLineOfSight(x0, y0, x1, y1);
+    if (this.theme.id === 'naval') return hasNavalLineOfSight(x0, y0, x1, y1);
+    if (this.theme.id === 'urban') return hasUrbanLineOfSight(x0, y0, x1, y1);
+    if (this.theme.id === 'volcanic') return hasVolcanicLineOfSight(x0, y0, x1, y1);
+    return hasDesertLineOfSight(x0, y0, x1, y1);
+  }
+
+  private raycastArenaWall(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    outHit: { x: number; y: number }
+  ): boolean {
+    if (this.theme.id === 'arctic') return raycastArcticWall(x0, y0, x1, y1, outHit);
+    if (this.theme.id === 'jungle') return raycastJungleWall(x0, y0, x1, y1, outHit);
+    if (this.theme.id === 'naval') return raycastNavalWall(x0, y0, x1, y1, outHit);
+    if (this.theme.id === 'urban') return raycastUrbanWall(x0, y0, x1, y1, outHit);
+    if (this.theme.id === 'volcanic') return raycastVolcanicWall(x0, y0, x1, y1, outHit);
+    return raycastDesertWall(x0, y0, x1, y1, outHit);
+  }
+
+  private resolveArenaCliffCollision(entity: { x: number; y: number }, radius: number): boolean {
+    if (this.theme.id === 'arctic') return resolveArcticCliffCollision(entity, radius);
+    if (this.theme.id === 'jungle') return resolveJungleCliffCollision(entity, radius);
+    if (this.theme.id === 'naval') return resolveNavalCliffCollision(entity, radius);
+    if (this.theme.id === 'urban') return resolveUrbanCliffCollision(entity, radius);
+    if (this.theme.id === 'volcanic') return resolveVolcanicCliffCollision(entity, radius);
+    return resolveDesertCliffCollision(entity, radius);
+  }
+
+  private resolveArenaEnemyCliffCollision(
+    entity: { x: number; y: number },
+    radius: number,
+    targetX: number,
+    targetY: number,
+    slideStep: number,
+    steerSign = 1
+  ): boolean {
+    if (this.theme.id === 'arctic') {
+      return resolveArcticEnemyCliffCollision(entity, radius, targetX, targetY, slideStep, steerSign);
+    }
+    if (this.theme.id === 'jungle') {
+      return resolveJungleEnemyCliffCollision(entity, radius, targetX, targetY, slideStep, steerSign);
+    }
+    if (this.theme.id === 'naval') {
+      return resolveNavalEnemyCliffCollision(entity, radius, targetX, targetY, slideStep, steerSign);
+    }
+    if (this.theme.id === 'urban') {
+      return resolveUrbanEnemyCliffCollision(entity, radius, targetX, targetY, slideStep, steerSign);
+    }
+    if (this.theme.id === 'volcanic') {
+      return resolveVolcanicEnemyCliffCollision(entity, radius, targetX, targetY, slideStep, steerSign);
+    }
+    return resolveDesertEnemyCliffCollision(entity, radius, targetX, targetY, slideStep, steerSign);
+  }
+
+  private isArenaPointWalkable(x: number, y: number, radius: number): boolean {
+    if (this.theme.id === 'arctic') return isArcticPointWalkable(x, y, radius);
+    if (this.theme.id === 'jungle') return isJunglePointWalkable(x, y, radius);
+    if (this.theme.id === 'naval') return isNavalPointWalkable(x, y, radius);
+    if (this.theme.id === 'urban') return isUrbanPointWalkable(x, y, radius);
+    if (this.theme.id === 'volcanic') return isVolcanicPointWalkable(x, y, radius);
+    return isDesertPointWalkable(x, y, radius);
+  }
+
+  private findNearestWalkableArenaPoint(
+    originX: number,
+    originY: number,
+    radius: number
+  ): { x: number; y: number } {
+    if (this.theme.id === 'arctic') return findNearestWalkableArcticPoint(originX, originY, radius);
+    if (this.theme.id === 'jungle') return findNearestWalkableJunglePoint(originX, originY, radius);
+    if (this.theme.id === 'naval') return findNearestWalkableNavalPoint(originX, originY, radius);
+    if (this.theme.id === 'urban') return findNearestWalkableUrbanPoint(originX, originY, radius);
+    if (this.theme.id === 'volcanic') return findNearestWalkableVolcanicPoint(originX, originY, radius);
+    return findNearestWalkableDesertPoint(originX, originY, radius);
+  }
+
+  private getArenaEnemySpawnPoint(
+    preferredX: number,
+    preferredY: number,
+    playerX: number,
+    playerY: number,
+    radius: number,
+    out: { x: number; y: number },
+    camX: number,
+    camY: number,
+    viewHalfW: number,
+    viewHalfH: number
+  ): void {
+    if (this.theme.id === 'arctic') {
+      getArcticEnemySpawnPoint(
+        preferredX,
+        preferredY,
+        playerX,
+        playerY,
+        radius,
+        out,
+        camX,
+        camY,
+        viewHalfW,
+        viewHalfH
+      );
+    } else if (this.theme.id === 'jungle') {
+      getJungleEnemySpawnPoint(
+        preferredX,
+        preferredY,
+        playerX,
+        playerY,
+        radius,
+        out,
+        camX,
+        camY,
+        viewHalfW,
+        viewHalfH
+      );
+    } else if (this.theme.id === 'naval') {
+      getNavalEnemySpawnPoint(
+        preferredX,
+        preferredY,
+        playerX,
+        playerY,
+        radius,
+        out,
+        camX,
+        camY,
+        viewHalfW,
+        viewHalfH
+      );
+    } else if (this.theme.id === 'urban') {
+      getUrbanEnemySpawnPoint(
+        preferredX,
+        preferredY,
+        playerX,
+        playerY,
+        radius,
+        out,
+        camX,
+        camY,
+        viewHalfW,
+        viewHalfH
+      );
+    } else if (this.theme.id === 'volcanic') {
+      getVolcanicEnemySpawnPoint(
+        preferredX,
+        preferredY,
+        playerX,
+        playerY,
+        radius,
+        out,
+        camX,
+        camY,
+        viewHalfW,
+        viewHalfH
+      );
+    } else {
+      getDesertEnemySpawnPoint(
+        preferredX,
+        preferredY,
+        playerX,
+        playerY,
+        radius,
+        out,
+        camX,
+        camY,
+        viewHalfW,
+        viewHalfH
+      );
+    }
+  }
+
+  private updateArenaFlowField(playerX: number, playerY: number, nowMs: number): void {
+    if (this.theme.id === 'arctic') {
+      updateArcticFlowField(playerX, playerY, nowMs);
+    } else if (this.theme.id === 'jungle') {
+      updateJungleFlowField(playerX, playerY, nowMs);
+    } else if (this.theme.id === 'naval') {
+      updateNavalFlowField(playerX, playerY, nowMs);
+    } else if (this.theme.id === 'urban') {
+      updateUrbanFlowField(playerX, playerY, nowMs);
+    } else if (this.theme.id === 'volcanic') {
+      updateVolcanicFlowField(playerX, playerY, nowMs);
+    } else {
+      updateDesertFlowField(playerX, playerY, nowMs);
+    }
+  }
+
+  private getArenaFlowDirection(
+    ex: number,
+    ey: number,
+    targetX: number,
+    targetY: number,
+    outDir: { x: number; y: number }
+  ): boolean {
+    if (this.theme.id === 'arctic') {
+      return getArcticFlowDirection(ex, ey, targetX, targetY, outDir);
+    }
+    if (this.theme.id === 'jungle') {
+      return getJungleFlowDirection(ex, ey, targetX, targetY, outDir);
+    }
+    if (this.theme.id === 'naval') {
+      return getNavalFlowDirection(ex, ey, targetX, targetY, outDir);
+    }
+    if (this.theme.id === 'urban') {
+      return getUrbanFlowDirection(ex, ey, targetX, targetY, outDir);
+    }
+    if (this.theme.id === 'volcanic') {
+      return getVolcanicFlowDirection(ex, ey, targetX, targetY, outDir);
+    }
+    return getDesertFlowDirection(ex, ey, targetX, targetY, outDir);
+  }
+
   public getRollingFps(): number {
     if (this.frameDtCount > 0 && this.frameDtSum > 0.001) {
       return this.frameDtCount / this.frameDtSum;
@@ -621,9 +990,9 @@ export class SurvivalEngine {
     const fresh = this.createPlayerForCharacter(this.selectedCharacterId);
     Object.assign(this.player, fresh);
 
-    if (this.theme.id === 'desert') {
-      ensureDesertLayoutMaskLoaded();
-      const safeSpawn = findNearestWalkableDesertPoint(
+    if (this.isMaskArena()) {
+      this.ensureArenaLayoutMaskLoaded();
+      const safeSpawn = this.findNearestWalkableArenaPoint(
         this.player.x,
         this.player.y,
         this.player.radius
@@ -651,11 +1020,13 @@ export class SurvivalEngine {
     this.eventTimer = MAP_EVENT_INTERVAL_SEC;
     this.resetEventDeck();
     this.clearMapEvent();
-    this.bossMilestone1Spawned = false;
-    this.bossMilestone2Spawned = false;
-    this.bossMilestone3Spawned = false;
-    this.nextEndlessBossSec = 240;
-    this.endlessBossWaveCount = 0;
+    this.nextTimedBossSec = 60;
+    this.timedBossWaveCount = 0;
+    this.bossAlertTimer = 0;
+    this.bossAlertInfo = null;
+    this.majorBossUids.clear();
+    this.enemyLosStamp.fill(0);
+    this.enemyStuckTimer.fill(0);
     this.clearBossMortars();
     this.bossKills = 0;
     this.reportedRunKills = 0;
@@ -903,10 +1274,13 @@ export class SurvivalEngine {
     this.resetZoneHazard();
     this.camX = 0;
     this.camY = 0;
-    this.bossMilestone1Spawned = false;
-    this.bossMilestone2Spawned = false;
-    this.bossMilestone3Spawned = false;
-    this.nextEndlessBossSec = 240;
+    this.nextTimedBossSec = 60;
+    this.timedBossWaveCount = 0;
+    this.bossAlertTimer = 0;
+    this.bossAlertInfo = null;
+    this.majorBossUids.clear();
+    this.enemyLosStamp.fill(0);
+    this.enemyStuckTimer.fill(0);
     this.shieldBearerTimer = 9.0;
     this.flankerRaiderTimer = 7.5;
     this.gameState = 'TITLE';
@@ -937,9 +1311,20 @@ export class SurvivalEngine {
     }
     const def = BOSS_LIST[this.devBossCycleIdx % BOSS_LIST.length];
     this.devBossCycleIdx = (this.devBossCycleIdx + 1) % BOSS_LIST.length;
-    this.spawnBossArchetype(def.id, this.elapsedSec >= 150 ? 2 : 1, Math.random() * Math.PI * 2, true);
+    const isMajor = def.id === 'overclock_commander';
+    const didSpawn = this.spawnBossArchetype(
+      def.id,
+      this.elapsedSec >= 180 ? 2 : 1,
+      Math.random() * Math.PI * 2,
+      true,
+      isMajor,
+      isMajor
+    );
+    if (didSpawn) {
+      this.triggerBossAlert(def.id, isMajor);
+    }
     this.emitHud(true);
-    return true;
+    return didSpawn;
   }
 
   public devHealFull(): boolean {
@@ -1085,10 +1470,10 @@ export class SurvivalEngine {
         const angle = p.aimAngle + (k / ringCount) * Math.PI * 2;
         t.x = p.x + Math.cos(angle) * dropRadius;
         t.y = p.y + Math.sin(angle) * dropRadius;
-        if (this.theme.zoneMechanic === 'urban_blocks') {
+        if (this.isMaskArena()) {
+          this.resolveArenaCliffCollision(t, 16);
+        } else if (this.theme.zoneMechanic === 'urban_blocks') {
           resolveUrbanBlockCollision(t, 16);
-        } else if (this.theme.id === 'desert') {
-          resolveDesertCliffCollision(t, 16);
         }
         t.aimAngle = angle;
         t.maxLife = 8.5 * p.turretDurationMultiplier;
@@ -1143,15 +1528,62 @@ export class SurvivalEngine {
   };
 
   private clampCameraToArena(): void {
-    if (this.theme.id !== 'desert') return;
-    clampDesertCamera(
-      this.camX,
-      this.camY,
-      this.viewWidth,
-      this.viewHeight,
-      this.cameraZoom,
-      this.camClampScratch
-    );
+    if (!this.isMaskArena()) return;
+    if (this.theme.id === 'arctic') {
+      clampArcticCamera(
+        this.camX,
+        this.camY,
+        this.viewWidth,
+        this.viewHeight,
+        this.cameraZoom,
+        this.camClampScratch
+      );
+    } else if (this.theme.id === 'jungle') {
+      clampJungleCamera(
+        this.camX,
+        this.camY,
+        this.viewWidth,
+        this.viewHeight,
+        this.cameraZoom,
+        this.camClampScratch
+      );
+    } else if (this.theme.id === 'naval') {
+      clampNavalCamera(
+        this.camX,
+        this.camY,
+        this.viewWidth,
+        this.viewHeight,
+        this.cameraZoom,
+        this.camClampScratch
+      );
+    } else if (this.theme.id === 'urban') {
+      clampUrbanCamera(
+        this.camX,
+        this.camY,
+        this.viewWidth,
+        this.viewHeight,
+        this.cameraZoom,
+        this.camClampScratch
+      );
+    } else if (this.theme.id === 'volcanic') {
+      clampVolcanicCamera(
+        this.camX,
+        this.camY,
+        this.viewWidth,
+        this.viewHeight,
+        this.cameraZoom,
+        this.camClampScratch
+      );
+    } else {
+      clampDesertCamera(
+        this.camX,
+        this.camY,
+        this.viewWidth,
+        this.viewHeight,
+        this.cameraZoom,
+        this.camClampScratch
+      );
+    }
     this.camX = this.camClampScratch.x;
     this.camY = this.camClampScratch.y;
   }
@@ -1398,6 +1830,11 @@ export class SurvivalEngine {
       bossMortars: this.bossMortars,
       language: this.language,
       debugDesertColliders: this.debugDesertColliders,
+      debugArcticColliders: this.debugArcticColliders,
+      debugJungleColliders: this.debugJungleColliders,
+      debugNavalColliders: this.debugNavalColliders,
+      debugUrbanColliders: this.debugUrbanColliders,
+      debugVolcanicColliders: this.debugVolcanicColliders,
     });
 
     this.rafId = requestAnimationFrame(this.loop);
@@ -1405,6 +1842,20 @@ export class SurvivalEngine {
 
   private update(dt: number): void {
     const p = this.player;
+
+    this.losCacheFrameId = (this.losCacheFrameId + 1) | 0;
+    if (this.losCacheFrameId <= 0 || this.losCacheFrameId > 0x70000000) {
+      this.losCacheFrameId = 1;
+      this.enemyLosStamp.fill(0);
+    }
+
+    if (this.bossAlertTimer > 0) {
+      this.bossAlertTimer = Math.max(0, this.bossAlertTimer - dt);
+      if (this.bossAlertTimer === 0 && this.bossAlertInfo) {
+        this.bossAlertInfo = null;
+        this.emitHud(true);
+      }
+    }
 
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
@@ -1491,10 +1942,10 @@ export class SurvivalEngine {
     p.x += (p.vx + driftVx) * dt;
     p.y += (p.vy + driftVy) * dt;
 
-    if (mechanic === 'urban_blocks') {
+    if (this.isMaskArena()) {
+      this.resolveArenaCliffCollision(p, p.radius);
+    } else if (mechanic === 'urban_blocks') {
       resolveUrbanBlockCollision(p, p.radius);
-    } else if (this.theme.id === 'desert') {
-      resolveDesertCliffCollision(p, p.radius);
     }
 
     if (mag > 0.05) {
@@ -1537,17 +1988,17 @@ export class SurvivalEngine {
 
     // Character facing angle (targets nearest visible enemy, convoy truck, or supply crate)
     const targetRange = 520 * p.rangeMultiplier;
-    const desertLosActive = this.theme.id === 'desert';
-    const nearestIdx = this.findNearestEnemyIndex(p.x, p.y, targetRange, desertLosActive);
+    const maskLosActive = this.isMaskArena();
+    const nearestIdx = this.findNearestEnemyIndex(p.x, p.y, targetRange, maskLosActive);
     const convoyTargetActive =
       this.mapEvent.active &&
       this.mapEvent.type === 'supply_convoy' &&
       Math.hypot(this.mapEvent.convoyX - p.x, this.mapEvent.convoyY - p.y) <= targetRange &&
-      (!desertLosActive ||
-        hasDesertLineOfSight(p.x, p.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
+      (!maskLosActive ||
+        this.hasArenaLineOfSight(p.x, p.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
     const nearestCrateIdx =
       nearestIdx === -1 && !convoyTargetActive
-        ? this.findNearestCrateIndex(p.x, p.y, 420 * p.rangeMultiplier, desertLosActive)
+        ? this.findNearestCrateIndex(p.x, p.y, 420 * p.rangeMultiplier, maskLosActive)
         : -1;
     if (nearestIdx !== -1) {
       const target = this.enemies.items[nearestIdx];
@@ -1838,45 +2289,96 @@ export class SurvivalEngine {
     return count;
   }
 
-  private spawnBossWave(tier: number, checkpointIndex = 1): void {
-    const schedule = getBossScheduleForCheckpoint(
-      this.modeId,
-      checkpointIndex,
-      this.threatModifiers.twin_air_wing
-    );
-    const baseAngle = Math.random() * Math.PI * 2;
-    let spawned = 0;
-    for (let i = 0; i < schedule.length; i++) {
-      if (this.getActiveBossCount() >= MAX_CONCURRENT_BOSSES) break;
-      const didSpawn = this.spawnBossArchetype(
-        schedule[i],
-        tier,
-        baseAngle + (i / schedule.length) * Math.PI * 2,
-        i === 0
-      );
-      if (didSpawn) spawned++;
+  private hasActiveMajorBoss(): boolean {
+    for (let i = 0; i < this.enemies.activeCount; i++) {
+      const e = this.enemies.items[i];
+      if (e.kind !== EnemyKind.BOSS_JET) continue;
+      if (this.majorBossUids.has(this.enemyUids[i]) || e.bossType === 4) {
+        return true;
+      }
     }
-    if (spawned > 0) {
+    return false;
+  }
+
+  private triggerBossAlert(bossId: BossId, isMajor: boolean): void {
+    const def = BOSS_DEFINITIONS[bossId];
+    this.bossAlertInfo = {
+      name: def.name,
+      nameFa: def.nameFa,
+      isMajor,
+      accentColor: isMajor ? '#F43F5E' : def.accentColor,
+    };
+    this.bossAlertTimer = isMajor ? 2.8 : 2.2;
+  }
+
+  private spawnTimedBossMilestone(minuteMark: number, isMajor: boolean): void {
+    const baseAngle = Math.random() * Math.PI * 2;
+    if (isMajor) {
+      // Every 3 minutes (3m, 6m, 9m...): prioritize major boss without double-stacking a standard boss
+      const tier = Math.max(2, Math.floor(minuteMark / 3) + 1);
+      const allowAboveCap = !this.hasActiveMajorBoss();
+      const didSpawn = this.spawnBossArchetype(
+        'overclock_commander',
+        tier,
+        baseAngle,
+        true,
+        true,
+        allowAboveCap
+      );
+      if (didSpawn) {
+        this.triggerBossAlert('overclock_commander', true);
+        this.emitHud(true);
+      }
+      return;
+    }
+
+    const standardCycle: readonly BossId[] = [
+      'baron_brickwall',
+      'windup_titan',
+      'mortar_crate',
+      'marshal_paperclip',
+    ];
+    const bossId = standardCycle[this.timedBossWaveCount % standardCycle.length];
+    this.timedBossWaveCount++;
+    const tier = minuteMark >= 5 ? 2 : 1;
+
+    let spawned = false;
+    if (this.getActiveBossCount() < MAX_CONCURRENT_BOSSES) {
+      spawned = this.spawnBossArchetype(bossId, tier, baseAngle, true, false, false);
+    }
+    if (
+      spawned &&
+      this.threatModifiers.twin_air_wing &&
+      this.getActiveBossCount() < MAX_CONCURRENT_BOSSES
+    ) {
+      const companion: BossId =
+        bossId === 'marshal_paperclip' ? 'baron_brickwall' : 'marshal_paperclip';
+      this.spawnBossArchetype(companion, tier, baseAngle + Math.PI, false, false, false);
+    }
+
+    if (spawned) {
+      this.triggerBossAlert(bossId, false);
       this.emitHud(true);
+    }
+  }
+
+  private updateTimedBossDirector(elapsed: number): void {
+    while (elapsed >= this.nextTimedBossSec) {
+      const minuteMark = Math.round(this.nextTimedBossSec / 60);
+      const isMajor = minuteMark % 3 === 0;
+      this.spawnTimedBossMilestone(minuteMark, isMajor);
+      this.nextTimedBossSec += 60;
     }
   }
 
   private updateWaveDirector(dt: number): void {
     const elapsed = this.elapsedSec;
     this.updateEliteWaves(dt);
+    // Unified timed boss schedule across all modes: standard every 60s, major every 180s
+    this.updateTimedBossDirector(elapsed);
 
     if (this.modeId === 'blitz') {
       const progress = Math.min(1, elapsed / 300);
-
-      // Boss 1 at 2:30 (150s) and Boss 2 at 4:30 (270s)
-      if (!this.bossMilestone1Spawned && elapsed >= 150) {
-        this.bossMilestone1Spawned = true;
-        this.spawnBossWave(1, 1);
-      }
-      if (!this.bossMilestone2Spawned && elapsed >= 270) {
-        this.bossMilestone2Spawned = true;
-        this.spawnBossWave(2, 2);
-      }
 
       // 0:00+: Rookie Troopers
       this.spawnTimer -= dt;
@@ -1912,20 +2414,6 @@ export class SurvivalEngine {
     }
 
     if (this.modeId === 'operation') {
-      // 15 Min Full Operation: three 5-minute phases + bosses at 5:00, 10:00, and finale at 14:30
-      if (!this.bossMilestone1Spawned && elapsed >= 300) {
-        this.bossMilestone1Spawned = true;
-        this.spawnBossWave(1, 1);
-      }
-      if (!this.bossMilestone2Spawned && elapsed >= 600) {
-        this.bossMilestone2Spawned = true;
-        this.spawnBossWave(2, 2);
-      }
-      if (!this.bossMilestone3Spawned && elapsed >= 870) {
-        this.bossMilestone3Spawned = true;
-        this.spawnBossWave(2, 3);
-      }
-
       const phaseProgress = Math.min(1, elapsed / 900);
 
       // 0:00+: Rookie Troopers scaling across Phases 1 / 2 / 3
@@ -1961,16 +2449,9 @@ export class SurvivalEngine {
       return;
     }
 
-    // Endless Mode: Boss every 4:00 (240s) + continuous wave pressure scaling
+    // Endless Mode continuous wave pressure scaling
     const minsFloat = elapsed / 60;
     const wholeMins = Math.floor(minsFloat);
-
-    while (elapsed >= this.nextEndlessBossSec) {
-      this.endlessBossWaveCount++;
-      const tier = this.nextEndlessBossSec >= 480 ? 2 : 1;
-      this.spawnBossWave(tier, this.endlessBossWaveCount);
-      this.nextEndlessBossSec += 240;
-    }
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
@@ -2128,8 +2609,8 @@ export class SurvivalEngine {
     const zoom = Math.max(0.4, this.cameraZoom);
     const halfViewW = (this.viewWidth * 0.5) / zoom + 24;
     const halfViewH = (this.viewHeight * 0.5) / zoom + 24;
-    if (this.theme.id === 'desert') {
-      getDesertEnemySpawnPoint(
+    if (this.isMaskArena()) {
+      this.getArenaEnemySpawnPoint(
         anchor.x,
         anchor.y,
         this.player.x,
@@ -2158,10 +2639,10 @@ export class SurvivalEngine {
       e.x = anchorX + Math.cos(offsetAngle) * clusterR;
       e.y = anchorY + Math.sin(offsetAngle) * clusterR;
       e.radius = 15;
-      if (this.theme.id === 'desert' && !isDesertPointWalkable(e.x, e.y, e.radius)) {
+      if (this.isMaskArena() && !this.isArenaPointWalkable(e.x, e.y, e.radius)) {
         e.x = anchorX;
         e.y = anchorY;
-        resolveDesertCliffCollision(e, e.radius);
+        this.resolveArenaCliffCollision(e, e.radius);
       }
       e.vx = 0;
       e.vy = 0;
@@ -2184,7 +2665,7 @@ export class SurvivalEngine {
       e.strafeSign = variantRoll < 0.65 ? 1 : variantRoll < 0.87 ? 2 : 3;
       e.shieldFlash = 0;
 
-      this.enemyUids[idx] = this.nextEnemyUid++;
+      this.registerEnemySpawn(idx, e.x, e.y);
     }
   }
 
@@ -2234,7 +2715,7 @@ export class SurvivalEngine {
       e.strafeSign = 1;
       e.shieldFlash = 0;
 
-      this.enemyUids[idx] = this.nextEnemyUid++;
+      this.registerEnemySpawn(idx, e.x, e.y);
     }
   }
 
@@ -2250,9 +2731,9 @@ export class SurvivalEngine {
     e.x = pos.x;
     e.y = pos.y;
     e.radius = 23;
-    if (this.theme.id === 'desert') {
+    if (this.isMaskArena()) {
       const zoom = Math.max(0.4, this.cameraZoom);
-      getDesertEnemySpawnPoint(
+      this.getArenaEnemySpawnPoint(
         pos.x,
         pos.y,
         this.player.x,
@@ -2285,7 +2766,7 @@ export class SurvivalEngine {
     e.strafeSign = Math.random() < 0.65 ? 1 : 2;
     e.shieldFlash = 0;
 
-    this.enemyUids[idx] = this.nextEnemyUid++;
+    this.registerEnemySpawn(idx, e.x, e.y);
   }
 
   private spawnShieldBearer(spawnAngle = Math.random() * Math.PI * 2): void {
@@ -2300,9 +2781,9 @@ export class SurvivalEngine {
     e.x = pos.x;
     e.y = pos.y;
     e.radius = 19;
-    if (this.theme.id === 'desert') {
+    if (this.isMaskArena()) {
       const zoom = Math.max(0.4, this.cameraZoom);
-      getDesertEnemySpawnPoint(
+      this.getArenaEnemySpawnPoint(
         pos.x,
         pos.y,
         this.player.x,
@@ -2335,7 +2816,7 @@ export class SurvivalEngine {
     e.strafeSign = 1;
     e.shieldFlash = 0;
 
-    this.enemyUids[idx] = this.nextEnemyUid++;
+    this.registerEnemySpawn(idx, e.x, e.y);
   }
 
   private spawnFlankerRaider(spawnAngle = Math.random() * Math.PI * 2): void {
@@ -2350,9 +2831,9 @@ export class SurvivalEngine {
     e.x = pos.x;
     e.y = pos.y;
     e.radius = 14;
-    if (this.theme.id === 'desert') {
+    if (this.isMaskArena()) {
       const zoom = Math.max(0.4, this.cameraZoom);
-      getDesertEnemySpawnPoint(
+      this.getArenaEnemySpawnPoint(
         pos.x,
         pos.y,
         this.player.x,
@@ -2385,17 +2866,30 @@ export class SurvivalEngine {
     e.strafeSign = Math.random() < 0.5 ? -1 : 1;
     e.shieldFlash = 0;
 
-    this.enemyUids[idx] = this.nextEnemyUid++;
+    this.registerEnemySpawn(idx, e.x, e.y);
+  }
+
+  private registerEnemySpawn(idx: number, x: number, y: number): number {
+    const uid = this.nextEnemyUid++;
+    this.enemyUids[idx] = uid;
+    this.enemyLastX[idx] = x;
+    this.enemyLastY[idx] = y;
+    this.enemyStuckTimer[idx] = 0;
+    this.enemyUnstuckDir[idx] = (uid & 1) === 0 ? 1 : -1;
+    this.enemyLosStamp[idx] = 0;
+    return uid;
   }
 
   private spawnBossArchetype(
     bossId: BossId,
     tier: number,
     orbitAngle = Math.random() * Math.PI * 2,
-    playSiren = true
+    playSiren = true,
+    isMajor = false,
+    allowAboveCap = false
   ): boolean {
     if (this.enemies.activeCount >= this.enemies.items.length) return false;
-    if (this.getActiveBossCount() >= MAX_CONCURRENT_BOSSES) return false;
+    if (!allowAboveCap && this.getActiveBossCount() >= MAX_CONCURRENT_BOSSES) return false;
 
     const def = BOSS_DEFINITIONS[bossId];
     const idx = this.enemies.activeCount;
@@ -2406,7 +2900,12 @@ export class SurvivalEngine {
     const endlessBoost = this.modeId === 'endless' ? 1 + mins * 0.16 : 1;
     const doc = TACTICAL_DOCTRINE_MAP[this.selectedDoctrineId];
     const tierHpMult = tier >= 2 ? 1.55 : 1.0;
-    const hpMult = (this.threatModifiers.double_swarm ? 0.85 : 1) * doc.enemyHpMult * tierHpMult;
+    const majorHpMult = isMajor ? 1.22 : 1.0;
+    const hpMult =
+      (this.threatModifiers.double_swarm ? 0.85 : 1) *
+      doc.enemyHpMult *
+      tierHpMult *
+      majorHpMult;
     const speedMult = (this.threatModifiers.hyper_speed ? 1.25 : 1) * doc.enemySpeedMult;
 
     if (def.isAerial) {
@@ -2417,9 +2916,9 @@ export class SurvivalEngine {
       const pos = this.getPerimeterPos(orbitAngle);
       e.x = pos.x;
       e.y = pos.y;
-      if (this.theme.id === 'desert') {
+      if (this.isMaskArena()) {
         const zoom = Math.max(0.4, this.cameraZoom);
-        getDesertEnemySpawnPoint(
+        this.getArenaEnemySpawnPoint(
           pos.x,
           pos.y,
           this.player.x,
@@ -2468,8 +2967,11 @@ export class SurvivalEngine {
     e.strafeSign = 1;
     e.shieldFlash = 0;
 
-    this.enemyUids[idx] = this.nextEnemyUid++;
-    this.spawnRing(e.x, e.y, def.accentColor, 84);
+    const uid = this.registerEnemySpawn(idx, e.x, e.y);
+    if (isMajor) {
+      this.majorBossUids.add(uid);
+    }
+    this.spawnRing(e.x, e.y, isMajor ? '#F43F5E' : def.accentColor, isMajor ? 104 : 84);
     if (playSiren) {
       soundEngine.playBossSiren();
     }
@@ -2477,11 +2979,31 @@ export class SurvivalEngine {
   }
 
   private releaseEnemyAt(index: number): void {
+    const removedUid = this.enemyUids[index];
+    if (this.majorBossUids.size > 0) {
+      this.majorBossUids.delete(removedUid);
+    }
     const last = this.enemies.activeCount - 1;
     if (index !== last) {
       this.enemyUids[index] = this.enemyUids[last];
+      this.enemyLastX[index] = this.enemyLastX[last];
+      this.enemyLastY[index] = this.enemyLastY[last];
+      this.enemyStuckTimer[index] = this.enemyStuckTimer[last];
+      this.enemyUnstuckDir[index] = this.enemyUnstuckDir[last];
+      this.enemyLosCache[index] = this.enemyLosCache[last];
+      this.enemyLosStamp[index] = this.enemyLosStamp[last];
     }
     this.enemies.release(index);
+  }
+
+  private hasCachedPlayerLos(idx: number, targetX: number, targetY: number): boolean {
+    if (this.enemyLosStamp[idx] === this.losCacheFrameId) {
+      return this.enemyLosCache[idx] === 1;
+    }
+    const clear = this.hasArenaLineOfSight(this.player.x, this.player.y, targetX, targetY);
+    this.enemyLosStamp[idx] = this.losCacheFrameId;
+    this.enemyLosCache[idx] = clear ? 1 : 0;
+    return clear;
   }
 
   private isAerialProjectile(kind: MissileKind): boolean {
@@ -2503,7 +3025,8 @@ export class SurvivalEngine {
     let bestDistSq = maxRange * maxRange;
     const count = this.enemies.activeCount;
     const items = this.enemies.items;
-    const checkDesertLos = requireLos && this.theme.id === 'desert';
+    const checkMaskLos = requireLos && this.isMaskArena();
+    const fromPlayer = x === this.player.x && y === this.player.y;
 
     for (let i = 0; i < count; i++) {
       const e = items[i];
@@ -2513,8 +3036,11 @@ export class SurvivalEngine {
       if (dSq < bestDistSq) {
         const isAerialBoss =
           e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType);
-        if (checkDesertLos && !isAerialBoss && !hasDesertLineOfSight(x, y, e.x, e.y)) {
-          continue;
+        if (checkMaskLos && !isAerialBoss) {
+          const losOk = fromPlayer
+            ? this.hasCachedPlayerLos(i, e.x, e.y)
+            : this.hasArenaLineOfSight(x, y, e.x, e.y);
+          if (!losOk) continue;
         }
         bestDistSq = dSq;
         bestIdx = i;
@@ -2533,7 +3059,7 @@ export class SurvivalEngine {
     let bestDistSq = maxRange * maxRange;
     const count = this.crates.activeCount;
     const items = this.crates.items;
-    const checkDesertLos = requireLos && this.theme.id === 'desert';
+    const checkMaskLos = requireLos && this.isMaskArena();
 
     for (let i = 0; i < count; i++) {
       const c = items[i];
@@ -2541,7 +3067,7 @@ export class SurvivalEngine {
       const dy = c.y - y;
       const dSq = dx * dx + dy * dy;
       if (dSq < bestDistSq) {
-        if (checkDesertLos && !hasDesertLineOfSight(x, y, c.x, c.y)) {
+        if (checkMaskLos && !this.hasArenaLineOfSight(x, y, c.x, c.y)) {
           continue;
         }
         bestDistSq = dSq;
@@ -2562,11 +3088,9 @@ export class SurvivalEngine {
     c.hp = 45;
     c.hitFlash = 0;
     c.orbHitTimer = 0;
-    if (this.theme.zoneMechanic === 'urban_blocks') {
-      resolveUrbanBlockCollision(c, c.radius + 4);
-    } else if (this.theme.id === 'desert') {
+    if (this.isMaskArena()) {
       const zoom = Math.max(0.4, this.cameraZoom);
-      getDesertEnemySpawnPoint(
+      this.getArenaEnemySpawnPoint(
         pos.x,
         pos.y,
         this.player.x,
@@ -2578,6 +3102,8 @@ export class SurvivalEngine {
         (this.viewWidth * 0.5) / zoom,
         (this.viewHeight * 0.5) / zoom
       );
+    } else if (this.theme.zoneMechanic === 'urban_blocks') {
+      resolveUrbanBlockCollision(c, c.radius + 4);
     }
   }
 
@@ -2618,10 +3144,10 @@ export class SurvivalEngine {
       pk.kind = PickupKind.BONUS_MEDAL;
     }
 
-    if (this.theme.zoneMechanic === 'urban_blocks') {
+    if (this.isMaskArena()) {
+      this.resolveArenaCliffCollision(pk, pk.radius + 3);
+    } else if (this.theme.zoneMechanic === 'urban_blocks') {
       resolveUrbanBlockCollision(pk, pk.radius + 3);
-    } else if (this.theme.id === 'desert') {
-      resolveDesertCliffCollision(pk, pk.radius + 3);
     }
   }
 
@@ -2721,16 +3247,16 @@ export class SurvivalEngine {
     ev.accentColor = '#38BDF8';
     ev.targetX = this.player.x + Math.cos(angle) * dist;
     ev.targetY = this.player.y + Math.sin(angle) * dist;
-    if (this.theme.zoneMechanic === 'urban_blocks') {
+    if (this.isMaskArena()) {
+      this.relayPosScratch.x = ev.targetX;
+      this.relayPosScratch.y = ev.targetY;
+      this.resolveArenaCliffCollision(this.relayPosScratch, 24);
+      ev.targetX = this.relayPosScratch.x;
+      ev.targetY = this.relayPosScratch.y;
+    } else if (this.theme.zoneMechanic === 'urban_blocks') {
       this.relayPosScratch.x = ev.targetX;
       this.relayPosScratch.y = ev.targetY;
       resolveUrbanBlockCollision(this.relayPosScratch, 24);
-      ev.targetX = this.relayPosScratch.x;
-      ev.targetY = this.relayPosScratch.y;
-    } else if (this.theme.id === 'desert') {
-      this.relayPosScratch.x = ev.targetX;
-      this.relayPosScratch.y = ev.targetY;
-      resolveDesertCliffCollision(this.relayPosScratch, 24);
       ev.targetX = this.relayPosScratch.x;
       ev.targetY = this.relayPosScratch.y;
     }
@@ -3032,7 +3558,7 @@ export class SurvivalEngine {
       e.strafeSign = variantRoll < 0.65 ? 1 : variantRoll < 0.87 ? 2 : 3;
       e.shieldFlash = 0;
 
-      this.enemyUids[idx] = this.nextEnemyUid++;
+      this.registerEnemySpawn(idx, e.x, e.y);
     }
   }
 
@@ -3294,8 +3820,8 @@ export class SurvivalEngine {
       const dist = (evolved ? 64 : 36) + Math.random() * 24;
       let mx = p.x + Math.cos(angle) * dist;
       let my = p.y + Math.sin(angle) * dist;
-      if (this.theme.id === 'desert') {
-        const safe = findNearestWalkableDesertPoint(mx, my, 14);
+      if (this.isMaskArena()) {
+        const safe = this.findNearestWalkableArenaPoint(mx, my, 14);
         mx = safe.x;
         my = safe.y;
       }
@@ -3602,6 +4128,8 @@ export class SurvivalEngine {
     let chained = 0;
     const jumpRange = Math.max(155 * this.player.areaMultiplier, maxRange * 0.55);
 
+    const checkMaskLos = this.isMaskArena();
+
     for (let step = 0; step < chainCount; step++) {
       const searchR = step === 0 ? maxRange : jumpRange;
       const searchSq = searchR * searchR;
@@ -3624,6 +4152,15 @@ export class SurvivalEngine {
         const dy = e.y - srcY;
         const dSq = dx * dx + dy * dy;
         if (dSq < bestDistSq) {
+          const isAerialBoss =
+            e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType);
+          if (checkMaskLos && !isAerialBoss) {
+            const losOk =
+              step === 0
+                ? this.hasCachedPlayerLos(i, e.x, e.y)
+                : this.hasArenaLineOfSight(srcX, srcY, e.x, e.y);
+            if (!losOk) continue;
+          }
           bestDistSq = dSq;
           bestIdx = i;
         }
@@ -3729,10 +4266,10 @@ export class SurvivalEngine {
     const dropDist = 42 + Math.random() * 18;
     t.x = p.x + Math.cos(dropAngle) * dropDist;
     t.y = p.y + Math.sin(dropAngle) * dropDist;
-    if (this.theme.zoneMechanic === 'urban_blocks') {
+    if (this.isMaskArena()) {
+      this.resolveArenaCliffCollision(t, 16);
+    } else if (this.theme.zoneMechanic === 'urban_blocks') {
       resolveUrbanBlockCollision(t, 16);
-    } else if (this.theme.id === 'desert') {
-      resolveDesertCliffCollision(t, 16);
     }
     t.aimAngle = p.aimAngle;
     t.maxLife = stats.duration * p.turretDurationMultiplier;
@@ -3780,18 +4317,18 @@ export class SurvivalEngine {
       t.damage = Math.round(stats.damage * p.damageMultiplier);
 
       // Find nearest visible target from the turret's own vantage point
-      const desertLos = this.theme.id === 'desert';
-      const enemyIdx = this.findNearestEnemyIndex(t.x, t.y, t.range, desertLos);
+      const maskLos = this.isMaskArena();
+      const enemyIdx = this.findNearestEnemyIndex(t.x, t.y, t.range, maskLos);
       const convoyInRange =
         enemyIdx === -1 &&
         this.mapEvent.active &&
         this.mapEvent.type === 'supply_convoy' &&
         Math.hypot(this.mapEvent.convoyX - t.x, this.mapEvent.convoyY - t.y) <= t.range &&
-        (!desertLos ||
-          hasDesertLineOfSight(t.x, t.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
+        (!maskLos ||
+          this.hasArenaLineOfSight(t.x, t.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
       const crateIdx =
         enemyIdx === -1 && !convoyInRange
-          ? this.findNearestCrateIndex(t.x, t.y, t.range, desertLos)
+          ? this.findNearestCrateIndex(t.x, t.y, t.range, maskLos)
           : -1;
 
       const hasTarget = enemyIdx !== -1 || convoyInRange || crateIdx !== -1;
@@ -4087,7 +4624,8 @@ export class SurvivalEngine {
     let bestDistSq = maxRange * maxRange;
     const count = this.enemies.activeCount;
     const items = this.enemies.items;
-    const checkLos = requireLos && this.theme.id === 'desert';
+    const checkLos = requireLos && this.isMaskArena();
+    const fromPlayer = x === this.player.x && y === this.player.y;
 
     for (let i = 0; i < count; i++) {
       const eUid = this.enemyUids[i];
@@ -4097,7 +4635,16 @@ export class SurvivalEngine {
       const dy = e.y - y;
       const dSq = dx * dx + dy * dy;
       if (dSq < bestDistSq) {
-        if (checkLos && !hasDesertLineOfSight(x, y, e.x, e.y)) continue;
+        if (checkLos) {
+          const isAerialBoss =
+            e.kind === EnemyKind.BOSS_JET && isBossTypeAerial(e.bossType);
+          if (!isAerialBoss) {
+            const losOk = fromPlayer
+              ? this.hasCachedPlayerLos(i, e.x, e.y)
+              : this.hasArenaLineOfSight(x, y, e.x, e.y);
+            if (!losOk) continue;
+          }
+        }
         bestDistSq = dSq;
         bestIdx = i;
       }
@@ -4260,10 +4807,10 @@ export class SurvivalEngine {
                   ? PickupKind.BONUS_MEDAL
                   : PickupKind.TACTICAL_NUKE;
         pk.bobPhase = 0;
-        if (this.theme.zoneMechanic === 'urban_blocks') {
+        if (this.isMaskArena()) {
+          this.resolveArenaCliffCollision(pk, pk.radius + 2);
+        } else if (this.theme.zoneMechanic === 'urban_blocks') {
           resolveUrbanBlockCollision(pk, pk.radius + 2);
-        } else if (this.theme.id === 'desert') {
-          resolveDesertCliffCollision(pk, pk.radius + 2);
         }
       }
 
@@ -4415,18 +4962,18 @@ export class SurvivalEngine {
       }
 
       if (m.kind === MissileKind.HOMING || m.kind === MissileKind.TURRET_ROCKET) {
-        const desertLos = this.theme.id === 'desert';
+        const maskLos = this.isMaskArena();
         const homeRange = (m.kind === MissileKind.TURRET_ROCKET ? 340 : 280) * this.player.rangeMultiplier;
-        const targetIdx = this.findNearestEnemyIndex(m.x, m.y, homeRange, desertLos);
+        const targetIdx = this.findNearestEnemyIndex(m.x, m.y, homeRange, maskLos);
         const convoyTarget =
           this.mapEvent.active &&
           this.mapEvent.type === 'supply_convoy' &&
           Math.hypot(this.mapEvent.convoyX - m.x, this.mapEvent.convoyY - m.y) <= homeRange &&
-          (!desertLos ||
-            hasDesertLineOfSight(m.x, m.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
+          (!maskLos ||
+            this.hasArenaLineOfSight(m.x, m.y, this.mapEvent.convoyX, this.mapEvent.convoyY));
         const targetCrateIdx =
           targetIdx === -1 && !convoyTarget
-            ? this.findNearestCrateIndex(m.x, m.y, homeRange, desertLos)
+            ? this.findNearestCrateIndex(m.x, m.y, homeRange, maskLos)
             : -1;
         let tx = 0;
         let ty = 0;
@@ -4506,9 +5053,9 @@ export class SurvivalEngine {
       }
 
       if (
-        this.theme.id === 'desert' &&
+        this.isMaskArena() &&
         !this.isAerialProjectile(m.kind) &&
-        raycastDesertWall(m.prevX, m.prevY, m.x, m.y, this.wallHitScratch)
+        this.raycastArenaWall(m.prevX, m.prevY, m.x, m.y, this.wallHitScratch)
       ) {
         if (!this.lowFpsMode) {
           this.spawnHitSparks(
@@ -4516,7 +5063,17 @@ export class SurvivalEngine {
             this.wallHitScratch.y,
             m.kind === MissileKind.GAUSS_SLUG || m.kind === MissileKind.RAILGUN_LANCE
               ? '#38BDF8'
-              : '#E2C08D',
+              : this.theme.id === 'arctic'
+                ? '#BAE6FD'
+                : this.theme.id === 'jungle'
+                  ? '#BEF264'
+                  : this.theme.id === 'naval'
+                    ? '#CBD5E1'
+                    : this.theme.id === 'urban'
+                      ? '#FDE68A'
+                      : this.theme.id === 'volcanic'
+                        ? '#FB923C'
+                        : '#E2C08D',
             2
           );
         }
@@ -4977,10 +5534,10 @@ export class SurvivalEngine {
         pk.radius = 15;
         pk.kind = PickupKind.BOSS_DROP;
         pk.bobPhase = 0;
-        if (this.theme.zoneMechanic === 'urban_blocks') {
+        if (this.isMaskArena()) {
+          this.resolveArenaCliffCollision(pk, pk.radius + 2);
+        } else if (this.theme.zoneMechanic === 'urban_blocks') {
           resolveUrbanBlockCollision(pk, pk.radius + 2);
-        } else if (this.theme.id === 'desert') {
-          resolveDesertCliffCollision(pk, pk.radius + 2);
         }
       }
     } else {
@@ -5039,10 +5596,10 @@ export class SurvivalEngine {
             pk.radius = 12;
             pk.kind = Math.random() < 0.65 ? PickupKind.MEDKIT : PickupKind.SUPER_MAGNET;
             pk.bobPhase = Math.random() * Math.PI * 2;
-            if (this.theme.zoneMechanic === 'urban_blocks') {
+            if (this.isMaskArena()) {
+              this.resolveArenaCliffCollision(pk, pk.radius + 2);
+            } else if (this.theme.zoneMechanic === 'urban_blocks') {
               resolveUrbanBlockCollision(pk, pk.radius + 2);
-            } else if (this.theme.id === 'desert') {
-              resolveDesertCliffCollision(pk, pk.radius + 2);
             }
           }
         }
@@ -5082,8 +5639,8 @@ export class SurvivalEngine {
     const playerStationary = p.vx * p.vx + p.vy * p.vy < 625;
     const mechanic = this.theme.zoneMechanic;
     const sandActive = mechanic === 'desert_gust';
-    const desertMaskActive = this.theme.id === 'desert';
-    const urbanBlocksActive = mechanic === 'urban_blocks';
+    const maskArenaActive = this.isMaskArena();
+    const urbanBlocksActive = mechanic === 'urban_blocks' && !maskArenaActive;
     let zoneDriftVx = 0;
     let zoneDriftVy = 0;
     if (
@@ -5095,8 +5652,8 @@ export class SurvivalEngine {
       zoneDriftVy = this.zoneHazard.dirY * pushSpeed * this.zoneHazard.strength;
     }
 
-    if (desertMaskActive) {
-      updateDesertFlowField(p.x, p.y, performance.now());
+    if (maskArenaActive) {
+      this.updateArenaFlowField(p.x, p.y, performance.now());
     }
 
     for (let i = this.enemies.activeCount - 1; i >= 0; i--) {
@@ -5106,7 +5663,7 @@ export class SurvivalEngine {
       if (e.shieldFlash > 0) e.shieldFlash = Math.max(0, e.shieldFlash - dt);
 
       if (e.kind === EnemyKind.BOSS_JET) {
-        this.updateBossByArchetype(e, dt, desertMaskActive, urbanBlocksActive);
+        this.updateBossByArchetype(e, dt, maskArenaActive, urbanBlocksActive);
         continue;
       }
 
@@ -5158,8 +5715,8 @@ export class SurvivalEngine {
             const dist = Math.sqrt(distSq);
             let nx = dx / dist;
             let ny = dy / dist;
-            if (desertMaskActive) {
-              getDesertFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
+            if (maskArenaActive) {
+              this.getArenaFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
               nx = this.flowDirScratch.x;
               ny = this.flowDirScratch.y;
               steerTargetX = e.x + nx * 120;
@@ -5223,8 +5780,8 @@ export class SurvivalEngine {
           if (distSq > 1) {
             let nx = 0;
             let ny = 0;
-            if (desertMaskActive) {
-              getDesertFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
+            if (maskArenaActive) {
+              this.getArenaFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
               nx = this.flowDirScratch.x;
               ny = this.flowDirScratch.y;
               steerTargetX = e.x + nx * 120;
@@ -5258,8 +5815,8 @@ export class SurvivalEngine {
           if (distSq > 1) {
             let nx = 0;
             let ny = 0;
-            if (desertMaskActive) {
-              getDesertFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
+            if (maskArenaActive) {
+              this.getArenaFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
               nx = this.flowDirScratch.x;
               ny = this.flowDirScratch.y;
               steerTargetX = e.x + nx * 120;
@@ -5282,15 +5839,49 @@ export class SurvivalEngine {
 
         if (urbanBlocksActive) {
           resolveUrbanBlockEnemyCollision(e, e.radius, p.x, p.y, e.speed * 0.75 * dt);
-        } else if (desertMaskActive) {
-          resolveDesertEnemyCliffCollision(
+        } else if (maskArenaActive) {
+          this.resolveArenaEnemyCliffCollision(
             e,
             e.radius,
             steerTargetX,
             steerTargetY,
             e.speed * 0.85 * dt,
-            e.strafeSign
+            this.enemyUnstuckDir[i]
           );
+          // Zero-GC unstuck check: if a chasing ground unit stalls against a corner/swarm, flip slide dir & nudge tangentially
+          this.enemyStuckTimer[i] += dt;
+          if (this.enemyStuckTimer[i] >= 0.45) {
+            const movedX = e.x - this.enemyLastX[i];
+            const movedY = e.y - this.enemyLastY[i];
+            if (movedX * movedX + movedY * movedY < 14 * 14) {
+              const pdx = p.x - e.x;
+              const pdy = p.y - e.y;
+              const pd = Math.hypot(pdx, pdy) || 1;
+              if (pd > p.radius + e.radius + 18) {
+                const dir = this.enemyUnstuckDir[i] >= 0 ? -1 : 1;
+                this.enemyUnstuckDir[i] = dir;
+                if (e.kind === EnemyKind.FLANKER_RAIDER) {
+                  e.strafeSign = dir;
+                }
+                const nudge = Math.max(10, e.radius * 0.75);
+                const tnx = -pdy / pd;
+                const tny = pdx / pd;
+                e.x += tnx * dir * nudge;
+                e.y += tny * dir * nudge;
+                this.resolveArenaEnemyCliffCollision(
+                  e,
+                  e.radius,
+                  steerTargetX,
+                  steerTargetY,
+                  e.speed * 0.85 * dt,
+                  dir
+                );
+              }
+            }
+            this.enemyLastX[i] = e.x;
+            this.enemyLastY[i] = e.y;
+            this.enemyStuckTimer[i] = 0;
+          }
         }
       }
 
@@ -5330,8 +5921,8 @@ export class SurvivalEngine {
       }
       if (urbanBlocksActive) {
         resolveUrbanBlockEnemyCollision(a, a.radius, p.x, p.y, a.speed * 0.75 * dt);
-      } else if (desertMaskActive) {
-        resolveDesertCliffCollision(a, a.radius);
+      } else if (maskArenaActive) {
+        this.resolveArenaCliffCollision(a, a.radius);
       }
     }
   }
@@ -5346,8 +5937,8 @@ export class SurvivalEngine {
       const spreadR = placed === 0 ? 18 : 75 + Math.random() * 65;
       let tx = p.x + Math.cos(spreadA) * spreadR;
       let ty = p.y + Math.sin(spreadA) * spreadR;
-      if (this.theme.id === 'desert') {
-        const safe = findNearestWalkableDesertPoint(tx, ty, radius * 0.65);
+      if (this.isMaskArena()) {
+        const safe = this.findNearestWalkableArenaPoint(tx, ty, radius * 0.65);
         tx = safe.x;
         ty = safe.y;
       } else if (this.theme.zoneMechanic === 'urban_blocks') {
@@ -5444,7 +6035,7 @@ export class SurvivalEngine {
     let tx = p.x;
     let ty = p.y;
     if (desertMaskActive) {
-      getDesertFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
+      this.getArenaFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
       nx = this.flowDirScratch.x;
       ny = this.flowDirScratch.y;
       tx = e.x + nx * 120;
@@ -5463,7 +6054,7 @@ export class SurvivalEngine {
       return resolveUrbanBlockEnemyCollision(e, e.radius, p.x, p.y, e.speed * 0.75 * dt);
     }
     if (desertMaskActive) {
-      resolveDesertEnemyCliffCollision(e, e.radius, tx, ty, e.speed * 0.85 * dt, 1);
+      this.resolveArenaEnemyCliffCollision(e, e.radius, tx, ty, e.speed * 0.85 * dt, 1);
       return false;
     }
     return false;
@@ -5575,7 +6166,7 @@ export class SurvivalEngine {
 
       let hitWall = false;
       if (desertMaskActive) {
-        hitWall = resolveDesertCliffCollision(e, e.radius);
+        hitWall = this.resolveArenaCliffCollision(e, e.radius);
       } else if (urbanBlocksActive) {
         hitWall = resolveUrbanBlockCollision(e, e.radius);
       }
@@ -5740,7 +6331,7 @@ export class SurvivalEngine {
 
       let hitWall = false;
       if (desertMaskActive) {
-        hitWall = resolveDesertCliffCollision(e, e.radius);
+        hitWall = this.resolveArenaCliffCollision(e, e.radius);
       } else if (urbanBlocksActive) {
         hitWall = resolveUrbanBlockCollision(e, e.radius);
       }
@@ -6388,8 +6979,15 @@ export class SurvivalEngine {
             const angle = baseAngle + i * (Math.PI * 0.85) + (Math.random() - 0.5) * 0.4;
             const dist = 115 + Math.random() * 115;
             v.active = true;
-            v.x = p.x + Math.cos(angle) * dist;
-            v.y = p.y + Math.sin(angle) * dist;
+            let vx = p.x + Math.cos(angle) * dist;
+            let vy = p.y + Math.sin(angle) * dist;
+            if (this.theme.id === 'arctic') {
+              const safe = findNearestWalkableArcticPoint(vx, vy, 28);
+              vx = safe.x;
+              vy = safe.y;
+            }
+            v.x = vx;
+            v.y = vy;
             v.radius = 56;
             v.maxTimer = 1.9;
             v.timer = v.maxTimer;
@@ -6483,13 +7081,20 @@ export class SurvivalEngine {
 
   private getActiveBossHudSummary(): { key: string; summary: ActiveBossHudSummary | null } {
     let primary: Enemy | null = null;
+    let primaryIsMajor = false;
     let total = 0;
     for (let i = 0; i < this.enemies.activeCount; i++) {
       const e = this.enemies.items[i];
       if (e.kind !== EnemyKind.BOSS_JET) continue;
       total++;
-      if (!primary || e.hp < primary.hp) {
+      const eIsMajor = this.majorBossUids.has(this.enemyUids[i]) || e.bossType === 4;
+      if (
+        !primary ||
+        (eIsMajor && !primaryIsMajor) ||
+        (eIsMajor === primaryIsMajor && e.hp < primary.hp)
+      ) {
         primary = e;
+        primaryIsMajor = eIsMajor;
       }
     }
     if (!primary) return { key: '', summary: null };
@@ -6506,7 +7111,7 @@ export class SurvivalEngine {
     } else if (primary.bossType === 3 && primary.bossState === 1) {
       statusTag = 'mortar';
     }
-    const key = `${def.id}:${hp}:${primary.bossPhase}:${statusTag}:${total}`;
+    const key = `${def.id}:${hp}:${primary.bossPhase}:${statusTag}:${total}:${primaryIsMajor ? 1 : 0}`;
     return {
       key,
       summary: {
@@ -6518,7 +7123,8 @@ export class SurvivalEngine {
         phase: primary.bossPhase,
         maxPhases: def.maxPhases,
         isAerial: def.isAerial,
-        accentColor: def.accentColor,
+        isMajor: primaryIsMajor,
+        accentColor: primaryIsMajor ? '#F43F5E' : def.accentColor,
         statusTag,
         extraActiveCount: Math.max(0, total - 1),
       },
@@ -6550,6 +7156,9 @@ export class SurvivalEngine {
       this.player.overclockTimer > 0 ? Math.ceil(this.player.overclockTimer) : 0;
     const bonusMedals = this.player.bonusMedals;
 
+    const bossAlert = this.bossAlertTimer > 0 ? this.bossAlertInfo : null;
+    const bossAlertKey = bossAlert ? `${bossAlert.name}:${bossAlert.isMajor ? 1 : 0}` : '';
+
     if (
       !force &&
       this.gameState === this.lastHudState &&
@@ -6566,6 +7175,7 @@ export class SurvivalEngine {
       kills === this.lastHudKills &&
       eventKey === this.lastHudEventKey &&
       bossKey === this.lastHudBossKey &&
+      bossAlertKey === this.lastHudBossAlertKey &&
       ultimateChargePct === this.lastHudUltimatePct &&
       overclockSec === this.lastHudOverclockSec &&
       bonusMedals === this.lastHudBonusMedals &&
@@ -6589,6 +7199,7 @@ export class SurvivalEngine {
     this.lastHudKills = kills;
     this.lastHudEventKey = eventKey;
     this.lastHudBossKey = bossKey;
+    this.lastHudBossAlertKey = bossAlertKey;
     this.lastHudUltimatePct = ultimateChargePct;
     this.lastHudOverclockSec = overclockSec;
     this.lastHudBonusMedals = bonusMedals;
@@ -6625,6 +7236,7 @@ export class SurvivalEngine {
       lastRunMedals: this.lastRunMedals,
       activeEvent,
       activeBoss,
+      bossAlert,
       ultimateName: this.player.ultimateName,
       ultimateChargePct,
       overclockSec,
