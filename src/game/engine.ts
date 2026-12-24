@@ -84,6 +84,7 @@ import {
   ZoneHazardState,
 } from './types';
 import {
+  ARCTIC_ARENA_HALF,
   clampArcticCamera,
   ensureArcticLayoutMaskLoaded,
   findNearestWalkableArcticPoint,
@@ -98,6 +99,7 @@ import {
 } from './arcticArena';
 import {
   clampDesertCamera,
+  DESERT_ARENA_HALF,
   ensureDesertLayoutMaskLoaded,
   findNearestWalkableDesertPoint,
   getDesertEnemySpawnPoint,
@@ -117,6 +119,7 @@ import {
   getJungleFlowDirection,
   hasJungleLineOfSight,
   isJunglePointWalkable,
+  JUNGLE_ARENA_HALF,
   raycastJungleWall,
   resolveJungleCliffCollision,
   resolveJungleEnemyCliffCollision,
@@ -130,6 +133,7 @@ import {
   getNavalFlowDirection,
   hasNavalLineOfSight,
   isNavalPointWalkable,
+  NAVAL_ARENA_HALF,
   raycastNavalWall,
   resolveNavalCliffCollision,
   resolveNavalEnemyCliffCollision,
@@ -146,6 +150,7 @@ import {
   raycastUrbanWall,
   resolveUrbanCliffCollision,
   resolveUrbanEnemyCliffCollision,
+  URBAN_ARENA_HALF,
   updateUrbanFlowField,
 } from './urbanArena';
 import {
@@ -160,6 +165,7 @@ import {
   resolveVolcanicCliffCollision,
   resolveVolcanicEnemyCliffCollision,
   updateVolcanicFlowField,
+  VOLCANIC_ARENA_HALF,
 } from './volcanicArena';
 import {
   isPointInArcticIce,
@@ -800,6 +806,48 @@ export class SurvivalEngine {
     if (this.theme.id === 'urban') return isUrbanPointWalkable(x, y, radius);
     if (this.theme.id === 'volcanic') return isVolcanicPointWalkable(x, y, radius);
     return isDesertPointWalkable(x, y, radius);
+  }
+
+  private getArenaHalf(): number {
+    if (this.theme.id === 'arctic') return ARCTIC_ARENA_HALF;
+    if (this.theme.id === 'jungle') return JUNGLE_ARENA_HALF;
+    if (this.theme.id === 'naval') return NAVAL_ARENA_HALF;
+    if (this.theme.id === 'urban') return URBAN_ARENA_HALF;
+    if (this.theme.id === 'volcanic') return VOLCANIC_ARENA_HALF;
+    return DESERT_ARENA_HALF;
+  }
+
+  private clampBossToArenaBounds(e: Enemy): boolean {
+    if (!this.isMaskArena()) return false;
+    const half = this.getArenaHalf() - e.radius;
+    let clamped = false;
+    if (e.x < -half) {
+      e.x = -half;
+      clamped = true;
+    } else if (e.x > half) {
+      e.x = half;
+      clamped = true;
+    }
+    if (e.y < -half) {
+      e.y = -half;
+      clamped = true;
+    } else if (e.y > half) {
+      e.y = half;
+      clamped = true;
+    }
+    return clamped;
+  }
+
+  private snapPointToWalkable(pos: { x: number; y: number }, clearanceRadius: number): void {
+    if (this.isMaskArena()) {
+      if (!this.isArenaPointWalkable(pos.x, pos.y, clearanceRadius)) {
+        const safe = this.findNearestWalkableArenaPoint(pos.x, pos.y, clearanceRadius);
+        pos.x = safe.x;
+        pos.y = safe.y;
+      }
+    } else if (this.theme.zoneMechanic === 'urban_blocks') {
+      resolveUrbanBlockCollision(pos, clearanceRadius);
+    }
   }
 
   private findNearestWalkableArenaPoint(
@@ -3102,6 +3150,7 @@ export class SurvivalEngine {
         (this.viewWidth * 0.5) / zoom,
         (this.viewHeight * 0.5) / zoom
       );
+      this.snapPointToWalkable(c, c.radius + 4);
     } else if (this.theme.zoneMechanic === 'urban_blocks') {
       resolveUrbanBlockCollision(c, c.radius + 4);
     }
@@ -3144,11 +3193,7 @@ export class SurvivalEngine {
       pk.kind = PickupKind.BONUS_MEDAL;
     }
 
-    if (this.isMaskArena()) {
-      this.resolveArenaCliffCollision(pk, pk.radius + 3);
-    } else if (this.theme.zoneMechanic === 'urban_blocks') {
-      resolveUrbanBlockCollision(pk, pk.radius + 3);
-    }
+    this.snapPointToWalkable(pk, pk.radius + 4);
   }
 
   private createInitialMapEvent(): ActiveMapEvent {
@@ -3247,19 +3292,11 @@ export class SurvivalEngine {
     ev.accentColor = '#38BDF8';
     ev.targetX = this.player.x + Math.cos(angle) * dist;
     ev.targetY = this.player.y + Math.sin(angle) * dist;
-    if (this.isMaskArena()) {
-      this.relayPosScratch.x = ev.targetX;
-      this.relayPosScratch.y = ev.targetY;
-      this.resolveArenaCliffCollision(this.relayPosScratch, 24);
-      ev.targetX = this.relayPosScratch.x;
-      ev.targetY = this.relayPosScratch.y;
-    } else if (this.theme.zoneMechanic === 'urban_blocks') {
-      this.relayPosScratch.x = ev.targetX;
-      this.relayPosScratch.y = ev.targetY;
-      resolveUrbanBlockCollision(this.relayPosScratch, 24);
-      ev.targetX = this.relayPosScratch.x;
-      ev.targetY = this.relayPosScratch.y;
-    }
+    this.relayPosScratch.x = ev.targetX;
+    this.relayPosScratch.y = ev.targetY;
+    this.snapPointToWalkable(this.relayPosScratch, 44);
+    ev.targetX = this.relayPosScratch.x;
+    ev.targetY = this.relayPosScratch.y;
     ev.relayRadius = 86;
     ev.relayProgress = 0;
     ev.relayTimeLeft = 45;
@@ -3322,6 +3359,11 @@ export class SurvivalEngine {
     ev.accentColor = '#EF4444';
     ev.targetX = this.player.x + Math.cos(angle) * dist;
     ev.targetY = this.player.y + Math.sin(angle) * dist;
+    this.relayPosScratch.x = ev.targetX;
+    this.relayPosScratch.y = ev.targetY;
+    this.snapPointToWalkable(this.relayPosScratch, 28);
+    ev.targetX = this.relayPosScratch.x;
+    ev.targetY = this.relayPosScratch.y;
     ev.airstrikeWavesLeft = 3;
     ev.airstrikeWaveTimer = 0;
 
@@ -3343,6 +3385,7 @@ export class SurvivalEngine {
       ac.active = true;
       ac.x = ev.targetX + Math.cos(a) * d;
       ac.y = ev.targetY + Math.sin(a) * d;
+      this.snapPointToWalkable(ac, 24);
       ac.radius = 68 + Math.random() * 14;
       ac.maxFuse = 1.85;
       ac.fuse = 1.85;
@@ -3355,6 +3398,14 @@ export class SurvivalEngine {
     const p = this.player;
 
     if (ev.type === 'signal_relay') {
+      // Re-validate capture circle center so players can always enter it without being blocked by cliffs
+      if (this.isMaskArena() && !this.isArenaPointWalkable(ev.targetX, ev.targetY, 28)) {
+        this.relayPosScratch.x = ev.targetX;
+        this.relayPosScratch.y = ev.targetY;
+        this.snapPointToWalkable(this.relayPosScratch, 44);
+        ev.targetX = this.relayPosScratch.x;
+        ev.targetY = this.relayPosScratch.y;
+      }
       const dx = p.x - ev.targetX;
       const dy = p.y - ev.targetY;
       ev.playerInsideRelay = dx * dx + dy * dy <= ev.relayRadius * ev.relayRadius;
@@ -3409,6 +3460,7 @@ export class SurvivalEngine {
           pk.radius = 16;
           pk.kind = PickupKind.BOSS_DROP;
           pk.bobPhase = 0;
+          this.snapPointToWalkable(pk, pk.radius + 4);
         }
 
         soundEngine.playEmpPulse();
@@ -3578,13 +3630,20 @@ export class SurvivalEngine {
       this.spawnRing(cx, cy, '#FACC15', 75);
       soundEngine.playExplosion(true);
 
+      // Snap convoy loot to nearest walkable cell in case the truck detonates over a cliff/obstacle
+      this.relayPosScratch.x = cx;
+      this.relayPosScratch.y = cy;
+      this.snapPointToWalkable(this.relayPosScratch, 22);
+      const dropX = this.relayPosScratch.x;
+      const dropY = this.relayPosScratch.y;
+
       // Cluster of 8 high-value XP gems
       for (let k = 0; k < 8; k++) {
         const g = this.gems.acquire();
         if (!g) break;
         const a = (k / 8) * Math.PI * 2;
-        g.x = cx + Math.cos(a) * 18;
-        g.y = cy + Math.sin(a) * 18;
+        g.x = dropX + Math.cos(a) * 18;
+        g.y = dropY + Math.sin(a) * 18;
         g.vx = Math.cos(a) * 85;
         g.vy = Math.sin(a) * 85;
         g.value = 18;
@@ -3592,16 +3651,20 @@ export class SurvivalEngine {
         g.radius = 8.5;
         g.magnetized = false;
         g.bobPhase = Math.random() * Math.PI * 2;
+        if (this.isMaskArena() && !this.isArenaPointWalkable(g.x, g.y, g.radius + 2)) {
+          this.resolveArenaCliffCollision(g, g.radius + 2);
+        }
       }
 
       // Guaranteed Medkit pickup
       const pk = this.pickups.acquire();
       if (pk) {
-        pk.x = cx;
-        pk.y = cy;
+        pk.x = dropX;
+        pk.y = dropY;
         pk.radius = 14;
         pk.kind = PickupKind.MEDKIT;
         pk.bobPhase = 0;
+        this.snapPointToWalkable(pk, pk.radius + 4);
       }
 
       this.clearMapEvent();
@@ -4807,11 +4870,7 @@ export class SurvivalEngine {
                   ? PickupKind.BONUS_MEDAL
                   : PickupKind.TACTICAL_NUKE;
         pk.bobPhase = 0;
-        if (this.isMaskArena()) {
-          this.resolveArenaCliffCollision(pk, pk.radius + 2);
-        } else if (this.theme.zoneMechanic === 'urban_blocks') {
-          resolveUrbanBlockCollision(pk, pk.radius + 2);
-        }
+        this.snapPointToWalkable(pk, pk.radius + 4);
       }
 
       this.crates.release(index);
@@ -5320,6 +5379,9 @@ export class SurvivalEngine {
       if (fz) {
         fz.x = bx;
         fz.y = by;
+        if (this.isMaskArena()) {
+          this.snapPointToWalkable(fz, 16);
+        }
         fz.radius = radius * 0.72;
         fz.damage = Math.round(14 * this.player.damageMultiplier);
         fz.maxLife = 3.2;
@@ -5510,13 +5572,20 @@ export class SurvivalEngine {
       }
       this.emitHud(true);
 
+      // Snap boss loot strictly to walkable floor (bosses can traverse and die inside cliffs)
+      this.relayPosScratch.x = ex;
+      this.relayPosScratch.y = ey;
+      this.snapPointToWalkable(this.relayPosScratch, 22);
+      const dropX = this.relayPosScratch.x;
+      const dropY = this.relayPosScratch.y;
+
       // Drop 6 high-value Gold/Emerald XP gems
       for (let k = 0; k < 6; k++) {
         const g = this.gems.acquire();
         if (!g) break;
         const a = (k / 6) * Math.PI * 2;
-        g.x = ex + Math.cos(a) * 18;
-        g.y = ey + Math.sin(a) * 18;
+        g.x = dropX + Math.cos(a) * 18;
+        g.y = dropY + Math.sin(a) * 18;
         g.vx = Math.cos(a) * 75;
         g.vy = Math.sin(a) * 75;
         g.value = 15;
@@ -5524,21 +5593,20 @@ export class SurvivalEngine {
         g.radius = 8.5;
         g.magnetized = false;
         g.bobPhase = Math.random() * Math.PI * 2;
+        if (this.isMaskArena() && !this.isArenaPointWalkable(g.x, g.y, g.radius + 2)) {
+          this.resolveArenaCliffCollision(g, g.radius + 2);
+        }
       }
 
       // Boss Supply Drop chest/pod (can grant ready Weapon Evolutions!)
       const pk = this.pickups.acquire();
       if (pk) {
-        pk.x = ex;
-        pk.y = ey;
+        pk.x = dropX;
+        pk.y = dropY;
         pk.radius = 15;
         pk.kind = PickupKind.BOSS_DROP;
         pk.bobPhase = 0;
-        if (this.isMaskArena()) {
-          this.resolveArenaCliffCollision(pk, pk.radius + 2);
-        } else if (this.theme.zoneMechanic === 'urban_blocks') {
-          resolveUrbanBlockCollision(pk, pk.radius + 2);
-        }
+        this.snapPointToWalkable(pk, pk.radius + 4);
       }
     } else {
       const burstColor =
@@ -5587,6 +5655,9 @@ export class SurvivalEngine {
           g.radius = 8.5;
           g.magnetized = false;
           g.bobPhase = Math.random() * Math.PI * 2;
+          if (this.isMaskArena() && !this.isArenaPointWalkable(g.x, g.y, g.radius + 2)) {
+            this.resolveArenaCliffCollision(g, g.radius + 2);
+          }
         }
         if (Math.random() < 0.2 && this.pickups.activeCount < this.pickups.items.length) {
           const pk = this.pickups.acquire();
@@ -5596,11 +5667,7 @@ export class SurvivalEngine {
             pk.radius = 12;
             pk.kind = Math.random() < 0.65 ? PickupKind.MEDKIT : PickupKind.SUPER_MAGNET;
             pk.bobPhase = Math.random() * Math.PI * 2;
-            if (this.isMaskArena()) {
-              this.resolveArenaCliffCollision(pk, pk.radius + 2);
-            } else if (this.theme.zoneMechanic === 'urban_blocks') {
-              resolveUrbanBlockCollision(pk, pk.radius + 2);
-            }
+            this.snapPointToWalkable(pk, pk.radius + 4);
           }
         }
       } else {
@@ -5620,6 +5687,9 @@ export class SurvivalEngine {
           g.radius = kind === EnemyKind.JUGGERNAUT ? 8.5 : kind === EnemyKind.FLANKER_RAIDER ? 7.5 : 7;
           g.magnetized = false;
           g.bobPhase = Math.random() * Math.PI * 2;
+          if (this.isMaskArena() && !this.isArenaPointWalkable(g.x, g.y, g.radius + 2)) {
+            this.resolveArenaCliffCollision(g, g.radius + 2);
+          }
         }
       }
       soundEngine.playEnemyDefeat(
@@ -6020,43 +6090,27 @@ export class SurvivalEngine {
     } else {
       this.updateBossJet(e, dt);
     }
+    this.clampBossToArenaBounds(e);
   }
 
   private steerGroundBoss(
     e: Enemy,
     dt: number,
     speedMult: number,
-    desertMaskActive: boolean,
-    urbanBlocksActive: boolean
+    _desertMaskActive: boolean,
+    _urbanBlocksActive: boolean
   ): boolean {
     const p = this.player;
-    let nx = 0;
-    let ny = 0;
-    let tx = p.x;
-    let ty = p.y;
-    if (desertMaskActive) {
-      this.getArenaFlowDirection(e.x, e.y, p.x, p.y, this.flowDirScratch);
-      nx = this.flowDirScratch.x;
-      ny = this.flowDirScratch.y;
-      tx = e.x + nx * 120;
-      ty = e.y + ny * 120;
-    } else {
-      const dx = p.x - e.x;
-      const dy = p.y - e.y;
-      const d = Math.hypot(dx, dy) || 1;
-      nx = dx / d;
-      ny = dy / d;
-    }
+    const dx = p.x - e.x;
+    const dy = p.y - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const nx = dx / d;
+    const ny = dy / d;
+    // Bosses and big bosses traverse directly through yellow cliffs/obstacles while staying clamped to arena bounds
     e.x += nx * e.speed * speedMult * dt;
     e.y += ny * e.speed * speedMult * dt;
     e.facingAngle = Math.atan2(ny, nx);
-    if (urbanBlocksActive) {
-      return resolveUrbanBlockEnemyCollision(e, e.radius, p.x, p.y, e.speed * 0.75 * dt);
-    }
-    if (desertMaskActive) {
-      this.resolveArenaEnemyCliffCollision(e, e.radius, tx, ty, e.speed * 0.85 * dt, 1);
-      return false;
-    }
+    this.clampBossToArenaBounds(e);
     return false;
   }
 
@@ -6164,27 +6218,16 @@ export class SurvivalEngine {
       e.y += ny * chargeSpeed * dt;
       e.facingAngle = Math.atan2(ny, nx);
 
-      let hitWall = false;
-      if (desertMaskActive) {
-        hitWall = this.resolveArenaCliffCollision(e, e.radius);
-      } else if (urbanBlocksActive) {
-        hitWall = resolveUrbanBlockCollision(e, e.radius);
-      }
-
-      if (hitWall) {
-        // Baiting Baron Brickwall into a cliff causes a 2.2s punish stun!
-        e.bossState = 3;
-        e.stunTimer = 2.2;
-        e.bossTimer = 2.2;
+      // Charge bypasses yellow cliffs/obstacles; only outer arena bounds clamp the boss
+      const hitEdge = this.clampBossToArenaBounds(e);
+      if (hitEdge) {
+        e.bossState = 0;
+        e.bossTimer = e.bossPhase >= 2 ? 2.1 : 2.8;
         e.laneX1 = 0;
         e.laneX2 = 0;
         e.laneY1 = 0;
         e.laneY2 = 0;
-        this.spawnHitSparks(e.x, e.y, '#38BDF8', 18);
-        this.spawnRing(e.x, e.y, '#38BDF8', 78);
-        this.shakeTimer = Math.max(this.shakeTimer, 0.25);
-        this.shakeIntensity = Math.max(this.shakeIntensity, 6.5);
-        soundEngine.playExplosion(false);
+        this.spawnHitSparks(e.x, e.y, '#FB923C', 10);
         return;
       }
 
@@ -6329,23 +6372,16 @@ export class SurvivalEngine {
       e.y += ny * chargeSpeed * dt;
       e.facingAngle = Math.atan2(ny, nx);
 
-      let hitWall = false;
-      if (desertMaskActive) {
-        hitWall = this.resolveArenaCliffCollision(e, e.radius);
-      } else if (urbanBlocksActive) {
-        hitWall = resolveUrbanBlockCollision(e, e.radius);
-      }
-      if (hitWall) {
-        e.bossState = 3;
-        e.stunTimer = 1.6;
-        e.bossTimer = 1.6;
+      // Major boss charge bypasses interior cliffs/obstacles; only outer arena bounds clamp
+      const hitEdge = this.clampBossToArenaBounds(e);
+      if (hitEdge) {
+        e.bossState = 0;
+        e.bossTimer = e.bossPhase >= 3 ? 1.8 : 2.3;
         e.laneX1 = 0;
         e.laneX2 = 0;
         e.laneY1 = 0;
         e.laneY2 = 0;
-        this.spawnHitSparks(e.x, e.y, '#38BDF8', 16);
-        this.spawnRing(e.x, e.y, '#38BDF8', 74);
-        soundEngine.playExplosion(false);
+        this.spawnHitSparks(e.x, e.y, '#F43F5E', 12);
         return;
       }
 
@@ -6664,6 +6700,11 @@ export class SurvivalEngine {
         g.y += (g.vy + gemDriftVy) * dt;
         g.vx *= 0.88;
         g.vy *= 0.88;
+        if (this.isMaskArena() && !this.isArenaPointWalkable(g.x, g.y, g.radius + 2)) {
+          this.resolveArenaCliffCollision(g, g.radius + 2);
+          g.vx *= 0.25;
+          g.vy *= 0.25;
+        }
       }
 
       const dx = p.x - g.x;

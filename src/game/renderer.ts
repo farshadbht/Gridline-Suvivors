@@ -36,6 +36,7 @@ import {
   getArcticMaskOverlayCanvas,
   getArcticSpawnAnchors,
   hasArcticLineOfSight,
+  isArcticPointWalkable,
 } from './arcticArena';
 import {
   clampDesertCamera,
@@ -48,6 +49,7 @@ import {
   getDesertMaskOverlayCanvas,
   getDesertSpawnAnchors,
   hasDesertLineOfSight,
+  isDesertPointWalkable,
 } from './desertArena';
 import {
   clampJungleCamera,
@@ -55,6 +57,7 @@ import {
   getJungleMaskOverlayCanvas,
   getJungleSpawnAnchors,
   hasJungleLineOfSight,
+  isJunglePointWalkable,
   JUNGLE_ARENA_HALF,
   JUNGLE_ARENA_SIZE,
   JUNGLE_MAP_SRC,
@@ -66,6 +69,7 @@ import {
   getNavalMaskOverlayCanvas,
   getNavalSpawnAnchors,
   hasNavalLineOfSight,
+  isNavalPointWalkable,
   NAVAL_ARENA_HALF,
   NAVAL_ARENA_SIZE,
   NAVAL_MAP_SRC,
@@ -77,6 +81,7 @@ import {
   getUrbanMaskOverlayCanvas,
   getUrbanSpawnAnchors,
   hasUrbanLineOfSight,
+  isUrbanPointWalkable,
   URBAN_ARENA_HALF,
   URBAN_ARENA_SIZE,
   URBAN_MAP_SRC,
@@ -88,6 +93,7 @@ import {
   getVolcanicMaskOverlayCanvas,
   getVolcanicSpawnAnchors,
   hasVolcanicLineOfSight,
+  isVolcanicPointWalkable,
   VOLCANIC_ARENA_HALF,
   VOLCANIC_ARENA_SIZE,
   VOLCANIC_MAP_SRC,
@@ -442,6 +448,88 @@ function drawDesertVignette(
   }
   ctx.fillStyle = desertVignetteGrad;
   ctx.fillRect(0, 0, width, height);
+}
+
+function isThemePointWalkable(themeId: ThemeConfig['id'], x: number, y: number, r: number): boolean {
+  if (themeId === 'arctic') return isArcticPointWalkable(x, y, r);
+  if (themeId === 'jungle') return isJunglePointWalkable(x, y, r);
+  if (themeId === 'naval') return isNavalPointWalkable(x, y, r);
+  if (themeId === 'urban') return isUrbanPointWalkable(x, y, r);
+  if (themeId === 'volcanic') return isVolcanicPointWalkable(x, y, r);
+  return isDesertPointWalkable(x, y, r);
+}
+
+function drawWalkabilityDebugChecks(
+  ctx: CanvasRenderingContext2D,
+  themeId: ThemeConfig['id'],
+  enemies: ObjectPool<Enemy>,
+  pickups: ObjectPool<Pickup>,
+  crates: ObjectPool<SupplyCrate>,
+  mapEvent: ActiveMapEvent
+): void {
+  ctx.save();
+  ctx.lineWidth = 2.2;
+
+  // Pickups walkability verification rings (green = walkable, red = blocked)
+  for (let i = 0; i < pickups.activeCount; i++) {
+    const pk = pickups.items[i];
+    const ok = isThemePointWalkable(themeId, pk.x, pk.y, pk.radius + 2);
+    ctx.strokeStyle = ok ? 'rgba(74, 222, 128, 0.9)' : 'rgba(244, 63, 94, 0.95)';
+    ctx.beginPath();
+    ctx.arc(pk.x, pk.y, pk.radius + 6, 0, Math.PI * 2);
+    ctx.stroke();
+    if (!ok) {
+      ctx.beginPath();
+      ctx.moveTo(pk.x - 8, pk.y - 8);
+      ctx.lineTo(pk.x + 8, pk.y + 8);
+      ctx.moveTo(pk.x + 8, pk.y - 8);
+      ctx.lineTo(pk.x - 8, pk.y + 8);
+      ctx.stroke();
+    }
+  }
+
+  // Supply crates walkability verification rings
+  for (let i = 0; i < crates.activeCount; i++) {
+    const c = crates.items[i];
+    const ok = isThemePointWalkable(themeId, c.x, c.y, c.radius + 2);
+    ctx.strokeStyle = ok ? 'rgba(56, 189, 248, 0.85)' : 'rgba(244, 63, 94, 0.95)';
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, c.radius + 5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Active signal relay capture zone walkability snap check
+  if (mapEvent.active && mapEvent.type === 'signal_relay') {
+    const ok = isThemePointWalkable(themeId, mapEvent.targetX, mapEvent.targetY, 28);
+    ctx.strokeStyle = ok ? 'rgba(74, 222, 128, 0.95)' : 'rgba(244, 63, 94, 0.95)';
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(mapEvent.targetX, mapEvent.targetY, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = ok ? 'rgba(74, 222, 128, 0.95)' : 'rgba(244, 63, 94, 0.95)';
+    ctx.beginPath();
+    ctx.arc(mapEvent.targetX, mapEvent.targetY, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Obstacle-bypassing boss indicator (cyan diamond ring)
+  ctx.strokeStyle = 'rgba(34, 211, 238, 0.92)';
+  ctx.setLineDash([6, 4]);
+  for (let i = 0; i < enemies.activeCount; i++) {
+    const e = enemies.items[i];
+    if (e.kind !== EnemyKind.BOSS_JET) continue;
+    const r = e.radius + 8;
+    ctx.beginPath();
+    ctx.moveTo(e.x, e.y - r);
+    ctx.lineTo(e.x + r, e.y);
+    ctx.lineTo(e.x, e.y + r);
+    ctx.lineTo(e.x - r, e.y);
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
 }
 
 function drawDesertColliderDebug(
@@ -1370,18 +1458,28 @@ export function renderFrame(rc: RenderContext): void {
     ctx.globalAlpha = 1;
   }
 
+  let debugOverlayActive = false;
   if (theme.id === 'desert' && rc.debugDesertColliders) {
     drawDesertColliderDebug(ctx, player, enemies);
+    debugOverlayActive = true;
   } else if (theme.id === 'arctic' && rc.debugArcticColliders) {
     drawArcticColliderDebug(ctx, player, enemies);
+    debugOverlayActive = true;
   } else if (theme.id === 'jungle' && rc.debugJungleColliders) {
     drawJungleColliderDebug(ctx, player, enemies);
+    debugOverlayActive = true;
   } else if (theme.id === 'naval' && rc.debugNavalColliders) {
     drawNavalColliderDebug(ctx, player, enemies);
+    debugOverlayActive = true;
   } else if (theme.id === 'urban' && rc.debugUrbanColliders) {
     drawUrbanColliderDebug(ctx, player, enemies);
+    debugOverlayActive = true;
   } else if (theme.id === 'volcanic' && rc.debugVolcanicColliders) {
     drawVolcanicColliderDebug(ctx, player, enemies);
+    debugOverlayActive = true;
+  }
+  if (debugOverlayActive) {
+    drawWalkabilityDebugChecks(ctx, theme.id, enemies, pickups, crates, mapEvent);
   }
 
   ctx.restore();
